@@ -1,0 +1,279 @@
+openapi: 3.0.3
+info:
+  title: Mao Media API
+  version: 1.0.0
+  description: OpenAPI contract between mao Go backend and mao-ui React frontend
+servers:
+  - url: /
+paths:
+  /api/movies:
+    get:
+      summary: List or search cached movies
+      description: Returns list of movies stored locally in SQLite
+      operationId: getMovies
+      parameters:
+        - name: query
+          in: query
+          description: Search term to filter by title
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of movies to return
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          description: Number of movies to skip
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: A list of cached movies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MovieSummary'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/{id}:
+    get:
+      summary: Get cached movie details
+      description: Returns movie details, credits, and local images from SQLite. Returns 404 if not yet synced.
+      operationId: getMovieById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Cached movie details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieDetails'
+        '404':
+          description: Movie not found locally
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/{id}/sync:
+    post:
+      summary: Sync movie and media from TMDB
+      description: Downloads poster, backdrop, and logo to local filesystem, writes full metadata to SQLite, and updates derived columns.
+      operationId: syncMovieById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Movie synced successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieDetails'
+        '502':
+          description: Upstream TMDB failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    MovieImages:
+      type: object
+      required:
+        - poster_url
+        - backdrop_url
+        - logo_url
+      properties:
+        poster_url:
+          type: string
+          nullable: true
+          example: "/images/550/poster.jpg"
+        backdrop_url:
+          type: string
+          nullable: true
+          example: "/images/550/backdrop.jpg"
+        logo_url:
+          type: string
+          nullable: true
+          example: "/images/550/logo.png"
+
+    Genre:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+
+    CastMember:
+      type: object
+      required:
+        - id
+        - name
+        - character
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        original_name:
+          type: string
+        character:
+          type: string
+        order:
+          type: integer
+        profile_path:
+          type: string
+          nullable: true
+        profile_url:
+          type: string
+          nullable: true
+          example: "/images/cast/819.jpg"
+
+    CrewMember:
+      type: object
+      required:
+        - id
+        - name
+        - job
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        original_name:
+          type: string
+        department:
+          type: string
+        job:
+          type: string
+        profile_path:
+          type: string
+          nullable: true
+        profile_url:
+          type: string
+          nullable: true
+          example: "/images/crew/7467.jpg"
+
+    MovieSummary:
+      type: object
+      required:
+        - id
+        - title
+        - overview
+        - release_date
+        - images
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        overview:
+          type: string
+        release_date:
+          type: string
+        vote_average:
+          type: number
+        images:
+          $ref: '#/components/schemas/MovieImages'
+
+    MovieDetails:
+      type: object
+      required:
+        - id
+        - title
+        - overview
+        - release_date
+        - genres
+        - images
+        - cast
+        - crew
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        original_title:
+          type: string
+        overview:
+          type: string
+        release_date:
+          type: string
+        certification:
+          type: string
+        runtime:
+          type: integer
+        tagline:
+          type: string
+        status:
+          type: string
+        vote_average:
+          type: number
+        vote_count:
+          type: integer
+        genres:
+          type: array
+          items:
+            $ref: '#/components/schemas/Genre'
+        images:
+          $ref: '#/components/schemas/MovieImages'
+        cast:
+          type: array
+          items:
+            $ref: '#/components/schemas/CastMember'
+        crew:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrewMember'
+        synced_at:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+        details:
+          type: string

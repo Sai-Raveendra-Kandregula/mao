@@ -1,0 +1,22 @@
+FROM golang:alpine
+
+WORKDIR /app
+
+# Install git, build tools, and Air for Go live reloading
+RUN apk add --no-cache git gcc musl-dev && \
+    go install github.com/air-verse/air@latest
+
+WORKDIR /app/mao
+
+# Cache dependencies
+COPY mao/go.mod mao/go.sum* ./
+RUN go mod download
+
+# Default environment
+ENV PORT=8080
+ENV DB_PATH=/app/data/mao.db
+ENV MEDIA_DIR=/app/data/images
+
+EXPOSE 8080
+
+CMD ["air", "-c", ".air.toml"]

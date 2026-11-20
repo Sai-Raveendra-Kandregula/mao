@@ -1,0 +1,381 @@
+import { createFileRoute } from '@tanstack/react-router'
+import { Button } from '#components/ui/button'
+import { InfoIcon, PlayIcon, PlusIcon, RefreshCw, User } from 'lucide-react'
+import { cn } from 'cn'
+import { ScrollArea } from '#components/ui/scroll-area'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '#components/ui/dialog'
+import { useDocumentTitle } from '#hooks/use-document-title'
+import { useHeaderContext } from '../../context/header'
+import { useEffect } from 'react'
+import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
+import { Label } from '#components/ui/label'
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
+import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
+import { useSyncMovieById } from '../../api/generated/hooks/useSyncMovieById'
+
+export const Route = createFileRoute('/title/$id')({
+  component: RouteComponent,
+  loader: ({ params: { id } }) => {
+    return { id: parseInt(id, 10) }
+  },
+})
+
+function RouteComponent() {
+  const { id } = Route.useLoaderData()
+  const { setType: setHeaderType } = useHeaderContext()
+
+  // Use Kubb auto-generated TanStack Query hook
+  const { data: title_info, isLoading, isError, error, refetch } = useGetMovieById(
+    { path: { id } },
+    {
+      query: {
+        retry: (count, err: any) => {
+          if (err?.status === 404) return false
+          return count < 2
+        },
+      },
+    },
+  )
+
+  // Use Kubb auto-generated mutation hook for explicit sync
+  const syncMutation = useSyncMovieById({
+    mutation: {
+      onSuccess: () => {
+        refetch()
+      },
+    },
+  })
+
+  useDocumentTitle(title_info?.title || `Title ${id}`)
+
+  useEffect(() => {
+    setHeaderType('floating')
+    return () => {
+      setHeaderType()
+    }
+  }, [])
+
+  const handleSync = () => {
+    syncMutation.mutate({ path: { id } })
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 text-white">
+        <div className="flex items-center gap-3 text-zinc-400">
+          <RefreshCw className="h-6 w-6 animate-spin text-amber-400" />
+          <span>Loading local media details...</span>
+        </div>
+      </div>
+    )
+  }
+
+  // Not synced locally (or 404 from local SQLite database)
+  if (isError || !title_info) {
+    const errorMsg = (error as any)?.data?.error || (error as any)?.message
+    const errorDetails = (error as any)?.data?.details
+    const mutationError = (syncMutation.error as any)?.data?.error || syncMutation.error?.message
+
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 px-4 text-white">
+        <div className="flex max-w-md flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/80 p-8 text-center shadow-2xl backdrop-blur-md">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-800 text-zinc-400">
+            <RefreshCw className={cn('h-8 w-8', syncMutation.isPending && 'animate-spin text-amber-400')} />
+          </div>
+          <h1 className="mt-5 text-2xl font-bold tracking-tight">Movie Not Synced Locally</h1>
+          <p className="mt-2 text-sm text-zinc-400">
+            Movie ID <span className="font-mono text-zinc-200">#{id}</span> is not cached in SQLite yet. Syncing will download the metadata, cast images, and media assets to the local filesystem for fast access.
+          </p>
+          {errorMsg && <p className="mt-2 text-xs text-amber-400/80">{errorMsg}</p>}
+          {errorDetails && <p className="mt-1 text-xs text-zinc-500">{errorDetails}</p>}
+          {mutationError && <p className="mt-3 text-xs text-rose-400">{mutationError}</p>}
+          <Button
+            size="lg"
+            className="mt-6 w-full cursor-pointer font-medium"
+            disabled={syncMutation.isPending}
+            onClick={handleSync}
+          >
+            {syncMutation.isPending ? (
+              <>
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                Syncing TMDB & Assets...
+              </>
+            ) : (
+              'Sync from TMDB'
+            )}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  const directors = (title_info.crew || []).filter((c) => c.job.toLowerCase() === 'director')
+  const backdropUrl = title_info.images.backdrop_url || ''
+  const logoUrl = title_info.images.logo_url
+
+  return (
+    <div className="relative h-screen w-screen">
+      {backdropUrl && (
+        <div
+          className="fixed top-0 left-0 -z-2 h-screen w-screen transition-all duration-700 ease-in-out"
+          style={{
+            backgroundImage: `url(${backdropUrl})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center 20%',
+          }}
+        />
+      )}
+      <div className="fixed top-0 left-0 -z-1 h-screen w-screen bg-linear-to-r from-black/75 to-75% to-transparent" />
+      <div className="relative grid h-screen grid-cols-1 bg-black/25">
+        <ScrollArea className={'h-full min-h-0 w-full overflow-x-hidden'}>
+          <div className="flex min-h-0 w-full flex-col items-stretch justify-center overflow-x-hidden *:px-30">
+            {/* Hero Section */}
+            <div
+              className={cn(
+                'grid h-screen grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 py-16',
+                'bg-linear-to-t from-black/85 to-75% to-transparent',
+              )}
+            >
+              <div className="row-start-2 row-end-3">
+                {logoUrl ? (
+                  <img
+                    alt={title_info.title}
+                    className="max-h-32 max-w-sm drop-shadow-lg/50"
+                    src={logoUrl}
+                  />
+                ) : (
+                  <h1 className="max-w-1/2 text-5xl font-semibold">
+                    {title_info.title}
+                  </h1>
+                )}
+              </div>
+              <div className="row-start-3 space-y-5">
+                <div className="flex items-center justify-start gap-2 text-muted-foreground">
+                  {title_info.certification && (
+                    <span className="bg-muted-foreground text-muted rounded-sm px-2 font-semibold">
+                      {title_info.certification}
+                    </span>
+                  )}
+                  {title_info.release_date && (
+                    <span>{title_info.release_date.split('-')[0]} • </span>
+                  )}
+                  {title_info.runtime ? `${title_info.runtime} mins • ` : ''}
+                  <span>
+                    {(title_info.genres || [])
+                      .slice(0, Math.min(2, title_info.genres.length))
+                      .map((g) => g.name)
+                      .join(' • ')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-[62.5%_1fr_auto]">
+                  <div className="flex flex-col items-start justify-center gap-5">
+                    {title_info.tagline && (
+                      <p className="max-w-full leading-8 italic text-muted-foreground">
+                        {title_info.tagline}
+                      </p>
+                    )}
+                    <p className="line-clamp-3 max-w-full leading-8 text-muted-foreground">
+                      {title_info.overview}
+                    </p>
+                  </div>
+                  <div className="col-start-3 flex flex-col gap-2 self-end">
+                    {directors.length > 0 && (
+                      <div>
+                        <span className="opacity-50">Directed by </span>
+                        {directors
+                          .slice(0, Math.min(3, directors.length))
+                          .map((d) => d.name)
+                          .join(' • ')}
+                      </div>
+                    )}
+                    {(title_info.cast || []).length > 0 && (
+                      <div>
+                        <span className="opacity-50">Starring </span>
+                        {title_info.cast
+                          .slice(0, Math.min(3, title_info.cast.length))
+                          .map((d) => d.name)
+                          .join(', ')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center justify-start gap-4 *:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105">
+                  <Button size={'lg'} autoFocus>
+                    <PlayIcon /> Play
+                  </Button>
+                  <Button size={'icon-lg'} variant={'outline'}>
+                    <PlusIcon />
+                  </Button>
+                  <Button
+                    size={'icon-lg'}
+                    variant={'outline'}
+                    title="Re-sync metadata and images from TMDB"
+                    disabled={syncMutation.isPending}
+                    onClick={handleSync}
+                  >
+                    <RefreshCw className={cn(syncMutation.isPending && 'animate-spin text-amber-400')} />
+                  </Button>
+                  <Dialog>
+                    <DialogTrigger
+                      render={
+                        <Button size={'icon-lg'} variant={'outline'}>
+                          <InfoIcon />
+                        </Button>
+                      }
+                    />
+                    <DialogContent className={'grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw]'}>
+                      <DialogHeader className="shrink min-h-0 p-6">
+                        <DialogTitle className={'text-2xl font-bold'}>
+                          {title_info.title}
+                        </DialogTitle>
+                        <DialogDescription>
+                          {(title_info.genres || []).map((g) => g.name).join(' • ')}
+                        </DialogDescription>
+                      </DialogHeader>
+                      <div className="h-full flex-1 overflow-y-auto px-6 pb-6 text-base">
+                        <p>{title_info.overview}</p>
+                        {title_info.release_date && (
+                          <div className="mt-2 flex items-center gap-1 text-muted-foreground">
+                            {new Date(title_info.release_date).toLocaleDateString('en-US', {
+                              month: 'short',
+                              day: '2-digit',
+                              year: 'numeric',
+                            })}
+                          </div>
+                        )}
+                        <div className="mt-4">
+                          <b className="text-lg scale-105">Information</b>
+                          <FieldGroup className="mt-3">
+                            <Field>
+                              <Label className="text-base">Release Date</Label>
+                              <FieldDescription className="text-base">
+                                {title_info.release_date
+                                  ? new Date(title_info.release_date).toLocaleDateString('en-US', {
+                                      month: 'short',
+                                      day: '2-digit',
+                                      year: 'numeric',
+                                    })
+                                  : 'N/A'}
+                              </FieldDescription>
+                            </Field>
+                            <Field>
+                              <Label className="text-base">Runtime</Label>
+                              <FieldDescription className="text-base">
+                                {title_info.runtime} mins
+                              </FieldDescription>
+                            </Field>
+                          </FieldGroup>
+                        </div>
+
+                        {/* Cast subsection in Information dialog */}
+                        {(title_info.cast || []).length > 0 && (
+                          <div className="mt-6">
+                            <b className="text-lg">Cast Members</b>
+                            <div className="mt-3 grid max-h-64 grid-cols-2 gap-2.5 overflow-y-auto pr-1">
+                              {title_info.cast.slice(0, 16).map((c) => (
+                                <div
+                                  key={c.id}
+                                  className="flex items-center gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 p-2"
+                                >
+                                  {c.profile_url ? (
+                                    <img
+                                      src={c.profile_url}
+                                      alt={c.name}
+                                      className="h-10 w-10 shrink-0 rounded-full object-cover"
+                                      loading="lazy"
+                                    />
+                                  ) : (
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-500">
+                                      <User className="h-5 w-5" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-xs font-medium text-zinc-200">
+                                      {c.name}
+                                    </p>
+                                    <p className="truncate text-xs text-zinc-400">{c.character}</p>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Section: Top Cast & Details */}
+            <div className="bg-black/85 pb-20 pt-6">
+              {/* Cast Carousel */}
+              {(title_info.cast || []).length > 0 && (
+                <div className="mb-12">
+                  <div className="mb-6 flex items-center justify-between">
+                    <div>
+                      <h2 className="text-2xl font-bold tracking-tight text-white">Cast</h2>
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    <Carousel opts={{ align: 'start', dragFree: true }} className="w-full">
+                      <CarouselContent className="ml-4 py-3">
+                        {title_info.cast.slice(0, 24).map((member) => (
+                          <CarouselItem
+                            key={member.id}
+                            className="basis-36 pl-4 sm:basis-40 md:basis-44"
+                          >
+                            <div className="group flex flex-col">
+                              <div className="relative aspect-2/3 w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-md transition-all duration-300 group-hover:scale-105 group-hover:border-zinc-700">
+                                {member.profile_url ? (
+                                  <img
+                                    src={member.profile_url}
+                                    alt={member.name}
+                                    className="h-full w-full object-cover transition-opacity duration-300"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 text-zinc-600">
+                                    <User className="h-10 w-10 stroke-1 text-zinc-500" />
+                                    <span className="mt-2 px-2 text-center text-xs text-zinc-500">
+                                      No Photo
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                              <div className="mt-2.5 px-0.5">
+                                <p className="truncate text-sm font-medium text-zinc-100 transition-colors group-hover:text-amber-400">
+                                  {member.name}
+                                </p>
+                                <p className="truncate text-xs text-zinc-400">
+                                  {member.character}
+                                </p>
+                              </div>
+                            </div>
+                          </CarouselItem>
+                        ))}
+                      </CarouselContent>
+                      <CarouselPrevious className="-left-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
+                      <CarouselNext className="-right-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
+                    </Carousel>
+                  </div>
+                </div>
+              )}
+
+              {/* Raw JSON Debug/Inspector */}
+              <details className="rounded-xl border border-zinc-800/60 bg-zinc-950/60 p-4">
+                <summary className="cursor-pointer text-xs font-mono text-zinc-500 hover:text-zinc-300">
+                  Raw Movie Metadata (Click to expand)
+                </summary>
+                <pre className="mt-3 max-h-96 overflow-auto text-xs text-zinc-400">
+                  {JSON.stringify(title_info, null, 2)}
+                </pre>
+              </details>
+            </div>
+          </div>
+        </ScrollArea>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,1 @@
+export const BACKDROPIMAGE_ROOT = "https://media.themoviedb.org/t/p/w533_and_h300_face"

@@ -1,0 +1,36 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: mao/Dockerfile.dev
+    container_name: mao-backend
+    ports:
+      - "${BACKEND_PORT:-8088}:8080"
+    environment:
+      - PORT=8080
+      - DB_PATH=/app/data/mao.db
+      - MEDIA_DIR=/app/data/images
+      - TMDB_TOKEN=${TMDB_TOKEN}
+    volumes:
+      - ./mao:/app/mao
+      - ./contracts:/app/contracts
+      - ./data:/app/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: mao-ui/Dockerfile.dev
+    container_name: mao-frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_PROXY=http://backend:8080
+      - CHOKIDAR_USEPOLLING=true
+    volumes:
+      - ./mao-ui:/app/mao-ui
+      - /app/mao-ui/node_modules
+      - ./contracts:/app/contracts
+    depends_on:
+      - backend
+    restart: unless-stopped
