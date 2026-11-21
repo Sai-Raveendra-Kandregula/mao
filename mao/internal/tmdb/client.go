@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -221,4 +222,42 @@ func ExtractCertification(detail *RawMovieDetail, countryCode string) (string, s
 	}
 
 	return detail.ReleaseDate, "NR"
+}
+
+type RawMovieSearchResult struct {
+	Page         int                  `json:"page"`
+	TotalResults int                  `json:"total_results"`
+	TotalPages   int                  `json:"total_pages"`
+	Results      []RawMovieSearchItem `json:"results"`
+}
+
+type RawMovieSearchItem struct {
+	ID            int     `json:"id"`
+	Title         string  `json:"title"`
+	OriginalTitle string  `json:"original_title"`
+	Overview      string  `json:"overview"`
+	ReleaseDate   string  `json:"release_date"`
+	PosterPath    *string `json:"poster_path"`
+	BackdropPath  *string `json:"backdrop_path"`
+	VoteAverage   float64 `json:"vote_average"`
+	VoteCount     int     `json:"vote_count"`
+	Popularity    float64 `json:"popularity"`
+}
+
+func (c *Client) SearchMovies(ctx context.Context, query string, year int) ([]RawMovieSearchItem, error) {
+	if query == "" {
+		return nil, nil
+	}
+
+	searchURL := fmt.Sprintf("https://api.themoviedb.org/3/search/movie?query=%s&include_adult=false", url.QueryEscape(query))
+	if year > 0 {
+		searchURL += fmt.Sprintf("&year=%d", year)
+	}
+
+	var res RawMovieSearchResult
+	if err := c.get(ctx, searchURL, &res); err != nil {
+		return nil, fmt.Errorf("TMDB search failed for %q: %w", query, err)
+	}
+
+	return res.Results, nil
 }

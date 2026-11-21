@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type PropsWithChildren } from "react";
 
-export type HeaderType = "sticky" | "floating"
+export type HeaderType = "sticky" | "floating" | "hidden"
 
 const HeaderContext = createContext<null | {
     type: HeaderType

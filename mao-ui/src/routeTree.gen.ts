@@ -10,43 +10,111 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as TitleIdRouteImport } from './routes/title/$id'
+import { Route as LibraryIndexRouteImport } from './routes/library/index'
+import { Route as SearchIndexRouteImport } from './routes/search/index'
+import { Route as SettingsIndexRouteImport } from './routes/settings/index'
+import { Route as LibraryTitleIdRouteRouteImport } from './routes/library/title/$id/route'
+import { Route as LibraryTitleIdIndexRouteImport } from './routes/library/title/$id/index'
+import { Route as LibraryTitleIdPlayRouteImport } from './routes/library/title/$id/play'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TitleIdRoute = TitleIdRouteImport.update({
-  id: '/title/$id',
-  path: '/title/$id',
+const LibraryIndexRoute = LibraryIndexRouteImport.update({
+  id: '/library/',
+  path: '/library/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const SearchIndexRoute = SearchIndexRouteImport.update({
+  id: '/search/',
+  path: '/search/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsIndexRoute = SettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LibraryTitleIdRouteRoute = LibraryTitleIdRouteRouteImport.update({
+  id: '/library/title/$id',
+  path: '/library/title/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LibraryTitleIdIndexRoute = LibraryTitleIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LibraryTitleIdRouteRoute,
+} as any)
+const LibraryTitleIdPlayRoute = LibraryTitleIdPlayRouteImport.update({
+  id: '/play',
+  path: '/play',
+  getParentRoute: () => LibraryTitleIdRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/title/$id': typeof TitleIdRoute
+  '/library/': typeof LibraryIndexRoute
+  '/search/': typeof SearchIndexRoute
+  '/settings/': typeof SettingsIndexRoute
+  '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
+  '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
+  '/library/title/$id/': typeof LibraryTitleIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/title/$id': typeof TitleIdRoute
+  '/library': typeof LibraryIndexRoute
+  '/search': typeof SearchIndexRoute
+  '/settings': typeof SettingsIndexRoute
+  '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
+  '/library/title/$id': typeof LibraryTitleIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/title/$id': typeof TitleIdRoute
+  '/library/': typeof LibraryIndexRoute
+  '/search/': typeof SearchIndexRoute
+  '/settings/': typeof SettingsIndexRoute
+  '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
+  '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
+  '/library/title/$id/': typeof LibraryTitleIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/title/$id'
+  fullPaths:
+    | '/'
+    | '/library/'
+    | '/search/'
+    | '/settings/'
+    | '/library/title/$id'
+    | '/library/title/$id/play'
+    | '/library/title/$id/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/title/$id'
-  id: '__root__' | '/' | '/title/$id'
+  to:
+    | '/'
+    | '/library'
+    | '/search'
+    | '/settings'
+    | '/library/title/$id/play'
+    | '/library/title/$id'
+  id:
+    | '__root__'
+    | '/'
+    | '/library/'
+    | '/search/'
+    | '/settings/'
+    | '/library/title/$id'
+    | '/library/title/$id/play'
+    | '/library/title/$id/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  TitleIdRoute: typeof TitleIdRoute
+  LibraryIndexRoute: typeof LibraryIndexRoute
+  SearchIndexRoute: typeof SearchIndexRoute
+  SettingsIndexRoute: typeof SettingsIndexRoute
+  LibraryTitleIdRouteRoute: typeof LibraryTitleIdRouteRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -58,19 +126,70 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/title/$id': {
-      id: '/title/$id'
-      path: '/title/$id'
-      fullPath: '/title/$id'
-      preLoaderRoute: typeof TitleIdRouteImport
+    '/library/': {
+      id: '/library/'
+      path: '/library'
+      fullPath: '/library/'
+      preLoaderRoute: typeof LibraryIndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/search/': {
+      id: '/search/'
+      path: '/search'
+      fullPath: '/search/'
+      preLoaderRoute: typeof SearchIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/': {
+      id: '/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof SettingsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/library/title/$id': {
+      id: '/library/title/$id'
+      path: '/library/title/$id'
+      fullPath: '/library/title/$id'
+      preLoaderRoute: typeof LibraryTitleIdRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/library/title/$id/': {
+      id: '/library/title/$id/'
+      path: '/'
+      fullPath: '/library/title/$id/'
+      preLoaderRoute: typeof LibraryTitleIdIndexRouteImport
+      parentRoute: typeof LibraryTitleIdRouteRoute
+    }
+    '/library/title/$id/play': {
+      id: '/library/title/$id/play'
+      path: '/play'
+      fullPath: '/library/title/$id/play'
+      preLoaderRoute: typeof LibraryTitleIdPlayRouteImport
+      parentRoute: typeof LibraryTitleIdRouteRoute
     }
   }
 }
 
+interface LibraryTitleIdRouteRouteChildren {
+  LibraryTitleIdPlayRoute: typeof LibraryTitleIdPlayRoute
+  LibraryTitleIdIndexRoute: typeof LibraryTitleIdIndexRoute
+}
+
+const LibraryTitleIdRouteRouteChildren: LibraryTitleIdRouteRouteChildren = {
+  LibraryTitleIdPlayRoute: LibraryTitleIdPlayRoute,
+  LibraryTitleIdIndexRoute: LibraryTitleIdIndexRoute,
+}
+
+const LibraryTitleIdRouteRouteWithChildren =
+  LibraryTitleIdRouteRoute._addFileChildren(LibraryTitleIdRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  TitleIdRoute: TitleIdRoute,
+  LibraryIndexRoute: LibraryIndexRoute,
+  SearchIndexRoute: SearchIndexRoute,
+  SettingsIndexRoute: SettingsIndexRoute,
+  LibraryTitleIdRouteRoute: LibraryTitleIdRouteRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

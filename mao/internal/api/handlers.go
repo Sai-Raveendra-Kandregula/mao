@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +17,8 @@ import (
 
 	"mao/internal/db"
 	"mao/internal/media"
+	"mao/internal/mediainfo"
+	"mao/internal/scanner"
 	"mao/internal/tmdb"
 )
 
@@ -21,6 +26,8 @@ type Server struct {
 	db         *db.DB
 	mediaStore *media.Storage
 	tmdbClient *tmdb.Client
+	scanner    *scanner.Scanner
+	watcher    *scanner.Watcher
 }
 
 func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Client) *Server {
@@ -31,7 +38,312 @@ func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Clie
 	}
 }
 
-// GetMovies handles GET /api/movies
+func (s *Server) SetScannerAndWatcher(sc *scanner.Scanner, w *scanner.Watcher) {
+	s.scanner = sc
+	s.watcher = w
+}
+
+// ----------------------------------------------------------------------------
+// Library Handlers
+// ----------------------------------------------------------------------------
+
+func (s *Server) GetLibraries(c *gin.Context) {
+	libs, err := s.db.ListLibraries(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to list libraries",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	res := make([]Library, 0, len(libs))
+	for _, l := range libs {
+		var lastScannedStr *string
+		if l.LastScannedAt != nil {
+			sVal := l.LastScannedAt.UTC().Format(time.RFC3339)
+			lastScannedStr = &sVal
+		}
+		res = append(res, Library{
+			Id:            l.ID,
+			Name:          l.Name,
+			Path:          l.Path,
+			Enabled:       l.Enabled,
+			LastScannedAt: lastScannedStr,
+		})
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (s *Server) CreateLibrary(c *gin.Context) {
+	var req CreateLibraryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error:   "Invalid request payload",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	cleanPath := strings.TrimSpace(req.Path)
+	if cleanPath == "" {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error: "Path cannot be empty",
+		})
+		return
+	}
+
+	fi, err := os.Stat(cleanPath)
+	if err != nil || !fi.IsDir() {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error:   fmt.Sprintf("Directory does not exist or is not accessible: %s", cleanPath),
+			Details: ptr("Please ensure the path exists inside the backend container environment."),
+		})
+		return
+	}
+
+	lib, err := s.db.CreateLibrary(c.Request.Context(), req.Name, cleanPath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to save library to database",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	if s.watcher != nil {
+		_ = s.watcher.AddPath(lib.ID, lib.Path)
+	}
+
+	// Trigger initial background scan
+	if s.scanner != nil {
+		go func() {
+			_ = s.scanner.ScanLibrary(context.Background(), lib.ID)
+		}()
+	}
+
+	c.JSON(http.StatusCreated, Library{
+		Id:      lib.ID,
+		Name:    lib.Name,
+		Path:    lib.Path,
+		Enabled: lib.Enabled,
+	})
+}
+
+func (s *Server) DeleteLibrary(c *gin.Context, id int) {
+	lib, err := s.db.GetLibrary(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Database error retrieving library",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	if lib == nil {
+		c.Status(http.StatusNoContent)
+		return
+	}
+
+	if s.watcher != nil {
+		s.watcher.RemovePath(lib.Path)
+	}
+
+	if err := s.db.DeleteLibrary(c.Request.Context(), id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to delete library",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) TriggerLibraryScan(c *gin.Context) {
+	if s.scanner == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: "Scanner service not initialized",
+		})
+		return
+	}
+
+	status := s.scanner.GetStatus()
+	if status.IsScanning {
+		c.JSON(http.StatusConflict, ErrorResponse{
+			Error: "A library scan is already in progress",
+		})
+		return
+	}
+
+	var req struct {
+		LibraryID *int `json:"library_id,omitempty"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	go func() {
+		if req.LibraryID != nil && *req.LibraryID > 0 {
+			_ = s.scanner.ScanLibrary(context.Background(), *req.LibraryID)
+		} else {
+			_ = s.scanner.ScanAllLibraries(context.Background())
+		}
+	}()
+
+	c.JSON(http.StatusAccepted, ScanStatusResponse{
+		IsScanning:     true,
+		FilesFound:     status.FilesFound,
+		FilesScanned:   status.FilesScanned,
+		FilesMatched:   status.FilesMatched,
+		FilesUnmatched: status.FilesUnmatched,
+	})
+}
+
+func (s *Server) GetScanStatus(c *gin.Context) {
+	if s.scanner == nil {
+		c.JSON(http.StatusOK, ScanStatusResponse{
+			IsScanning: false,
+		})
+		return
+	}
+
+	st := s.scanner.GetStatus()
+	var startedAtStr *string
+	if st.StartedAt != nil {
+		sVal := st.StartedAt.UTC().Format(time.RFC3339)
+		startedAtStr = &sVal
+	}
+
+	c.JSON(http.StatusOK, ScanStatusResponse{
+		IsScanning:     st.IsScanning,
+		CurrentLibrary: ptrOrNil(st.CurrentLibrary),
+		FilesFound:     st.FilesFound,
+		FilesScanned:   st.FilesScanned,
+		FilesMatched:   st.FilesMatched,
+		FilesUnmatched: st.FilesUnmatched,
+		StartedAt:      startedAtStr,
+	})
+}
+
+// ----------------------------------------------------------------------------
+// Media Files & Unmatched Media Handlers
+// ----------------------------------------------------------------------------
+
+func (s *Server) GetUnmatchedMedia(c *gin.Context, params GetUnmatchedMediaParams) {
+	limit := 50
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+	}
+	offset := 0
+	if params.Offset != nil && *params.Offset >= 0 {
+		offset = *params.Offset
+	}
+
+	files, total, err := s.db.GetUnmatchedMediaFiles(c.Request.Context(), limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to retrieve unmatched media files",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	items := make([]MediaFileItem, 0, len(files))
+	for _, f := range files {
+		items = append(items, toMediaFileItem(f))
+	}
+
+	c.JSON(http.StatusOK, UnmatchedMediaResponse{
+		Items: items,
+		Total: total,
+	})
+}
+
+func (s *Server) MatchMediaFile(c *gin.Context, id int) {
+	var req MatchMediaRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error:   "Invalid match request",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	ctx := c.Request.Context()
+
+	// 1. Ensure the movie metadata is synced
+	if err := s.SyncMovie(ctx, req.MovieId); err != nil {
+		c.JSON(http.StatusBadGateway, ErrorResponse{
+			Error:   fmt.Sprintf("Failed to sync movie %d: %v", req.MovieId, err),
+		})
+		return
+	}
+
+	// 2. Update media file link in DB
+	if err := s.db.UpdateMediaFileMatch(ctx, id, &req.MovieId, "matched"); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to update media file match in database",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	mf, err := s.db.GetMediaFileByID(ctx, id)
+	if err != nil || mf == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: "Failed to reload updated media file",
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, toMediaFileItem(*mf))
+}
+
+func (s *Server) SearchTmdbMovies(c *gin.Context, params SearchTmdbMoviesParams) {
+	if s.tmdbClient == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: "TMDB client is not configured",
+		})
+		return
+	}
+
+	year := 0
+	if params.Year != nil {
+		year = *params.Year
+	}
+
+	results, err := s.tmdbClient.SearchMovies(c.Request.Context(), params.Query, year)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, ErrorResponse{
+			Error:   "Failed to search TMDB",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	out := make([]TmdbSearchResult, 0, len(results))
+	for _, r := range results {
+		var posterURL *string
+		if r.PosterPath != nil && *r.PosterPath != "" {
+			p := "https://image.tmdb.org/t/p/w185" + *r.PosterPath
+			posterURL = &p
+		}
+		out = append(out, TmdbSearchResult{
+			Id:            r.ID,
+			Title:         r.Title,
+			OriginalTitle: ptr(r.OriginalTitle),
+			Overview:      ptr(r.Overview),
+			ReleaseDate:   r.ReleaseDate,
+			PosterUrl:     posterURL,
+			VoteAverage:   ptr(float32(r.VoteAverage)),
+		})
+	}
+
+	c.JSON(http.StatusOK, out)
+}
+
+// ----------------------------------------------------------------------------
+// Movie Handlers
+// ----------------------------------------------------------------------------
+
 func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	query := ""
 	if params.Query != nil {
@@ -74,7 +386,6 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	c.JSON(http.StatusOK, summaries)
 }
 
-// GetMovieById handles GET /api/movies/{id}
 func (s *Server) GetMovieById(c *gin.Context, id int) {
 	rawBytes, err := s.db.GetMovieRaw(c.Request.Context(), id)
 	if err != nil {
@@ -102,32 +413,68 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 		return
 	}
 
+	// Attach mapped physical media files and derived display tags
+	mfs, err := s.db.GetMediaFilesForMovie(c.Request.Context(), id)
+	if err == nil {
+		if len(mfs) > 0 {
+			items := make([]MediaFileItem, 0, len(mfs))
+			for _, f := range mfs {
+				items = append(items, toMediaFileItem(f))
+			}
+			movie.MediaFiles = &items
+		}
+		tags := mediainfo.DeriveDisplayTags(mfs)
+		movie.Tags = &tags
+	}
+
 	c.JSON(http.StatusOK, movie)
 }
 
-// SyncMovieById handles POST /api/movies/{id}/sync
 func (s *Server) SyncMovieById(c *gin.Context, id int) {
-	ctx := c.Request.Context()
-
-	if s.tmdbClient == nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error:   "TMDB client not configured",
-			Details: ptr("Please set the TMDB_TOKEN environment variable on the backend server"),
-		})
-		return
-	}
-
-	// 1. Fetch complete data from TMDB
-	fetched, err := s.tmdbClient.FetchMovieComplete(ctx, id)
-	if err != nil {
+	if err := s.SyncMovie(c.Request.Context(), id); err != nil {
 		c.JSON(http.StatusBadGateway, ErrorResponse{
-			Error:   fmt.Sprintf("Failed to fetch movie %d from TMDB", id),
+			Error:   fmt.Sprintf("Failed to sync movie %d from TMDB", id),
 			Details: ptr(err.Error()),
 		})
 		return
 	}
 
-	// 2. Download media assets concurrently
+	rawBytes, err := s.db.GetMovieRaw(c.Request.Context(), id)
+	if err != nil || rawBytes == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: "Failed to load synced movie record",
+		})
+		return
+	}
+
+	var movie MovieDetails
+	_ = json.Unmarshal(rawBytes, &movie)
+
+	mfs, _ := s.db.GetMediaFilesForMovie(c.Request.Context(), id)
+	if len(mfs) > 0 {
+		items := make([]MediaFileItem, 0, len(mfs))
+		for _, f := range mfs {
+			items = append(items, toMediaFileItem(f))
+		}
+		movie.MediaFiles = &items
+	}
+	tags := mediainfo.DeriveDisplayTags(mfs)
+	movie.Tags = &tags
+
+	c.JSON(http.StatusOK, movie)
+}
+
+// SyncMovie fetches TMDB metadata, downloads poster, backdrop, logo, and person images, and saves to SQLite
+func (s *Server) SyncMovie(ctx context.Context, id int) error {
+	if s.tmdbClient == nil {
+		return fmt.Errorf("TMDB client is not configured")
+	}
+
+	fetched, err := s.tmdbClient.FetchMovieComplete(ctx, id)
+	if err != nil {
+		return fmt.Errorf("TMDB fetch error: %w", err)
+	}
+
 	var (
 		posterURL   string
 		backdropURL string
@@ -174,7 +521,7 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 		}()
 	}
 
-	// Concurrently download cast and crew profile images (indexed by person ID, not nested under movie)
+	// Concurrently download cast and crew profile images indexed by person ID
 	type personTask struct {
 		isCast   bool
 		index    int
@@ -184,7 +531,6 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 
 	var personTasks []personTask
 	for i, cItem := range fetched.Credits.Cast {
-		// Download top 30 cast members with profile pictures
 		if cItem.ProfilePath != nil && *cItem.ProfilePath != "" && cItem.Order < 30 {
 			personTasks = append(personTasks, personTask{
 				isCast:   true,
@@ -196,7 +542,6 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 	}
 
 	for i, crItem := range fetched.Credits.Crew {
-		// Download key crew (directors, writers, or first 15 crew members with pictures)
 		if crItem.ProfilePath != nil && *crItem.ProfilePath != "" && (i < 15 || strings.EqualFold(crItem.Job, "Director") || strings.EqualFold(crItem.Job, "Screenplay")) {
 			personTasks = append(personTasks, personTask{
 				isCast:   false,
@@ -213,7 +558,7 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 
 	if len(personTasks) > 0 {
 		var personWg sync.WaitGroup
-		sem := make(chan struct{}, 8) // max 8 concurrent downloads
+		sem := make(chan struct{}, 8)
 
 		for _, task := range personTasks {
 			personWg.Add(1)
@@ -246,10 +591,8 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 
 	wg.Wait()
 
-	// 3. Extract certification & release date
 	releaseDate, cert := tmdb.ExtractCertification(&fetched.Detail, "IN")
 
-	// 4. Construct Cast and Crew
 	cast := make([]CastMember, 0, len(fetched.Credits.Cast))
 	for i, cItem := range fetched.Credits.Cast {
 		var profileURL *string
@@ -317,32 +660,21 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 		SyncedAt:      ptr(time.Now().UTC().Format(time.RFC3339)),
 	}
 
-	// 5. Store synthesized JSON in SQLite (which updates STORED generated columns)
 	var rawMap map[string]interface{}
 	bytes, _ := json.Marshal(movie)
 	_ = json.Unmarshal(bytes, &rawMap)
-	// Also retain full credits in rawMap for SQLite json queries
 	rawMap["credits"] = map[string]interface{}{
 		"cast": cast,
 		"crew": crew,
 	}
 
-	if err := s.db.SaveMovie(ctx, id, rawMap); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error:   "Failed to save synced movie to database",
-			Details: ptr(err.Error()),
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, movie)
+	return s.db.SaveMovie(ctx, id, rawMap)
 }
 
 // SetupRouter configures Gin router with CORS, static images, OpenAPI validation, and API routes
 func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	r := gin.Default()
 
-	// CORS config
 	r.Use(cors.New(cors.Config{
 		AllowAllOrigins:  true,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -352,7 +684,6 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 		MaxAge:           12 * time.Hour,
 	}))
 
-	// Static images serving with immutable Cache-Control
 	r.Use(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/images/") {
 			c.Header("Cache-Control", "public, max-age=31536000, immutable")
@@ -361,18 +692,278 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	})
 	r.Static("/images", mediaDir)
 
-	// kin-openapi runtime validation
 	swagger, err := GetSwagger()
 	if err != nil {
 		return nil, fmt.Errorf("failed to load embedded OpenAPI spec: %w", err)
 	}
-	swagger.Servers = nil // allow requests to any server/port
+	swagger.Servers = nil
 	r.Use(ginmiddleware.OapiRequestValidator(swagger))
 
-	// Register generated Gin routes
 	RegisterHandlers(r, s)
-
 	return r, nil
+}
+
+func toMediaFileItem(mf db.MediaFile) MediaFileItem {
+	var createdAtStr, updatedAtStr *string
+	cStr := mf.CreatedAt.UTC().Format(time.RFC3339)
+	uStr := mf.UpdatedAt.UTC().Format(time.RFC3339)
+	createdAtStr = &cStr
+	updatedAtStr = &uStr
+
+	videoTracks, audioTracks, subtitleTracks := extractTracksFromMediaFile(mf)
+
+	return MediaFileItem{
+		Id:              mf.ID,
+		LibraryId:       mf.LibraryID,
+		FilePath:        mf.FilePath,
+		FileName:        mf.FileName,
+		FileSize:        int(mf.FileSize),
+		Extension:       mf.Extension,
+		ParsedTitle:     ptrOrNil(mf.ParsedTitle),
+		ParsedYear:      mf.ParsedYear,
+		MovieId:         mf.MovieID,
+		MatchStatus:     MediaFileItemMatchStatus(mf.MatchStatus),
+		VideoCodec:      videoTracks,
+		VideoTracks:     &videoTracks,
+		AudioCodec:      audioTracks,
+		AudioTracks:     &audioTracks,
+		SubtitleTracks:  &subtitleTracks,
+		Subtitles:       &subtitleTracks,
+		Resolution:      ptrOrNil(mf.Resolution),
+		ResolutionLabel: ptrOrNil(mf.ResolutionLabel),
+		HdrFormat:       ptrOrNil(mf.HDRFormat),
+		AudioChannels:   ptrOrNil(mf.AudioChannels),
+		DurationSeconds: ptrOrNilInt(mf.DurationSeconds),
+		CreatedAt:       createdAtStr,
+		UpdatedAt:       updatedAtStr,
+	}
+}
+
+func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrackInfo, []SubtitleTrackInfo) {
+	videoTracks := make([]VideoTrackInfo, 0)
+	audioTracks := make([]AudioTrackInfo, 0)
+	subtitleTracks := make([]SubtitleTrackInfo, 0)
+
+	if mf.MediaInfoJSON != "" {
+		var raw mediainfo.RawMediaInfoOutput
+		if err := json.Unmarshal([]byte(mf.MediaInfoJSON), &raw); err == nil {
+			vIndex := 1
+			aIndex := 1
+			sIndex := 1
+			for _, track := range raw.Media.Track {
+				trackType, _ := track["@type"].(string)
+				switch trackType {
+				case "Video":
+					id := vIndex
+					if idStr, ok := track["ID"].(string); ok {
+						if parsed, err := strconv.Atoi(idStr); err == nil {
+							id = parsed
+						}
+					}
+					vIndex++
+
+					codec, _ := track["Format"].(string)
+					var bitrate *int
+					if brStr, ok := track["BitRate"].(string); ok {
+						if br, err := strconv.Atoi(brStr); err == nil && br > 0 {
+							bitrate = &br
+						}
+					}
+					if bitrate == nil {
+						if brStr, ok := track["BitRate_Nominal"].(string); ok {
+							if br, err := strconv.Atoi(brStr); err == nil && br > 0 {
+								bitrate = &br
+							}
+						}
+					}
+
+					var trackName *string
+					if t, ok := track["Title"].(string); ok && t != "" {
+						trackName = &t
+					}
+
+					var res *string
+					w, _ := track["Width"].(string)
+					h, _ := track["Height"].(string)
+					if w != "" && h != "" {
+						r := fmt.Sprintf("%sx%s", w, h)
+						res = &r
+					}
+
+					var prof *string
+					if p, ok := track["Format_Profile"].(string); ok && p != "" {
+						prof = &p
+					}
+
+					var hdr *string
+					if h, ok := track["HDR_Format"].(string); ok && h != "" {
+						hdr = &h
+					}
+
+					videoTracks = append(videoTracks, VideoTrackInfo{
+						Id:         id,
+						Codec:      codec,
+						Bitrate:    bitrate,
+						TrackName:  trackName,
+						Title:      trackName,
+						Resolution: res,
+						Profile:    prof,
+						HdrFormat:  hdr,
+					})
+
+				case "Audio":
+					id := aIndex
+					if idStr, ok := track["ID"].(string); ok {
+						if parsed, err := strconv.Atoi(idStr); err == nil {
+							id = parsed
+						}
+					}
+					aIndex++
+
+					codec := mediainfo.ResolveAudioTrackCodec(track)
+					if codec == "" {
+						if comm, ok := track["Format_Commercial_IfAny"].(string); ok && comm != "" {
+							codec = comm
+						} else if fmtStr, ok := track["Format"].(string); ok {
+							codec = fmtStr
+						}
+					}
+
+					var bitrate *int
+					if brStr, ok := track["BitRate"].(string); ok {
+						if br, err := strconv.Atoi(brStr); err == nil && br > 0 {
+							bitrate = &br
+						}
+					}
+					if bitrate == nil {
+						if brStr, ok := track["BitRate_Nominal"].(string); ok {
+							if br, err := strconv.Atoi(brStr); err == nil && br > 0 {
+								bitrate = &br
+							}
+						}
+					}
+
+					var trackName *string
+					if t, ok := track["Title"].(string); ok && t != "" {
+						trackName = &t
+					}
+
+					var channels *string
+					if ch, ok := track["Channels"].(string); ok {
+						formatted := mediainfo.FormatChannels(ch)
+						channels = &formatted
+					}
+
+					var lang *string
+					if l, ok := track["Language"].(string); ok && l != "" {
+						lang = &l
+					}
+
+					audioTracks = append(audioTracks, AudioTrackInfo{
+						Id:        id,
+						Codec:     codec,
+						Bitrate:   bitrate,
+						TrackName: trackName,
+						Title:     trackName,
+						Channels:  channels,
+						Language:  lang,
+					})
+
+				case "Text", "Subtitle":
+					id := sIndex
+					if idStr, ok := track["ID"].(string); ok {
+						if parsed, err := strconv.Atoi(idStr); err == nil {
+							id = parsed
+						}
+					}
+					sIndex++
+
+					format, _ := track["Format"].(string)
+					codec := format
+					if comm, ok := track["Format_Commercial_IfAny"].(string); ok && comm != "" {
+						codec = comm
+					}
+
+					var trackName *string
+					if t, ok := track["Title"].(string); ok && t != "" {
+						trackName = &t
+					}
+
+					var lang *string
+					if l, ok := track["Language"].(string); ok && l != "" {
+						lang = &l
+					}
+
+					var isDefault *bool
+					if defStr, ok := track["Default"].(string); ok {
+						d := strings.EqualFold(defStr, "yes")
+						isDefault = &d
+					}
+
+					var isForced *bool
+					if fStr, ok := track["Forced"].(string); ok {
+						f := strings.EqualFold(fStr, "yes")
+						isForced = &f
+					}
+
+					var isSDH *bool
+					titleLower := ""
+					if trackName != nil {
+						titleLower = strings.ToLower(*trackName)
+					}
+					if strings.Contains(titleLower, "sdh") || strings.Contains(titleLower, "cc") {
+						sdh := true
+						isSDH = &sdh
+					}
+
+					subtitleTracks = append(subtitleTracks, SubtitleTrackInfo{
+						Id:        id,
+						Format:    format,
+						Codec:     &codec,
+						TrackName: trackName,
+						Title:     trackName,
+						Language:  lang,
+						IsDefault: isDefault,
+						IsForced:  isForced,
+						IsSdh:     isSDH,
+					})
+				}
+			}
+		}
+	}
+
+	// Fallback if no tracks parsed from JSON
+	if len(videoTracks) == 0 && mf.VideoCodec != "" {
+		videoTracks = append(videoTracks, VideoTrackInfo{
+			Id:         1,
+			Codec:      mf.VideoCodec,
+			Resolution: ptrOrNil(mf.Resolution),
+			HdrFormat:  ptrOrNil(mf.HDRFormat),
+		})
+	}
+	if len(audioTracks) == 0 && mf.AudioCodec != "" {
+		audioTracks = append(audioTracks, AudioTrackInfo{
+			Id:       2,
+			Codec:    mf.AudioCodec,
+			Channels: ptrOrNil(mf.AudioChannels),
+		})
+	}
+
+	return videoTracks, audioTracks, subtitleTracks
+}
+
+func ptrOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func ptrOrNilInt(n int) *int {
+	if n <= 0 {
+		return nil
+	}
+	return &n
 }
 
 func ptr[T any](v T) *T {

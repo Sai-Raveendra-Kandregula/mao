@@ -2,8 +2,8 @@ FROM golang:alpine
 
 WORKDIR /app
 
-# Install git, build tools, and Air for Go live reloading
-RUN apk add --no-cache git gcc musl-dev && \
+# Install git, build tools, mediainfo, and Air for Go live reloading
+RUN apk add --no-cache git gcc musl-dev mediainfo && \
     go install github.com/air-verse/air@latest
 
 WORKDIR /app/mao

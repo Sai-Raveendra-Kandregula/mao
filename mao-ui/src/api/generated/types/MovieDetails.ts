@@ -6,6 +6,7 @@
 import type { CastMember } from './CastMember'
 import type { CrewMember } from './CrewMember'
 import type { Genre } from './Genre'
+import type { MediaFileItem } from './MediaFileItem'
 import type { MovieImages } from './MovieImages'
 
 export type MovieDetails = {
@@ -25,4 +26,10 @@ export type MovieDetails = {
   cast: CastMember[];
   crew: CrewMember[];
   synced_at?: string;
+  /**
+   * @example ["4K UHD","Dolby Vision","HDR10","TrueHD Atmos","Atmos","DTS-HD","5.1"]
+   * @type array | undefined
+   */
+  tags?: string[];
+  media_files?: MediaFileItem[];
 };

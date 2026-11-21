@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -61,6 +62,45 @@ func migrate(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title);
 	CREATE INDEX IF NOT EXISTS idx_movies_release_date ON movies(release_date);
 	CREATE INDEX IF NOT EXISTS idx_movies_updated_at ON movies(updated_at);
+
+	CREATE TABLE IF NOT EXISTS libraries (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		path TEXT NOT NULL UNIQUE,
+		enabled BOOLEAN NOT NULL DEFAULT 1,
+		last_scanned_at DATETIME,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_libraries_path ON libraries(path);
+
+	CREATE TABLE IF NOT EXISTS media_files (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+		file_path TEXT NOT NULL UNIQUE,
+		file_name TEXT NOT NULL,
+		file_size INTEGER NOT NULL,
+		extension TEXT NOT NULL,
+		mod_time DATETIME NOT NULL,
+		parsed_title TEXT,
+		parsed_year INTEGER,
+		movie_id INTEGER NULL REFERENCES movies(id) ON DELETE SET NULL,
+		match_status TEXT NOT NULL DEFAULT 'unmatched',
+		mediainfo_json JSON,
+		video_codec TEXT,
+		resolution TEXT,
+		resolution_label TEXT,
+		hdr_format TEXT,
+		audio_codec TEXT,
+		audio_channels TEXT,
+		duration_seconds INTEGER,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_media_files_library_id ON media_files(library_id);
+	CREATE INDEX IF NOT EXISTS idx_media_files_movie_id ON media_files(movie_id);
+	CREATE INDEX IF NOT EXISTS idx_media_files_match_status ON media_files(match_status);
+	CREATE INDEX IF NOT EXISTS idx_media_files_file_path ON media_files(file_path);
 	`
 	_, err := db.Exec(schema)
 	return err
@@ -151,6 +191,349 @@ func (d *DB) ListMovies(ctx context.Context, query string, limit, offset int) ([
 			row.ImagesJSON = imagesRaw.String
 		}
 		results = append(results, row)
+	}
+	return results, rows.Err()
+}
+
+// ----------------------------------------------------------------------------
+// Library Entity & Operations
+// ----------------------------------------------------------------------------
+
+type Library struct {
+	ID            int        `json:"id"`
+	Name          string     `json:"name"`
+	Path          string     `json:"path"`
+	Enabled       bool       `json:"enabled"`
+	LastScannedAt *time.Time `json:"last_scanned_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+func (d *DB) CreateLibrary(ctx context.Context, name, path string) (*Library, error) {
+	cleanPath := filepath.Clean(path)
+	res, err := d.conn.ExecContext(ctx,
+		`INSERT INTO libraries (name, path, enabled) VALUES (?, ?, 1)`,
+		name, cleanPath,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create library: %w", err)
+	}
+
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+
+	return d.GetLibrary(ctx, int(id))
+}
+
+func (d *DB) ListLibraries(ctx context.Context) ([]Library, error) {
+	rows, err := d.conn.QueryContext(ctx,
+		`SELECT id, name, path, enabled, last_scanned_at, created_at, updated_at FROM libraries ORDER BY id ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var libs []Library
+	for rows.Next() {
+		var l Library
+		var lastScanned sql.NullTime
+		if err := rows.Scan(&l.ID, &l.Name, &l.Path, &l.Enabled, &lastScanned, &l.CreatedAt, &l.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if lastScanned.Valid {
+			l.LastScannedAt = &lastScanned.Time
+		}
+		libs = append(libs, l)
+	}
+	return libs, rows.Err()
+}
+
+func (d *DB) GetLibrary(ctx context.Context, id int) (*Library, error) {
+	var l Library
+	var lastScanned sql.NullTime
+	err := d.conn.QueryRowContext(ctx,
+		`SELECT id, name, path, enabled, last_scanned_at, created_at, updated_at FROM libraries WHERE id = ?`,
+		id,
+	).Scan(&l.ID, &l.Name, &l.Path, &l.Enabled, &lastScanned, &l.CreatedAt, &l.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lastScanned.Valid {
+		l.LastScannedAt = &lastScanned.Time
+	}
+	return &l, nil
+}
+
+func (d *DB) DeleteLibrary(ctx context.Context, id int) error {
+	_, err := d.conn.ExecContext(ctx, `DELETE FROM libraries WHERE id = ?`, id)
+	return err
+}
+
+func (d *DB) UpdateLibraryLastScanned(ctx context.Context, id int) error {
+	_, err := d.conn.ExecContext(ctx,
+		`UPDATE libraries SET last_scanned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		id,
+	)
+	return err
+}
+
+// ----------------------------------------------------------------------------
+// MediaFile Entity & Operations
+// ----------------------------------------------------------------------------
+
+type MediaFile struct {
+	ID              int        `json:"id"`
+	LibraryID       int        `json:"library_id"`
+	FilePath        string     `json:"file_path"`
+	FileName        string     `json:"file_name"`
+	FileSize        int64      `json:"file_size"`
+	Extension       string     `json:"extension"`
+	ModTime         time.Time  `json:"mod_time"`
+	ParsedTitle     string     `json:"parsed_title"`
+	ParsedYear      *int       `json:"parsed_year,omitempty"`
+	MovieID         *int       `json:"movie_id,omitempty"`
+	MatchStatus     string     `json:"match_status"` // 'matched', 'unmatched', 'ignored'
+	MediaInfoJSON   string     `json:"mediainfo_json,omitempty"`
+	VideoCodec      string     `json:"video_codec,omitempty"`
+	Resolution      string     `json:"resolution,omitempty"`
+	ResolutionLabel string     `json:"resolution_label,omitempty"`
+	HDRFormat       string     `json:"hdr_format,omitempty"`
+	AudioCodec      string     `json:"audio_codec,omitempty"`
+	AudioChannels   string     `json:"audio_channels,omitempty"`
+	DurationSeconds int        `json:"duration_seconds,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
+	query := `
+	INSERT INTO media_files (
+		library_id, file_path, file_name, file_size, extension, mod_time,
+		parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		video_codec, resolution, resolution_label, hdr_format, audio_codec,
+		audio_channels, duration_seconds, updated_at
+	) VALUES (
+		?, ?, ?, ?, ?, ?,
+		?, ?, ?, ?, ?,
+		?, ?, ?, ?, ?,
+		?, ?, CURRENT_TIMESTAMP
+	)
+	ON CONFLICT(file_path) DO UPDATE SET
+		library_id = excluded.library_id,
+		file_name = excluded.file_name,
+		file_size = excluded.file_size,
+		extension = excluded.extension,
+		mod_time = excluded.mod_time,
+		parsed_title = excluded.parsed_title,
+		parsed_year = excluded.parsed_year,
+		movie_id = CASE WHEN media_files.movie_id IS NOT NULL THEN media_files.movie_id ELSE excluded.movie_id END,
+		match_status = CASE WHEN media_files.movie_id IS NOT NULL THEN 'matched' ELSE excluded.match_status END,
+		mediainfo_json = excluded.mediainfo_json,
+		video_codec = excluded.video_codec,
+		resolution = excluded.resolution,
+		resolution_label = excluded.resolution_label,
+		hdr_format = excluded.hdr_format,
+		audio_codec = excluded.audio_codec,
+		audio_channels = excluded.audio_channels,
+		duration_seconds = excluded.duration_seconds,
+		updated_at = CURRENT_TIMESTAMP
+	RETURNING id;
+	`
+
+	var id int
+	err := d.conn.QueryRowContext(ctx, query,
+		mf.LibraryID, mf.FilePath, mf.FileName, mf.FileSize, mf.Extension, mf.ModTime,
+		mf.ParsedTitle, mf.ParsedYear, mf.MovieID, mf.MatchStatus, mf.MediaInfoJSON,
+		mf.VideoCodec, mf.Resolution, mf.ResolutionLabel, mf.HDRFormat, mf.AudioCodec,
+		mf.AudioChannels, mf.DurationSeconds,
+	).Scan(&id)
+	if err != nil {
+		return fmt.Errorf("failed to upsert media file: %w", err)
+	}
+	mf.ID = id
+	return nil
+}
+
+func (d *DB) GetMediaFileByPath(ctx context.Context, path string) (*MediaFile, error) {
+	row := d.conn.QueryRowContext(ctx,
+		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
+		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
+		        audio_channels, duration_seconds, created_at, updated_at
+		 FROM media_files WHERE file_path = ?`,
+		path,
+	)
+	return scanMediaFile(row)
+}
+
+func (d *DB) GetMediaFileByID(ctx context.Context, id int) (*MediaFile, error) {
+	row := d.conn.QueryRowContext(ctx,
+		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
+		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
+		        audio_channels, duration_seconds, created_at, updated_at
+		 FROM media_files WHERE id = ?`,
+		id,
+	)
+	return scanMediaFile(row)
+}
+
+func (d *DB) GetMediaFilesForMovie(ctx context.Context, movieID int) ([]MediaFile, error) {
+	rows, err := d.conn.QueryContext(ctx,
+		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
+		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
+		        audio_channels, duration_seconds, created_at, updated_at
+		 FROM media_files WHERE movie_id = ? ORDER BY file_size DESC`,
+		movieID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanMediaFiles(rows)
+}
+
+func (d *DB) GetUnmatchedMediaFiles(ctx context.Context, limit, offset int) ([]MediaFile, int, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int
+	err := d.conn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM media_files WHERE match_status = 'unmatched'`,
+	).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := d.conn.QueryContext(ctx,
+		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
+		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
+		        audio_channels, duration_seconds, created_at, updated_at
+		 FROM media_files WHERE match_status = 'unmatched'
+		 ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+		limit, offset,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	files, err := scanMediaFiles(rows)
+	return files, total, err
+}
+
+func (d *DB) UpdateMediaFileMatch(ctx context.Context, id int, movieID *int, matchStatus string) error {
+	_, err := d.conn.ExecContext(ctx,
+		`UPDATE media_files SET movie_id = ?, match_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		movieID, matchStatus, id,
+	)
+	return err
+}
+
+func (d *DB) DeleteMediaFileByPath(ctx context.Context, filePath string) error {
+	_, err := d.conn.ExecContext(ctx, `DELETE FROM media_files WHERE file_path = ?`, filePath)
+	return err
+}
+
+// ----------------------------------------------------------------------------
+// Internal Scan Helpers
+// ----------------------------------------------------------------------------
+
+type scannable interface {
+	Scan(dest ...interface{}) error
+}
+
+func scanMediaFile(s scannable) (*MediaFile, error) {
+	var mf MediaFile
+	var (
+		parsedTitle     sql.NullString
+		parsedYear      sql.NullInt64
+		movieID         sql.NullInt64
+		mediainfoJSON   sql.NullString
+		videoCodec      sql.NullString
+		resolution      sql.NullString
+		resolutionLabel sql.NullString
+		hdrFormat       sql.NullString
+		audioCodec      sql.NullString
+		audioChannels   sql.NullString
+		durationSeconds sql.NullInt64
+	)
+
+	err := s.Scan(
+		&mf.ID, &mf.LibraryID, &mf.FilePath, &mf.FileName, &mf.FileSize, &mf.Extension, &mf.ModTime,
+		&parsedTitle, &parsedYear, &movieID, &mf.MatchStatus, &mediainfoJSON,
+		&videoCodec, &resolution, &resolutionLabel, &hdrFormat, &audioCodec,
+		&audioChannels, &durationSeconds, &mf.CreatedAt, &mf.UpdatedAt,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if parsedTitle.Valid {
+		mf.ParsedTitle = parsedTitle.String
+	}
+	if parsedYear.Valid {
+		y := int(parsedYear.Int64)
+		mf.ParsedYear = &y
+	}
+	if movieID.Valid {
+		m := int(movieID.Int64)
+		mf.MovieID = &m
+	}
+	if mediainfoJSON.Valid {
+		mf.MediaInfoJSON = mediainfoJSON.String
+	}
+	if videoCodec.Valid {
+		mf.VideoCodec = videoCodec.String
+	}
+	if resolution.Valid {
+		mf.Resolution = resolution.String
+	}
+	if resolutionLabel.Valid {
+		mf.ResolutionLabel = resolutionLabel.String
+	}
+	if hdrFormat.Valid {
+		mf.HDRFormat = hdrFormat.String
+	}
+	if audioCodec.Valid {
+		mf.AudioCodec = audioCodec.String
+	}
+	if audioChannels.Valid {
+		mf.AudioChannels = audioChannels.String
+	}
+	if durationSeconds.Valid {
+		mf.DurationSeconds = int(durationSeconds.Int64)
+	}
+
+	return &mf, nil
+}
+
+func scanMediaFiles(rows *sql.Rows) ([]MediaFile, error) {
+	var results []MediaFile
+	for rows.Next() {
+		mf, err := scanMediaFile(rows)
+		if err != nil {
+			return nil, err
+		}
+		if mf != nil {
+			results = append(results, *mf)
+		}
 	}
 	return results, rows.Err()
 }

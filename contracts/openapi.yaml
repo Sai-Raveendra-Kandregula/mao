@@ -112,6 +112,216 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/libraries:
+    get:
+      summary: List configured library paths
+      description: Returns list of watched media library folders
+      operationId: getLibraries
+      responses:
+        '200':
+          description: List of libraries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Library'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Add a new library path
+      description: Adds a filesystem directory to watch and scan for media files
+      operationId: createLibrary
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLibraryRequest'
+      responses:
+        '201':
+          description: Library created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Library'
+        '400':
+          description: Invalid path or directory does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/libraries/{id}:
+    delete:
+      summary: Remove a library path
+      description: Removes a watched library folder and its indexed files
+      operationId: deleteLibrary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Library deleted successfully
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/libraries/scan:
+    post:
+      summary: Trigger manual library scan
+      description: Starts a background scan across all or specific configured libraries
+      operationId: triggerLibraryScan
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                library_id:
+                  type: integer
+      responses:
+        '202':
+          description: Scan initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanStatusResponse'
+        '409':
+          description: Scan already in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/libraries/scan/status:
+    get:
+      summary: Get active library scan status
+      description: Returns progress of the current or most recent library scan
+      operationId: getScanStatus
+      responses:
+        '200':
+          description: Current scan status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanStatusResponse'
+
+  /api/media/unmatched:
+    get:
+      summary: List unmatched media files
+      description: Returns discovered media files that could not be strictly auto-matched to TMDB
+      operationId: getUnmatchedMedia
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Unmatched media files
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnmatchedMediaResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/media/{id}/match:
+    post:
+      summary: Manually match a media file to a TMDB movie
+      description: Links a media file to a specific TMDB movie ID and triggers metadata sync if needed
+      operationId: matchMediaFile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchMediaRequest'
+      responses:
+        '200':
+          description: Media file matched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaFileItem'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/tmdb/search:
+    get:
+      summary: Search TMDB movies for manual linking
+      description: Queries TMDB search API by title and optional year
+      operationId: searchTmdbMovies
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: year
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Search results from TMDB
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TmdbSearchResult'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   schemas:
     MovieImages:
@@ -267,6 +477,328 @@ components:
             $ref: '#/components/schemas/CrewMember'
         synced_at:
           type: string
+        tags:
+          type: array
+          items:
+            type: string
+          example: ["4K UHD", "Dolby Vision", "HDR10", "TrueHD Atmos", "Atmos", "DTS-HD", "5.1"]
+        media_files:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaFileItem'
+
+    Library:
+      type: object
+      required:
+        - id
+        - name
+        - path
+        - enabled
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        path:
+          type: string
+        enabled:
+          type: boolean
+        last_scanned_at:
+          type: string
+          nullable: true
+
+    CreateLibraryRequest:
+      type: object
+      required:
+        - name
+        - path
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+
+    ScanStatusResponse:
+      type: object
+      required:
+        - is_scanning
+        - files_found
+        - files_scanned
+        - files_matched
+        - files_unmatched
+      properties:
+        is_scanning:
+          type: boolean
+        current_library:
+          type: string
+          nullable: true
+        files_found:
+          type: integer
+        files_scanned:
+          type: integer
+        files_matched:
+          type: integer
+        files_unmatched:
+          type: integer
+        started_at:
+          type: string
+          nullable: true
+
+    VideoTrackInfo:
+      type: object
+      required:
+        - id
+        - codec
+      properties:
+        id:
+          type: integer
+          description: Track ID within the container
+          example: 1
+        codec:
+          type: string
+          description: Video codec (e.g. HEVC, AVC, VP9, AV1)
+          example: "HEVC"
+        bitrate:
+          type: integer
+          nullable: true
+          description: Video stream bitrate in bits per second (bps)
+          example: 20138236
+        track_name:
+          type: string
+          nullable: true
+          description: Track name or title if specified in container metadata
+          example: "Main Feature"
+        title:
+          type: string
+          nullable: true
+          description: Alias for track_name
+          example: "Main Feature"
+        resolution:
+          type: string
+          nullable: true
+          example: "3840x2160"
+        profile:
+          type: string
+          nullable: true
+          example: "Main 10@L5.1@High"
+        hdr_format:
+          type: string
+          nullable: true
+          example: "Dolby Vision / HDR10"
+
+    AudioTrackInfo:
+      type: object
+      required:
+        - id
+        - codec
+      properties:
+        id:
+          type: integer
+          description: Track ID within the container
+          example: 2
+        codec:
+          type: string
+          description: Audio codec (e.g. DTS-HD MA, TrueHD Atmos, DD+, DD, AAC)
+          example: "DTS-HD MA"
+        bitrate:
+          type: integer
+          nullable: true
+          description: Audio stream bitrate in bits per second (bps)
+          example: 3886688
+        track_name:
+          type: string
+          nullable: true
+          description: Track name or title if specified in container metadata
+          example: "Surround 7.1"
+        title:
+          type: string
+          nullable: true
+          description: Alias for track_name
+          example: "Surround 7.1"
+        channels:
+          type: string
+          nullable: true
+          description: Audio channel layout (e.g. 7.1, 5.1, 2.0)
+          example: "7.1"
+        language:
+          type: string
+          nullable: true
+          description: Track language code (e.g. en, es, ja)
+          example: "en"
+
+    SubtitleTrackInfo:
+      type: object
+      required:
+        - id
+        - format
+      properties:
+        id:
+          type: integer
+          description: Track ID within the container
+          example: 4
+        format:
+          type: string
+          description: Subtitle format (e.g. PGS, SubRip, ASS, Timed Text, VobSub)
+          example: "PGS"
+        codec:
+          type: string
+          description: Subtitle format/codec
+          example: "PGS"
+        track_name:
+          type: string
+          nullable: true
+          description: Track name or title if specified in container metadata
+          example: "English (SDH)"
+        title:
+          type: string
+          nullable: true
+          description: Alias for track_name
+          example: "English (SDH)"
+        language:
+          type: string
+          nullable: true
+          description: Track language code (e.g. en, es, fr, de)
+          example: "en"
+        is_default:
+          type: boolean
+          nullable: true
+          description: Whether this subtitle track is marked as default
+          example: false
+        is_forced:
+          type: boolean
+          nullable: true
+          description: Whether this subtitle track is marked as forced
+          example: false
+        is_sdh:
+          type: boolean
+          nullable: true
+          description: Whether this subtitle track is for the deaf and hard of hearing (SDH)
+          example: false
+
+    MediaFileItem:
+      type: object
+      required:
+        - id
+        - library_id
+        - file_path
+        - file_name
+        - file_size
+        - extension
+        - match_status
+        - video_codec
+        - audio_codec
+      properties:
+        id:
+          type: integer
+        library_id:
+          type: integer
+        file_path:
+          type: string
+        file_name:
+          type: string
+        file_size:
+          type: integer
+        extension:
+          type: string
+        parsed_title:
+          type: string
+          nullable: true
+        parsed_year:
+          type: integer
+          nullable: true
+        movie_id:
+          type: integer
+          nullable: true
+        match_status:
+          type: string
+          enum: [matched, unmatched, ignored, pending]
+        video_codec:
+          type: array
+          items:
+            $ref: '#/components/schemas/VideoTrackInfo'
+        audio_codec:
+          type: array
+          items:
+            $ref: '#/components/schemas/AudioTrackInfo'
+        video_tracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/VideoTrackInfo'
+        audio_tracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/AudioTrackInfo'
+        subtitle_tracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubtitleTrackInfo'
+        subtitles:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubtitleTrackInfo'
+        resolution:
+          type: string
+          nullable: true
+        resolution_label:
+          type: string
+          nullable: true
+        hdr_format:
+          type: string
+          nullable: true
+        audio_channels:
+          type: string
+          nullable: true
+        duration_seconds:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+        updated_at:
+          type: string
+
+    UnmatchedMediaResponse:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaFileItem'
+        total:
+          type: integer
+
+    MatchMediaRequest:
+      type: object
+      required:
+        - movie_id
+      properties:
+        movie_id:
+          type: integer
+
+    TmdbSearchResult:
+      type: object
+      required:
+        - id
+        - title
+        - release_date
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        original_title:
+          type: string
+        overview:
+          type: string
+        release_date:
+          type: string
+        poster_url:
+          type: string
+          nullable: true
+        vote_average:
+          type: number
 
     ErrorResponse:
       type: object

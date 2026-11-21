@@ -15,6 +15,11 @@ services:
       - ./mao:/app/mao
       - ./contracts:/app/contracts
       - ./data:/app/data
+      - type: bind
+        source: /mnt/expansion/Movies
+        target: /DATA/Movies
+        bind:
+          create_host_path: false
     restart: unless-stopped
 
   frontend:

@@ -18,6 +18,68 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for MediaFileItemMatchStatus.
+const (
+	Ignored   MediaFileItemMatchStatus = "ignored"
+	Matched   MediaFileItemMatchStatus = "matched"
+	Pending   MediaFileItemMatchStatus = "pending"
+	Unmatched MediaFileItemMatchStatus = "unmatched"
+)
+
+// Valid indicates whether the value is a known member of the MediaFileItemMatchStatus enum.
+func (e MediaFileItemMatchStatus) Valid() bool {
+	switch e {
+	case Ignored:
+		return true
+	case Matched:
+		return true
+	case Pending:
+		return true
+	case Unmatched:
+		return true
+	default:
+		return false
+	}
+}
+
+// AudioTrackInfo defines model for AudioTrackInfo.
+type AudioTrackInfo struct {
+	// Bitrate Audio stream bitrate in bits per second (bps)
+	//
+	// Example: 3886688
+	Bitrate *int `json:"bitrate,omitempty"`
+
+	// Channels Audio channel layout (e.g. 7.1, 5.1, 2.0)
+	//
+	// Example: 7.1
+	Channels *string `json:"channels,omitempty"`
+
+	// Codec Audio codec (e.g. DTS-HD MA, TrueHD Atmos, DD+, DD, AAC)
+	//
+	// Example: DTS-HD MA
+	Codec string `json:"codec"`
+
+	// Id Track ID within the container
+	//
+	// Example: 2
+	Id int `json:"id"`
+
+	// Language Track language code (e.g. en, es, ja)
+	//
+	// Example: en
+	Language *string `json:"language,omitempty"`
+
+	// Title Alias for track_name
+	//
+	// Example: Surround 7.1
+	Title *string `json:"title,omitempty"`
+
+	// TrackName Track name or title if specified in container metadata
+	//
+	// Example: Surround 7.1
+	TrackName *string `json:"track_name,omitempty"`
+}
+
 // CastMember defines model for CastMember.
 type CastMember struct {
 	Character    string  `json:"character"`
@@ -29,6 +91,12 @@ type CastMember struct {
 
 	// ProfileUrl Example: /images/cast/819.jpg
 	ProfileUrl *string `json:"profile_url,omitempty"`
+}
+
+// CreateLibraryRequest defines model for CreateLibraryRequest.
+type CreateLibraryRequest struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
 }
 
 // CrewMember defines model for CrewMember.
@@ -56,24 +124,72 @@ type Genre struct {
 	Name string `json:"name"`
 }
 
+// Library defines model for Library.
+type Library struct {
+	Enabled       bool    `json:"enabled"`
+	Id            int     `json:"id"`
+	LastScannedAt *string `json:"last_scanned_at,omitempty"`
+	Name          string  `json:"name"`
+	Path          string  `json:"path"`
+}
+
+// MatchMediaRequest defines model for MatchMediaRequest.
+type MatchMediaRequest struct {
+	MovieId int `json:"movie_id"`
+}
+
+// MediaFileItem defines model for MediaFileItem.
+type MediaFileItem struct {
+	AudioChannels   *string                  `json:"audio_channels,omitempty"`
+	AudioCodec      []AudioTrackInfo         `json:"audio_codec"`
+	AudioTracks     *[]AudioTrackInfo        `json:"audio_tracks,omitempty"`
+	CreatedAt       *string                  `json:"created_at,omitempty"`
+	DurationSeconds *int                     `json:"duration_seconds,omitempty"`
+	Extension       string                   `json:"extension"`
+	FileName        string                   `json:"file_name"`
+	FilePath        string                   `json:"file_path"`
+	FileSize        int                      `json:"file_size"`
+	HdrFormat       *string                  `json:"hdr_format,omitempty"`
+	Id              int                      `json:"id"`
+	LibraryId       int                      `json:"library_id"`
+	MatchStatus     MediaFileItemMatchStatus `json:"match_status"`
+	MovieId         *int                     `json:"movie_id,omitempty"`
+	ParsedTitle     *string                  `json:"parsed_title,omitempty"`
+	ParsedYear      *int                     `json:"parsed_year,omitempty"`
+	Resolution      *string                  `json:"resolution,omitempty"`
+	ResolutionLabel *string                  `json:"resolution_label,omitempty"`
+	SubtitleTracks  *[]SubtitleTrackInfo     `json:"subtitle_tracks,omitempty"`
+	Subtitles       *[]SubtitleTrackInfo     `json:"subtitles,omitempty"`
+	UpdatedAt       *string                  `json:"updated_at,omitempty"`
+	VideoCodec      []VideoTrackInfo         `json:"video_codec"`
+	VideoTracks     *[]VideoTrackInfo        `json:"video_tracks,omitempty"`
+}
+
+// MediaFileItemMatchStatus defines model for MediaFileItem.MatchStatus.
+type MediaFileItemMatchStatus string
+
 // MovieDetails defines model for MovieDetails.
 type MovieDetails struct {
-	Cast          []CastMember `json:"cast"`
-	Certification *string      `json:"certification,omitempty"`
-	Crew          []CrewMember `json:"crew"`
-	Genres        []Genre      `json:"genres"`
-	Id            int          `json:"id"`
-	Images        MovieImages  `json:"images"`
-	OriginalTitle *string      `json:"original_title,omitempty"`
-	Overview      string       `json:"overview"`
-	ReleaseDate   string       `json:"release_date"`
-	Runtime       *int         `json:"runtime,omitempty"`
-	Status        *string      `json:"status,omitempty"`
-	SyncedAt      *string      `json:"synced_at,omitempty"`
-	Tagline       *string      `json:"tagline,omitempty"`
-	Title         string       `json:"title"`
-	VoteAverage   *float32     `json:"vote_average,omitempty"`
-	VoteCount     *int         `json:"vote_count,omitempty"`
+	Cast          []CastMember     `json:"cast"`
+	Certification *string          `json:"certification,omitempty"`
+	Crew          []CrewMember     `json:"crew"`
+	Genres        []Genre          `json:"genres"`
+	Id            int              `json:"id"`
+	Images        MovieImages      `json:"images"`
+	MediaFiles    *[]MediaFileItem `json:"media_files,omitempty"`
+	OriginalTitle *string          `json:"original_title,omitempty"`
+	Overview      string           `json:"overview"`
+	ReleaseDate   string           `json:"release_date"`
+	Runtime       *int             `json:"runtime,omitempty"`
+	Status        *string          `json:"status,omitempty"`
+	SyncedAt      *string          `json:"synced_at,omitempty"`
+	Tagline       *string          `json:"tagline,omitempty"`
+
+	// Tags Example: ["4K UHD","Dolby Vision","HDR10","TrueHD Atmos","Atmos","DTS-HD","5.1"]
+	Tags        *[]string `json:"tags,omitempty"`
+	Title       string    `json:"title"`
+	VoteAverage *float32  `json:"vote_average,omitempty"`
+	VoteCount   *int      `json:"vote_count,omitempty"`
 }
 
 // MovieImages defines model for MovieImages.
@@ -98,6 +214,130 @@ type MovieSummary struct {
 	VoteAverage *float32    `json:"vote_average,omitempty"`
 }
 
+// ScanStatusResponse defines model for ScanStatusResponse.
+type ScanStatusResponse struct {
+	CurrentLibrary *string `json:"current_library,omitempty"`
+	FilesFound     int     `json:"files_found"`
+	FilesMatched   int     `json:"files_matched"`
+	FilesScanned   int     `json:"files_scanned"`
+	FilesUnmatched int     `json:"files_unmatched"`
+	IsScanning     bool    `json:"is_scanning"`
+	StartedAt      *string `json:"started_at,omitempty"`
+}
+
+// SubtitleTrackInfo defines model for SubtitleTrackInfo.
+type SubtitleTrackInfo struct {
+	// Codec Subtitle format/codec
+	//
+	// Example: PGS
+	Codec *string `json:"codec,omitempty"`
+
+	// Format Subtitle format (e.g. PGS, SubRip, ASS, Timed Text, VobSub)
+	//
+	// Example: PGS
+	Format string `json:"format"`
+
+	// Id Track ID within the container
+	//
+	// Example: 4
+	Id int `json:"id"`
+
+	// IsDefault Whether this subtitle track is marked as default
+	//
+	// Example: false
+	IsDefault *bool `json:"is_default,omitempty"`
+
+	// IsForced Whether this subtitle track is marked as forced
+	//
+	// Example: false
+	IsForced *bool `json:"is_forced,omitempty"`
+
+	// IsSdh Whether this subtitle track is for the deaf and hard of hearing (SDH)
+	//
+	// Example: false
+	IsSdh *bool `json:"is_sdh,omitempty"`
+
+	// Language Track language code (e.g. en, es, fr, de)
+	//
+	// Example: en
+	Language *string `json:"language,omitempty"`
+
+	// Title Alias for track_name
+	//
+	// Example: English (SDH)
+	Title *string `json:"title,omitempty"`
+
+	// TrackName Track name or title if specified in container metadata
+	//
+	// Example: English (SDH)
+	TrackName *string `json:"track_name,omitempty"`
+}
+
+// TmdbSearchResult defines model for TmdbSearchResult.
+type TmdbSearchResult struct {
+	Id            int      `json:"id"`
+	OriginalTitle *string  `json:"original_title,omitempty"`
+	Overview      *string  `json:"overview,omitempty"`
+	PosterUrl     *string  `json:"poster_url,omitempty"`
+	ReleaseDate   string   `json:"release_date"`
+	Title         string   `json:"title"`
+	VoteAverage   *float32 `json:"vote_average,omitempty"`
+}
+
+// UnmatchedMediaResponse defines model for UnmatchedMediaResponse.
+type UnmatchedMediaResponse struct {
+	Items []MediaFileItem `json:"items"`
+	Total int             `json:"total"`
+}
+
+// VideoTrackInfo defines model for VideoTrackInfo.
+type VideoTrackInfo struct {
+	// Bitrate Video stream bitrate in bits per second (bps)
+	//
+	// Example: 20138236
+	Bitrate *int `json:"bitrate,omitempty"`
+
+	// Codec Video codec (e.g. HEVC, AVC, VP9, AV1)
+	//
+	// Example: HEVC
+	Codec string `json:"codec"`
+
+	// HdrFormat Example: Dolby Vision / HDR10
+	HdrFormat *string `json:"hdr_format,omitempty"`
+
+	// Id Track ID within the container
+	//
+	// Example: 1
+	Id int `json:"id"`
+
+	// Profile Example: Main 10@L5.1@High
+	Profile *string `json:"profile,omitempty"`
+
+	// Resolution Example: 3840x2160
+	Resolution *string `json:"resolution,omitempty"`
+
+	// Title Alias for track_name
+	//
+	// Example: Main Feature
+	Title *string `json:"title,omitempty"`
+
+	// TrackName Track name or title if specified in container metadata
+	//
+	// Example: Main Feature
+	TrackName *string `json:"track_name,omitempty"`
+}
+
+// TriggerLibraryScanJSONBody defines parameters for TriggerLibraryScan.
+type TriggerLibraryScanJSONBody struct {
+	LibraryId *int `json:"library_id,omitempty"`
+}
+
+// GetUnmatchedMediaParams defines parameters for GetUnmatchedMedia.
+type GetUnmatchedMediaParams struct {
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // GetMoviesParams defines parameters for GetMovies.
 type GetMoviesParams struct {
 	// Query Search term to filter by title
@@ -110,8 +350,44 @@ type GetMoviesParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// SearchTmdbMoviesParams defines parameters for SearchTmdbMovies.
+type SearchTmdbMoviesParams struct {
+	Query string `form:"query" json:"query"`
+	Year  *int   `form:"year,omitempty" json:"year,omitempty"`
+}
+
+// CreateLibraryJSONRequestBody defines body for CreateLibrary for application/json ContentType.
+type CreateLibraryJSONRequestBody = CreateLibraryRequest
+
+// TriggerLibraryScanJSONRequestBody defines body for TriggerLibraryScan for application/json ContentType.
+type TriggerLibraryScanJSONRequestBody TriggerLibraryScanJSONBody
+
+// MatchMediaFileJSONRequestBody defines body for MatchMediaFile for application/json ContentType.
+type MatchMediaFileJSONRequestBody = MatchMediaRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetLibraries List configured library paths
+	// (GET /api/libraries)
+	GetLibraries(c *gin.Context)
+	// CreateLibrary Add a new library path
+	// (POST /api/libraries)
+	CreateLibrary(c *gin.Context)
+	// TriggerLibraryScan Trigger manual library scan
+	// (POST /api/libraries/scan)
+	TriggerLibraryScan(c *gin.Context)
+	// GetScanStatus Get active library scan status
+	// (GET /api/libraries/scan/status)
+	GetScanStatus(c *gin.Context)
+	// DeleteLibrary Remove a library path
+	// (DELETE /api/libraries/{id})
+	DeleteLibrary(c *gin.Context, id int)
+	// GetUnmatchedMedia List unmatched media files
+	// (GET /api/media/unmatched)
+	GetUnmatchedMedia(c *gin.Context, params GetUnmatchedMediaParams)
+	// MatchMediaFile Manually match a media file to a TMDB movie
+	// (POST /api/media/{id}/match)
+	MatchMediaFile(c *gin.Context, id int)
 	// GetMovies List or search cached movies
 	// (GET /api/movies)
 	GetMovies(c *gin.Context, params GetMoviesParams)
@@ -121,6 +397,9 @@ type ServerInterface interface {
 	// SyncMovieById Sync movie and media from TMDB
 	// (POST /api/movies/{id}/sync)
 	SyncMovieById(c *gin.Context, id int)
+	// SearchTmdbMovies Search TMDB movies for manual linking
+	// (GET /api/tmdb/search)
+	SearchTmdbMovies(c *gin.Context, params SearchTmdbMoviesParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -131,6 +410,143 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(c *gin.Context)
+
+// GetLibraries operation middleware
+func (siw *ServerInterfaceWrapper) GetLibraries(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetLibraries(c)
+}
+
+// CreateLibrary operation middleware
+func (siw *ServerInterfaceWrapper) CreateLibrary(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateLibrary(c)
+}
+
+// TriggerLibraryScan operation middleware
+func (siw *ServerInterfaceWrapper) TriggerLibraryScan(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.TriggerLibraryScan(c)
+}
+
+// GetScanStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetScanStatus(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetScanStatus(c)
+}
+
+// DeleteLibrary operation middleware
+func (siw *ServerInterfaceWrapper) DeleteLibrary(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteLibrary(c, id)
+}
+
+// GetUnmatchedMedia operation middleware
+func (siw *ServerInterfaceWrapper) GetUnmatchedMedia(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUnmatchedMediaParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", c.Request.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetUnmatchedMedia(c, params)
+}
+
+// MatchMediaFile operation middleware
+func (siw *ServerInterfaceWrapper) MatchMediaFile(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.MatchMediaFile(c, id)
+}
 
 // GetMovies operation middleware
 func (siw *ServerInterfaceWrapper) GetMovies(c *gin.Context) {
@@ -225,6 +641,41 @@ func (siw *ServerInterfaceWrapper) SyncMovieById(c *gin.Context) {
 	siw.Handler.SyncMovieById(c, id)
 }
 
+// SearchTmdbMovies operation middleware
+func (siw *ServerInterfaceWrapper) SearchTmdbMovies(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchTmdbMoviesParams
+
+	// ------------- Required query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "query", c.Request.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter query: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "year" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "year", c.Request.URL.Query(), &params.Year, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter year: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SearchTmdbMovies(c, params)
+}
+
 // GinServerOptions provides options for the Gin server.
 type GinServerOptions struct {
 	BaseURL      string
@@ -255,6 +706,14 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/movies", wrapper.GetMovies)
 	router.GET(options.BaseURL+"/api/movies/:id", wrapper.GetMovieById)
 	router.POST(options.BaseURL+"/api/movies/:id/sync", wrapper.SyncMovieById)
+	router.GET(options.BaseURL+"/api/libraries", wrapper.GetLibraries)
+	router.POST(options.BaseURL+"/api/libraries", wrapper.CreateLibrary)
+	router.DELETE(options.BaseURL+"/api/libraries/:id", wrapper.DeleteLibrary)
+	router.POST(options.BaseURL+"/api/libraries/scan", wrapper.TriggerLibraryScan)
+	router.GET(options.BaseURL+"/api/libraries/scan/status", wrapper.GetScanStatus)
+	router.GET(options.BaseURL+"/api/media/unmatched", wrapper.GetUnmatchedMedia)
+	router.POST(options.BaseURL+"/api/media/:id/match", wrapper.MatchMediaFile)
+	router.GET(options.BaseURL+"/api/tmdb/search", wrapper.SearchTmdbMovies)
 }
 
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
@@ -262,26 +721,55 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"5Ffdb9s2EP9XCG6PmuW2ybr5rW2GwEC9dc32VBTBmTo5TClSPZ7sGoX/94Gkv0Mlbjp0BfaUSLrP3/3u",
-	"w5+lck3rLFr2cvRZenWDDcR/X4HnCTZTpPDUkmuRWGP8pm6AQHH6xMsW5Uh6Jm1nclVIXe291pZxhhTe",
-	"W2gwq+CoQsrrONIzbcFc9yq35Gpt8LoFvgkCtjMGpgbliKnDol+hIxPk8RM0bRCXpW5ghr5U4Ln85cmv",
-	"g9t2JouHDK4KSfix04SVHL0Lya8zLfZger9Vc9NbVBzieEW46AO4whaIG7T8RQjfumlW/h7k/wN4CRfl",
-	"87Ofn381viHdHLK/ETl6i7511mMOXAZtfDZdDKqZL0dRJLGc70u0lPH5hT3Rm3TO5cTNNV7skjrqVfCR",
-	"RJqxiS9+JKzlSP5Q7lq/XPd9udf0q60nIIJleFbBaq0VsHY2C1+o7enOdg2QcTYLQPqTjSXcM3b6kE9s",
-	"fMhsxHacRPf7hTWbnpaaI801LrIfCQ2Cx+sKOK9NnWXdYD5kz8Bdnrd+aRVW15CfFwwzo23eY38mc8d4",
-	"DXMkmO0L2G5TsiigXGc5F2+Ow8nZHkhHkGzLvq1PkQi8plYv/cfbah6yfwrqQ0Wu7R9H5+fDciN12kQq",
-	"pHEzd7/FIDFo7UnWWucZ6X57SeZRE3PPfHGIx14ivcBedU0DtDx9oj2ur76qaR5N4cdRdJ3hXciCPW1r",
-	"l5aMV6TbNCnlHy3aF2/GQjnL4SQQU+QFohUNOHHpRCgL2kqArcKrnzot3mKQq8lZRrsLbCQn4MQEKw3i",
-	"xZuxLOQcyScvTwbDwTDC2aKFVsuRfDYYDp7JQob1HYtSQqvLJqAfH2fId6N9i9yR9cJoz8LVIokLz46w",
-	"EsYpMGYptBVXf77WEZJAjLgVxpUcyUvkSfIQHBM0yEhejt4dO7pCIHUjGKkR7EStDSOJ6VJsiqCD1McO",
-	"ablZgLvHRKXs8jz2M4FPuukakeq+lxI7QTHZHl9GN5oPfFVYQ2dYjs6HRWbkHXv+PePRf9Btjz9X1x57",
-	"HOb8vS8kre+cWM6nw2H4oyJpYmWhbc16Y5e3Pq3tnfGTVuvBHLizYQPpD3N+sSWOAnWD1Tr1oHr+hfHd",
-	"F9bhlZeJY2wZyYIRHmmOJNLRFuT8ZqjJ1zFSEj4x8SjgVbHfL+VnXa0ebJooK9Y3ZiEUYaXZF7G1Y+uI",
-	"ND9CazfrDhqIjfbZ8EzoWljHYoks0lof9HbYy+W4eqjJ/ppcvFxHNb7Y8C6e81vaxcG3m4Rpq9zpr3+P",
-	"dg+ybXPNZqr6aq9EG5gDtc6GZ9+OWjHIWKXadXY7E79Lil8iC5UFLUPvMjAuLnvnMyS/cAtrHFRepKui",
-	"EJuDYkPwmQsjLhE9/A70S8/YFGJBmgPpO2NEgwwVMATJ1ABJu2vDhvWiQtJzrIRypmusv0v/q6VV/1f+",
-	"J+qlwSB8pxR6X3ffEflCFE+/XRR/t54JoRGxzjVo0xEetUDgy5oC8cKK11Ocv0EpWU1JJALFU1yWcvV+",
-	"9c8A",
+	"5Frdc9s2Ev9Xdnj30M6x+nCcxPVT3aiNPRffpZabe+hkNBCxkpCAAAuAtnUZ/+83APgpgjL9kdQz92LT",
+	"JrC72P3tJ/glSmSaSYHC6Oj4S6STDabEPZ7klMlLRZLPZ2Il7X8yJTNUhqF7v2RGEYP2kaJOFMsMkyI6",
+	"9htBG4UkhWIVMGEfNWSoQGMiBYXvlpn+PoojvCFpxjE6fnF09OrV0VEciZxzsrT/MirHODLbDKPjiAmD",
+	"a1TRbRwlGyIEct3HvXgPnGxlbuA7HK1H8Ho0jeGl/XEwmrQ4R69H06iXrzaKibVjKykmvTzty4LV7HL+",
+	"w+kMzk9iuFQ5ns7gxKRSxzCb/cP+iOHk5E1bhGpLFGDMaJersw2czeCamQ0TYDYIiRSGMIGqSfogpEFO",
+	"xDona+yjW753xypOhSIG1DF8Im3RUQxRnmGGh+DCGdGwkgqMZbwQJMUW9XmulMwFhYFGapDpOZt9B5ah",
+	"lQjYCnSGCVsxpBanlQ4hRUMoMeQR4tzGkcI/c6aQRsd/WDuWKPpYrZXLT5gYK/obos05pktUXX9LNkSR",
+	"xPhXPQDpmrlUQ2eDVBRVeI9UbM0E4YvezZmSK8ZxkRGzsQvutEm5IVfcrq+1OWYpWaMeJ0Sb8dH0x9Gn",
+	"bP0wrRa4qdUUVLBCYvAdWyqithf4Z47adFXdf+7ivPvFKSRxi3uEuO6zMsWMKJOiMPcy8ye5DK7fY/6/",
+	"wMYKr8evD1+9frSR7XFDmv1FKakuUGdSaAwp1xDmk0ZHerRb77atXxbi/RaFCvC8p2P2HjrEssBxlykK",
+	"q9cm56WUHInYhyFOtFnoxCZOuiBmkM0f6SlNm7odcSV66LznxCSbc6SM9LpuKq8YLsJH3GFeLQ2yslx+",
+	"ZRzPDKZdNsRm/EWzCrlTVcWWsoJgBlO38e8KV9Fx9LdxXYmNizJsvFOD3VZkiVJkW1N1KU8/IdnExckS",
+	"Bp2z0FwRm1EXvpTbp4AGwPDGoNAuEQdoutjRi6dWKAq/1ey/GEb2hqrFSqp0IKh7HcS726LvfWrhudCG",
+	"mLzwwjx1QLP/Rwv1XNTPbC2kck8ZCmpZfwzI0sTz3RrOiNJIF1WldXfM9hu2SNQwDgq15LkpjHgn/Xr5",
+	"gpMl8kGbdL50J7gvrOfFvr3ILok/Mdk8o/sc5opRvK/zf7B79jL1VO+ppbvIhkJ0A/lNV2w6bdMJm66+",
+	"4xZtVbSjYjAOW/zP6ry9UxMTbQYfvFFchyKepbpiCTF9AcqWL8OZ1TVegNkahboHAn1pEaDTF4l8wXUX",
+	"WafbM7/Uhhqb8hbWisMla6fJgIRVnVnFpG4peoXqiuF18KVCjkTjghajhu6CXBiW9gT+OhZ39umtSPr9",
+	"1ZA1ZwL73ulWgftHdPhP+P10FsXRTPLlFj6wAvqns4vpJIqj5gwgiqPyt2/5ozh6OZpa9Fcq7/LcUWu/",
+	"Nq+kwQW5QkXWzQUiL7HoFiQyFyaks5D3e2YNQ+2YpcJzBbzYe2bhM71+fVbBdGe0RJLPVMmsv5V4+XIy",
+	"LlcN6ybiiMu13E/RrhhlYhC1TGqDaj89v+ZB3U6DfNzWR+MgvYqd52kabAyeNGA8znEfDOGHQbQ4YUhl",
+	"84SIuYsU/a1jkiuFwix43XLdCREXShcrOywKa90vKEvCPUuKrmzfkrq0DBu4IGJFC3aF2hBlhjZ+uyZo",
+	"EG8fe/cAu2fuSh80UKcC69onPJktd4Iv/8dl2VH76/u389DAtW4X9hIsBqPv385jmOfLC5bFcDKfx3DJ",
+	"UqRwiTcmhg9yOc+X3w9h+6g572EcNjzFFcl54DD/2aDZoAKzYRrKwtiPYYFpSIn6jBSIhpJCg9mKcI29",
+	"Ua05brBYUAnSR/AvCDyQvaabe/N28+gNAkWyAiIobIiiIFewQWKNBd/NZ6ffP0iix0zeVyoGit9y+v6L",
+	"WHOmN9V5/+rx+z3lCSWLwrdDkeYypcs5EpVsLlAXPjMsgz620G3XEwMa678ivba4hvT3exnHiyldXzqt",
+	"Kt2n6TKMNIQPKWcdt3J96AA73fHwW0+38SG3ngeT6YujgxevBl17hrOc5928fzz95cObGE7sjw/vf7RP",
+	"0xbTyC4IJaD2qKxxO9lobGAMZWMzcJb2wIQ2Dc64/DVDW7xzwgRMJz+9ezma/nTK1psovs9wqk3sxdHh",
+	"5OZg+mryNeOqk/hXJCZX+AzC6v3Euc+tpl3MCl9qi/3vDMXJ+zMnmiKJgSWaa0QBKZHwVoJte1BQl35T",
+	"In/IGVygXbdSUhgUdWSy8ktwYQJO3p/ZKRMqP2mOpqPJaOLCb4aCZMwaeDQZvSiuHJxXj0nGxr60L/x8",
+	"jYF66QJNroQGzrSxtcC1j3XgJidQtAawkpyi0pHj6OfkZzQ6jt6ieVexcOhzwdGxO5hMfBVrz+U4kyzj",
+	"xTRq/El7iPp4ODhsltdD3RHfbbxzsnfFiWod3MbRy3sKtU+W9s1cQIIzYVAJwkGjukIF/qLt1k1si2bW",
+	"S5lIsWLrXCGtNO7tWCTRgC9SqoGA6zS22mAKlClMjFRbMNJb0YHMdinOZ71B3YaOGVtXyJF3BNTmZ0m3",
+	"T6at4DX1bdvtrGPedmA0fTIZKvSE0OL1XtwSgc6TBLVe5Zw7tB1+W+BcEc6oA4ENf7VtqUQNQhrAG6bN",
+	"s0T0CaVAQOB1C8tuUTsmjS02XTkShPjcEGUsyG3MXPvvUxyaSaKk1kA4t7opMkLSdSIWQPqlYus1qsLa",
+	"dkryCLi3y6j9V2m3gSTShfrBk5kyMAAK2NOuAiaYYRb0Huc/fjs4OfaEKyR0axN6puRaoX6ekbqADqRE",
+	"5IRX4HYg7gH3uB7W702+5bltunKVo5/MWXinUhtQmNg/WywDqbi2+WNz8eOR9aY4gvPYQg1tfb5FAyQx",
+	"7ApbB2su3lHpF0ZvvRI5hvqVC0zlFdqQUVYx7frFJUTbuzBB8QZpTzacOfJ1NsyIIikaVDo6/uNLxCyr",
+	"4q7Q166+WGynsbihzU4s+Ngxz2H3NGVG8qftZqRn5yBe/UB64r4rQMatme5ep6BMJ3a8UBWjzlpgNsQW",
+	"TDmnLg8u0TaoLDF8CyQ38oeCvK2CLs9nP4f8pN3R91j4zxzVtjYxZykzUdOq1Qjy5SQOhPswGblaaeyh",
+	"M4mHIOXpjN4z2AhYv1rZtMTzLafzsLhtINpgMnbr+kuQd0x8tuGkJmNhReqawyIM3Pcstve34cX4LKGr",
+	"lhTsraxtXQUiRdrBY/0BmJ0Gfb1w8/QVfffTtUHl/NMhZmeG1kXMeW23EhHPPoqeu/KCb73EAfDVmGtA",
+	"2v45vMn3y0Eb6aplmTiGTMD8t3fMYChmnnsOHXjuFHRuzgwGVWqFXTFuUMFyC+W0NRQTyz87CK5HM7t8",
+	"zskNS/MU/IC3cSQjQbnDRvFThfE2538FOOrPLIviZxHvh82em/fpAyYpJxVwEuLDqgfDs00Ati30SNwR",
+	"uO0vVUG512ncWii+s44hUUiZ0bGL9s51wN/D2xFeWnjQCMrdh5NDF/ylgS0a8J/ojHo97OftGb3LyVpJ",
+	"J4qfLEN8rSjd/Nwt1Ck0TFSq2Xeih98OWk5IZyV3yV/GxGcJcds4JUGlBeA9tojrr3Bm8lpwSaiGzF3W",
+	"xVB+mFMCfC1tiPNAr8eNMVwrZizoc87rWsfIwgH8bv8Fqb1rV+wKKSSS56nQXfjPtyL5f8W/h54PDM+y",
+	"PLFSHHw7KX7PihtHZ+cVYTxXuOMCFi8FBNxNii+RlPSbakcwKV2OfSrojfO/5ahsInfs/Fp74VJVLY6D",
+	"dKsJB/dZeQe+bpe9aO8rk/bVPXfitFkHhQgVMn1FfA8qKzofGgwoLfx6UG6DbprwGQbeQtg6/vjb0Gog",
+	"KD57M9lNjoq3vfv+IRpHtx9v/zcA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

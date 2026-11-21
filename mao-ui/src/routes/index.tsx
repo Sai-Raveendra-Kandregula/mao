@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
-import { Film, Info, Play, Plus, RefreshCw, Star, Tv } from 'lucide-react'
+import { Film, Info, Play, Plus, RefreshCw, Star } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
 import {
@@ -22,6 +22,8 @@ import { useGetMovies } from '../api/generated/hooks/useGetMovies'
 import { useSyncMovieById } from '../api/generated/hooks/useSyncMovieById'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useHeaderContext } from '../context/header'
+import { useDebouncedValue } from '@tanstack/react-pacer'
+import { AnimatePresence, motion } from 'motion/react'
 import { cn } from 'cn'
 import type { MovieSummary } from '../api/generated/types/MovieSummary'
 
@@ -37,6 +39,10 @@ function Index() {
   const [hoveredMovie, setHoveredMovie] = useState<MovieSummary | null>(null)
   const [newMovieId, setNewMovieId] = useState('')
   const [syncDialogOpen, setSyncDialogOpen] = useState(false)
+
+  const [featuredMovie] = useDebouncedValue(hoveredMovie || (movies.length > 0 ? movies[0] : null), {
+    wait: 1000
+  })
 
   const syncMutation = useSyncMovieById({
     mutation: {
@@ -56,7 +62,6 @@ function Index() {
   }, [setHeaderType])
 
   // Active movie for hero backdrop: either currently hovered card or first movie in library
-  const featuredMovie = hoveredMovie || (movies.length > 0 ? movies[0] : null)
   const backdropUrl = featuredMovie?.images?.backdrop_url || ''
 
   const handleSyncSubmit = (e: React.FormEvent) => {
@@ -89,17 +94,28 @@ function Index() {
         {/* Hero Spotlight Section */}
         {featuredMovie ? (
           <div className="mb-10 max-w-2xl transition-all duration-500 ease-out h-full flex flex-col justify-end">
-            {featuredMovie.images?.logo_url ? (
-              <img
-                src={featuredMovie.images.logo_url}
-                alt={featuredMovie.title}
-                className="my-5 max-h-24 max-w-xs object-contain drop-shadow-xl md:max-h-28 md:max-w-md"
-              />
-            ) : (
-              <h1 className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl">
-                {featuredMovie.title}
-              </h1>
-            )}
+            <AnimatePresence mode='popLayout'>
+              {featuredMovie.images?.logo_url ? (
+                <motion.img
+                  key={featuredMovie.title}
+                  src={featuredMovie.images.logo_url}
+                  alt={featuredMovie.title}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="my-5 max-h-24 max-w-xs object-contain drop-shadow-xl md:max-h-28 md:max-w-md"
+                />
+              ) : (
+                <motion.h1
+                  key={featuredMovie.title}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl">
+                  {featuredMovie.title}
+                </motion.h1>
+              )}
+            </AnimatePresence>
 
             <div className="flex items-center gap-3 text-sm text-zinc-300">
               {featuredMovie.release_date && (
@@ -122,7 +138,7 @@ function Index() {
 
             <div className="mt-6 flex items-center gap-3">
               <Link
-                to="/title/$id"
+                to="/library/title/$id"
                 params={{ id: String(featuredMovie.id) }}
               >
                 <Button size="lg" className="cursor-pointer font-medium">
@@ -131,7 +147,7 @@ function Index() {
                 </Button>
               </Link>
               <Link
-                to="/title/$id"
+                to="/library/title/$id"
                 params={{ id: String(featuredMovie.id) }}
               >
                 <Button size="lg" variant="outline" className="cursor-pointer bg-zinc-900/50 backdrop-blur-xs">
@@ -151,12 +167,12 @@ function Index() {
         )}
 
         {/* Poster Carousel Section */}
-        <section className="pt-6">
+        <section className="pt-6 min-w-0">
           <div className="mb-5 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Film className="h-5 w-5 text-amber-400" />
               <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
-                Cached Movie Library
+                Library
               </h2>
               {movies.length > 0 && (
                 <span className="rounded-full bg-zinc-800/90 px-2.5 py-0.5 text-xs font-medium text-zinc-300">
@@ -269,13 +285,13 @@ function Index() {
 
           {/* Poster Carousel */}
           {!isLoading && movies.length > 0 && (
-            <div className="relative">
+            <div className="relative w-full">
               <Carousel
                 opts={{
                   align: 'start',
                   dragFree: true,
                 }}
-                className="w-full"
+                className="w-full max-w-screen"
               >
                 <CarouselContent className="ml-4 py-3">
                   {movies.map((movie) => {
@@ -289,7 +305,7 @@ function Index() {
                         onMouseEnter={() => setHoveredMovie(movie)}
                       >
                         <Link
-                          to="/title/$id"
+                          to="/library/title/$id"
                           params={{ id: String(movie.id) }}
                           className="group block select-none focus:outline-none"
                         >
@@ -342,9 +358,7 @@ function Index() {
                                   ? movie.release_date.split('-')[0]
                                   : 'N/A'}
                               </span>
-                              <span className="text-[11px] font-mono text-zinc-500">
-                                #{movie.id}
-                              </span>
+                              
                             </div>
                           </div>
                         </Link>
@@ -352,8 +366,8 @@ function Index() {
                     )
                   })}
                 </CarouselContent>
-                <CarouselPrevious className="-left-4 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
-                <CarouselNext className="-right-4 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
+                <CarouselPrevious className="-left-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
+                <CarouselNext className="-right-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
               </Carousel>
             </div>
           )}

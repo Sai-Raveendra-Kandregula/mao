@@ -1,41 +1,52 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Button } from '#components/ui/button'
-import { InfoIcon, PlayIcon, PlusIcon, RefreshCw, User } from 'lucide-react'
+import { ChevronsDown, InfoIcon, PlayIcon, PlusIcon, RefreshCw, User } from 'lucide-react'
 import { cn } from 'cn'
 import { ScrollArea } from '#components/ui/scroll-area'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '#components/ui/dialog'
 import { useDocumentTitle } from '#hooks/use-document-title'
-import { useHeaderContext } from '../../context/header'
+import { useHeaderContext } from '../../../../context/header'
 import { useEffect } from 'react'
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
-import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
-import { useSyncMovieById } from '../../api/generated/hooks/useSyncMovieById'
+import { useSyncMovieById } from '../../../../api/generated/hooks/useSyncMovieById'
+import { LinkButton } from '#components/linkbutton'
+import { useTitleContext } from '../../../../context/title'
 
-export const Route = createFileRoute('/title/$id')({
+export const Route = createFileRoute('/library/title/$id/')({
   component: RouteComponent,
   loader: ({ params: { id } }) => {
     return { id: parseInt(id, 10) }
   },
 })
 
+function formatBytes(bytes: number, decimals = 1) {
+  if (bytes === 0) return '0 B'
+  const k = 1024
+  const dm = decimals < 0 ? 0 : decimals
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i]
+}
+
+function formatDuration(seconds?: number | null) {
+  if (!seconds || seconds <= 0) return null
+  const hrs = Math.floor(seconds / 3600)
+  const mins = Math.floor((seconds % 3600) / 60)
+  if (hrs > 0) {
+    return `${hrs}h ${mins}m`
+  }
+  return `${mins}m`
+}
+
 function RouteComponent() {
   const { id } = Route.useLoaderData()
   const { setType: setHeaderType } = useHeaderContext()
 
+  const { movieInfo: { data: title_info, isLoading, isError, error, refetch } } = useTitleContext()
+
   // Use Kubb auto-generated TanStack Query hook
-  const { data: title_info, isLoading, isError, error, refetch } = useGetMovieById(
-    { path: { id } },
-    {
-      query: {
-        retry: (count, err: any) => {
-          if (err?.status === 404) return false
-          return count < 2
-        },
-      },
-    },
-  )
 
   // Use Kubb auto-generated mutation hook for explicit sync
   const syncMutation = useSyncMovieById({
@@ -110,22 +121,11 @@ function RouteComponent() {
   }
 
   const directors = (title_info.crew || []).filter((c) => c.job.toLowerCase() === 'director')
-  const backdropUrl = title_info.images.backdrop_url || ''
   const logoUrl = title_info.images.logo_url
 
   return (
     <div className="relative h-screen w-screen">
-      {backdropUrl && (
-        <div
-          className="fixed top-0 left-0 -z-2 h-screen w-screen transition-all duration-700 ease-in-out"
-          style={{
-            backgroundImage: `url(${backdropUrl})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center 20%',
-          }}
-        />
-      )}
-      <div className="fixed top-0 left-0 -z-1 h-screen w-screen bg-linear-to-r from-black/75 to-75% to-transparent" />
+      <div className="fixed top-0 left-0 -z-1 h-screen w-screen bg-linear-to-r from-black/50 to-75% to-transparent" />
       <div className="relative grid h-screen grid-cols-1 bg-black/25">
         <ScrollArea className={'h-full min-h-0 w-full overflow-x-hidden'}>
           <div className="flex min-h-0 w-full flex-col items-stretch justify-center overflow-x-hidden *:px-30">
@@ -133,7 +133,7 @@ function RouteComponent() {
             <div
               className={cn(
                 'grid h-screen grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 py-16',
-                'bg-linear-to-t from-black/85 to-75% to-transparent',
+                'bg-linear-to-t from-black/50 to-75% to-transparent',
               )}
             >
               <div className="row-start-2 row-end-3">
@@ -152,7 +152,7 @@ function RouteComponent() {
               <div className="row-start-3 space-y-5">
                 <div className="flex items-center justify-start gap-2 text-muted-foreground">
                   {title_info.certification && (
-                    <span className="bg-muted-foreground text-muted rounded-sm px-2 font-semibold">
+                    <span className="text-sm px-2 py-px bg-muted border border-muted-foreground text-muted-foreground rounded-sm font-semibold">
                       {title_info.certification}
                     </span>
                   )}
@@ -167,6 +167,19 @@ function RouteComponent() {
                       .join(' • ')}
                   </span>
                 </div>
+                {
+                  title_info.tags && title_info.tags.length > 0 &&
+                  <div className="flex items-center justify-start gap-2 text-muted-foreground">
+                    {
+                      title_info.tags.map((t) => {
+                        return (
+                          <span className="bg-muted-foreground text-muted rounded-sm px-2 font-semibold">
+                            {t}
+                          </span>)
+                      })
+                    }
+                  </div>
+                }
                 <div className="grid grid-cols-[62.5%_1fr_auto]">
                   <div className="flex flex-col items-start justify-center gap-5">
                     {title_info.tagline && (
@@ -200,9 +213,9 @@ function RouteComponent() {
                   </div>
                 </div>
                 <div className="flex items-center justify-start gap-4 *:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105">
-                  <Button size={'lg'} autoFocus>
+                  <LinkButton size={'lg'} to='/library/title/$id/play' params={{ id: title_info.id.toString() }} autoFocus>
                     <PlayIcon /> Play
-                  </Button>
+                  </LinkButton>
                   <Button size={'icon-lg'} variant={'outline'}>
                     <PlusIcon />
                   </Button>
@@ -251,10 +264,10 @@ function RouteComponent() {
                               <FieldDescription className="text-base">
                                 {title_info.release_date
                                   ? new Date(title_info.release_date).toLocaleDateString('en-US', {
-                                      month: 'short',
-                                      day: '2-digit',
-                                      year: 'numeric',
-                                    })
+                                    month: 'short',
+                                    day: '2-digit',
+                                    year: 'numeric',
+                                  })
                                   : 'N/A'}
                               </FieldDescription>
                             </Field>
@@ -303,6 +316,9 @@ function RouteComponent() {
                       </div>
                     </DialogContent>
                   </Dialog>
+                </div>
+                <div className='w-full flex gap-1 items-center justify-center text-muted-foreground tracking-wider opacity-50'>
+                  <ChevronsDown /> More Info
                 </div>
               </div>
             </div>
@@ -359,6 +375,82 @@ function RouteComponent() {
                       <CarouselPrevious className="-left-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
                       <CarouselNext className="-right-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
                     </Carousel>
+                  </div>
+                </div>
+              )}
+
+              {/* Media Sources & MediaInfo Badges */}
+              {(title_info.media_files || []).length > 0 && (
+                <div className="mb-12">
+                  <div className="mb-4 flex items-center justify-between">
+                    <div>
+                      <h2 className="text-2xl font-bold tracking-tight text-white">Media Sources</h2>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        {(title_info.media_files || []).length} physical file{(title_info.media_files || []).length > 1 ? 's' : ''} mapped to this movie
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    {(title_info.media_files || []).map((file) => (
+                      <div
+                        key={file.id}
+                        className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-4 transition-colors hover:border-zinc-700"
+                      >
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-zinc-200 text-sm">
+                              {file.file_name}
+                            </p>
+                            <p className="truncate font-mono text-xs text-zinc-500 mt-0.5">
+                              {file.file_path}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-mono text-xs text-zinc-400">
+                            {formatBytes(file.file_size)}
+                          </span>
+                        </div>
+
+                        {/* Stream Badges */}
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                          {file.resolution_label && (
+                            <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-300">
+                              {file.resolution_label}
+                            </span>
+                          )}
+                          {file.resolution && (
+                            <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
+                              {file.resolution}
+                            </span>
+                          )}
+                          {(file.video_codec || []).map((vt) => (
+                            <span key={vt.id} className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
+                              {vt.codec}
+                              {vt.bitrate ? ` • ${(vt.bitrate / 1000000).toFixed(1)} Mbps` : ''}
+                            </span>
+                          ))}
+                          {file.hdr_format && file.hdr_format !== 'SDR' && (
+                            <span className="rounded-md border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300">
+                              {file.hdr_format}
+                            </span>
+                          )}
+                          {(file.audio_codec || []).map((at) => (
+                            <span key={at.id} className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-300">
+                              {at.codec} {at.channels ? `(${at.channels})` : ''}
+                              {at.bitrate ? ` • ${(at.bitrate / 1000).toFixed(0)} kbps` : ''}
+                            </span>
+                          ))}
+                          {file.duration_seconds ? (
+                            <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs text-zinc-400">
+                              {formatDuration(file.duration_seconds)}
+                            </span>
+                          ) : null}
+                          <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs uppercase text-zinc-400">
+                            {file.extension}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

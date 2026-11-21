@@ -1,0 +1,292 @@
+package scanner
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"mao/internal/db"
+	"mao/internal/mediainfo"
+	"mao/internal/tmdb"
+)
+
+var SupportedExtensions = map[string]bool{
+	".mkv":  true,
+	".mp4":  true,
+	".avi":  true,
+	".mov":  true,
+	".m4v":  true,
+	".webm": true,
+	".ts":   true,
+}
+
+func IsSupportedMediaFile(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	if !SupportedExtensions[ext] {
+		return false
+	}
+	base := filepath.Base(path)
+	if strings.HasPrefix(base, ".") {
+		return false // ignore hidden files
+	}
+	return true
+}
+
+type ScanStatus struct {
+	IsScanning     bool      `json:"is_scanning"`
+	CurrentLibrary string    `json:"current_library,omitempty"`
+	FilesFound     int       `json:"files_found"`
+	FilesScanned   int       `json:"files_scanned"`
+	FilesMatched   int       `json:"files_matched"`
+	FilesUnmatched int       `json:"files_unmatched"`
+	StartedAt      *time.Time `json:"started_at,omitempty"`
+}
+
+type SyncMovieFunc func(ctx context.Context, movieID int) error
+
+type Scanner struct {
+	db         *db.DB
+	mediaInfo  *mediainfo.Inspector
+	tmdbClient *tmdb.Client
+	syncMovie  SyncMovieFunc
+
+	mu     sync.RWMutex
+	status ScanStatus
+}
+
+func NewScanner(database *db.DB, mi *mediainfo.Inspector, tmdb *tmdb.Client, syncMovieFn SyncMovieFunc) *Scanner {
+	return &Scanner{
+		db:         database,
+		mediaInfo:  mi,
+		tmdbClient: tmdb,
+		syncMovie:  syncMovieFn,
+	}
+}
+
+func (s *Scanner) GetStatus() ScanStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.status
+}
+
+func (s *Scanner) ScanAllLibraries(ctx context.Context) error {
+	s.mu.Lock()
+	if s.status.IsScanning {
+		s.mu.Unlock()
+		return fmt.Errorf("a scan is already in progress")
+	}
+	now := time.Now()
+	s.status = ScanStatus{
+		IsScanning: true,
+		StartedAt:  &now,
+	}
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.status.IsScanning = false
+		s.mu.Unlock()
+	}()
+
+	libs, err := s.db.ListLibraries(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list libraries: %w", err)
+	}
+
+	for _, lib := range libs {
+		if !lib.Enabled {
+			continue
+		}
+		if err := s.scanLibraryDir(ctx, lib); err != nil {
+			log.Printf("[Scanner] Error scanning library %q (%s): %v", lib.Name, lib.Path, err)
+		}
+	}
+
+	return nil
+}
+
+func (s *Scanner) ScanLibrary(ctx context.Context, libraryID int) error {
+	lib, err := s.db.GetLibrary(ctx, libraryID)
+	if err != nil {
+		return err
+	}
+	if lib == nil {
+		return fmt.Errorf("library %d not found", libraryID)
+	}
+
+	s.mu.Lock()
+	if s.status.IsScanning {
+		s.mu.Unlock()
+		return fmt.Errorf("a scan is already in progress")
+	}
+	now := time.Now()
+	s.status = ScanStatus{
+		IsScanning: true,
+		StartedAt:  &now,
+	}
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.status.IsScanning = false
+		s.mu.Unlock()
+	}()
+
+	return s.scanLibraryDir(ctx, *lib)
+}
+
+func (s *Scanner) scanLibraryDir(ctx context.Context, lib db.Library) error {
+	s.mu.Lock()
+	s.status.CurrentLibrary = lib.Name
+	s.mu.Unlock()
+
+	var discoveredFiles []string
+	err := filepath.Walk(lib.Path, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil // ignore inaccessible directories
+		}
+		if !info.IsDir() && IsSupportedMediaFile(path) {
+			discoveredFiles = append(discoveredFiles, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	s.status.FilesFound += len(discoveredFiles)
+	s.mu.Unlock()
+
+	for _, filePath := range discoveredFiles {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
+		if err := s.ProcessFile(ctx, lib.ID, filePath); err != nil {
+			log.Printf("[Scanner] Error processing file %q: %v", filePath, err)
+		}
+
+		s.mu.Lock()
+		s.status.FilesScanned++
+		s.mu.Unlock()
+	}
+
+	_ = s.db.UpdateLibraryLastScanned(ctx, lib.ID)
+	return nil
+}
+
+// ProcessFile inspects mediainfo, parses candidate title/year, strict-matches TMDB, and upserts in DB
+func (s *Scanner) ProcessFile(ctx context.Context, libraryID int, filePath string) error {
+	cleanPath := filepath.Clean(filePath)
+	info, err := os.Stat(cleanPath)
+	if err != nil {
+		return err
+	}
+
+	ext := strings.ToLower(filepath.Ext(cleanPath))
+	fileName := filepath.Base(cleanPath)
+	fileSize := info.Size()
+	modTime := info.ModTime()
+
+	existing, _ := s.db.GetMediaFileByPath(ctx, cleanPath)
+
+	// If file exists, has same size & mod_time, and already has mediainfo, check if we need to do anything
+	if existing != nil && existing.FileSize == fileSize && existing.ModTime.Equal(modTime) && existing.VideoCodec != "" {
+		if existing.MatchStatus == "matched" || existing.MatchStatus == "ignored" {
+			return nil // Up-to-date and already resolved
+		}
+	}
+
+	// 1. Run MediaInfo to extract stream metadata
+	var (
+		videoCodec      string
+		resolution      string
+		resolutionLabel string
+		hdrFormat       string
+		audioCodec      string
+		audioChannels   string
+		durationSeconds int
+		rawMediaJSON    string
+	)
+
+	miSummary, err := s.mediaInfo.Inspect(ctx, cleanPath)
+	if err == nil && miSummary != nil {
+		videoCodec = miSummary.VideoCodec
+		resolution = miSummary.Resolution
+		resolutionLabel = miSummary.ResolutionLabel
+		hdrFormat = miSummary.HDRFormat
+		audioCodec = miSummary.AudioCodec
+		audioChannels = miSummary.AudioChannels
+		durationSeconds = miSummary.DurationSeconds
+		rawMediaJSON = miSummary.RawJSON
+	} else if err != nil {
+		log.Printf("[Scanner] MediaInfo failed for %q: %v", cleanPath, err)
+	}
+
+	// 2. Parse candidate title and year from filename / directory
+	parsed := ParseFileName(cleanPath)
+
+	mf := &db.MediaFile{
+		LibraryID:       libraryID,
+		FilePath:        cleanPath,
+		FileName:        fileName,
+		FileSize:        fileSize,
+		Extension:       strings.TrimPrefix(ext, "."),
+		ModTime:         modTime,
+		ParsedTitle:     parsed.Title,
+		ParsedYear:      parsed.Year,
+		MediaInfoJSON:   rawMediaJSON,
+		VideoCodec:      videoCodec,
+		Resolution:      resolution,
+		ResolutionLabel: resolutionLabel,
+		HDRFormat:       hdrFormat,
+		AudioCodec:      audioCodec,
+		AudioChannels:   audioChannels,
+		DurationSeconds: durationSeconds,
+	}
+
+	// 3. Match against TMDB
+	// If already matched previously, retain existing match
+	if existing != nil && existing.MovieID != nil {
+		mf.MovieID = existing.MovieID
+		mf.MatchStatus = "matched"
+	} else {
+		// Strict match: requires Title and Year match
+		match, matchErr := StrictMatch(ctx, s.tmdbClient, parsed)
+		if matchErr != nil {
+			log.Printf("[Scanner] TMDB search error for %q: %v", parsed.Title, matchErr)
+		}
+
+		if match != nil {
+			// Trigger movie sync if needed
+			if s.syncMovie != nil {
+				if err := s.syncMovie(ctx, match.MovieID); err != nil {
+					log.Printf("[Scanner] Failed to sync matched movie %d (%s): %v", match.MovieID, match.Title, err)
+				}
+			}
+			mf.MovieID = &match.MovieID
+			mf.MatchStatus = "matched"
+
+			s.mu.Lock()
+			s.status.FilesMatched++
+			s.mu.Unlock()
+		} else {
+			mf.MovieID = nil
+			mf.MatchStatus = "unmatched"
+
+			s.mu.Lock()
+			s.status.FilesUnmatched++
+			s.mu.Unlock()
+		}
+	}
+
+	return s.db.UpsertMediaFile(ctx, mf)
+}
