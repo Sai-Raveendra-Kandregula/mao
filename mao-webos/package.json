@@ -1,0 +1,22 @@
+{
+  "name": "mao-webos",
+  "version": "1.0.0",
+  "description": "webOS TV application for Mao personal media server",
+  "scripts": {
+    "build": "ares-package .",
+    "package": "ares-package .",
+    "install:tv": "ares-install",
+    "launch": "ares-launch com.mao.app",
+    "inspect": "ares-inspect --app com.mao.app",
+    "setup-device": "ares-setup-device",
+    "device-list": "ares-setup-device --list"
+  },
+  "keywords": [
+    "webos",
+    "lg-tv",
+    "mao",
+    "media-server"
+  ],
+  "author": "Mao",
+  "license": "MIT"
+}

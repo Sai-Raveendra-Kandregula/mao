@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920, height=1080, user-scalable=no, initial-scale=1.0">
+  <title>Mao</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/webOSTV.js"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Connecting / Loading View -->
+    <div id="connecting-view" class="view active">
+      <div class="connecting-box">
+        <div class="spinner"></div>
+        <div class="connecting-title">Connecting to Mao Server...</div>
+        <div id="connecting-url" class="connecting-url"></div>
+        <button id="cancel-btn" class="cancel-btn">Change Server</button>
+      </div>
+    </div>
+
+    <!-- Server Setup / Configuration View -->
+    <div id="setup-view" class="view">
+      <div class="card">
+        <div class="card-header">
+          <h1>Mao TV</h1>
+          <p>Enter the address of your Mao server running on your local network.</p>
+        </div>
+
+        <div class="form-group">
+          <label for="server-url-input">Server Address & Port</label>
+          <input
+            id="server-url-input"
+            type="text"
+            placeholder="http://192.168.18.10:5173"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+          />
+          <div id="status-msg" class="status-msg"></div>
+        </div>
+
+        <div class="button-row">
+          <button id="connect-btn" class="primary">Connect to Server</button>
+          <button id="test-btn" class="secondary">Test Connection</button>
+        </div>
+
+        <div class="hints">
+          <span>D-pad: Navigate &bull; OK: Select &bull; Back: Exit</span>
+          <span>Red Button: Reset Server</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

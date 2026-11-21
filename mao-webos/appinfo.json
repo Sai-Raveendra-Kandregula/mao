@@ -1,0 +1,22 @@
+{
+  "id": "com.mao.app",
+  "version": "1.0.0",
+  "vendor": "Mao",
+  "type": "web",
+  "main": "index.html",
+  "title": "Mao",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgImage": "bgImage.png",
+  "splashBackground": "splashBackground.png",
+  "resolution": "1920x1080",
+  "uiRevision": "2",
+  "requiredPermissions": [
+    "media",
+    "media.playback"
+  ],
+  "requiredACG": [],
+  "networkStatusRequired": true,
+  "supportTouchMode": false,
+  "disableBackHistoryAPI": false
+}
