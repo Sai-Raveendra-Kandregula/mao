@@ -31,5 +31,11 @@ export type MovieDetails = {
    * @type array | undefined
    */
   tags?: string[];
+  /**
+   * @description Direct stream URL for the primary media file of this movie
+   * @example /api/movies/27205/stream
+   * @type string | undefined
+   */
+  stream_url?: string | null;
   media_files?: MediaFileItem[];
 };

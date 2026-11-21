@@ -158,11 +158,16 @@ type MediaFileItem struct {
 	ParsedYear      *int                     `json:"parsed_year,omitempty"`
 	Resolution      *string                  `json:"resolution,omitempty"`
 	ResolutionLabel *string                  `json:"resolution_label,omitempty"`
-	SubtitleTracks  *[]SubtitleTrackInfo     `json:"subtitle_tracks,omitempty"`
-	Subtitles       *[]SubtitleTrackInfo     `json:"subtitles,omitempty"`
-	UpdatedAt       *string                  `json:"updated_at,omitempty"`
-	VideoCodec      []VideoTrackInfo         `json:"video_codec"`
-	VideoTracks     *[]VideoTrackInfo        `json:"video_tracks,omitempty"`
+
+	// StreamUrl Direct stream URL for this media file
+	//
+	// Example: /api/media/1/stream
+	StreamUrl      *string              `json:"stream_url,omitempty"`
+	SubtitleTracks *[]SubtitleTrackInfo `json:"subtitle_tracks,omitempty"`
+	Subtitles      *[]SubtitleTrackInfo `json:"subtitles,omitempty"`
+	UpdatedAt      *string              `json:"updated_at,omitempty"`
+	VideoCodec     []VideoTrackInfo     `json:"video_codec"`
+	VideoTracks    *[]VideoTrackInfo    `json:"video_tracks,omitempty"`
 }
 
 // MediaFileItemMatchStatus defines model for MediaFileItem.MatchStatus.
@@ -182,8 +187,13 @@ type MovieDetails struct {
 	ReleaseDate   string           `json:"release_date"`
 	Runtime       *int             `json:"runtime,omitempty"`
 	Status        *string          `json:"status,omitempty"`
-	SyncedAt      *string          `json:"synced_at,omitempty"`
-	Tagline       *string          `json:"tagline,omitempty"`
+
+	// StreamUrl Direct stream URL for the primary media file of this movie
+	//
+	// Example: /api/movies/27205/stream
+	StreamUrl *string `json:"stream_url,omitempty"`
+	SyncedAt  *string `json:"synced_at,omitempty"`
+	Tagline   *string `json:"tagline,omitempty"`
 
 	// Tags Example: ["4K UHD","Dolby Vision","HDR10","TrueHD Atmos","Atmos","DTS-HD","5.1"]
 	Tags        *[]string `json:"tags,omitempty"`
@@ -338,6 +348,12 @@ type GetUnmatchedMediaParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// StreamMediaFileParams defines parameters for StreamMediaFile.
+type StreamMediaFileParams struct {
+	// Range Standard HTTP byte range header (e.g. bytes=0-1048575)
+	Range *string `json:"Range,omitempty"`
+}
+
 // GetMoviesParams defines parameters for GetMovies.
 type GetMoviesParams struct {
 	// Query Search term to filter by title
@@ -348,6 +364,12 @@ type GetMoviesParams struct {
 
 	// Offset Number of movies to skip
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// StreamMovieParams defines parameters for StreamMovie.
+type StreamMovieParams struct {
+	// Range Standard HTTP byte range header (e.g. bytes=0-1048575)
+	Range *string `json:"Range,omitempty"`
 }
 
 // SearchTmdbMoviesParams defines parameters for SearchTmdbMovies.
@@ -388,12 +410,18 @@ type ServerInterface interface {
 	// MatchMediaFile Manually match a media file to a TMDB movie
 	// (POST /api/media/{id}/match)
 	MatchMediaFile(c *gin.Context, id int)
+	// StreamMediaFile Stream media file directly
+	// (GET /api/media/{id}/stream)
+	StreamMediaFile(c *gin.Context, id int, params StreamMediaFileParams)
 	// GetMovies List or search cached movies
 	// (GET /api/movies)
 	GetMovies(c *gin.Context, params GetMoviesParams)
 	// GetMovieById Get cached movie details
 	// (GET /api/movies/{id})
 	GetMovieById(c *gin.Context, id int)
+	// StreamMovie Stream primary movie file directly
+	// (GET /api/movies/{id}/stream)
+	StreamMovie(c *gin.Context, id int, params StreamMovieParams)
 	// SyncMovieById Sync movie and media from TMDB
 	// (POST /api/movies/{id}/sync)
 	SyncMovieById(c *gin.Context, id int)
@@ -548,6 +576,55 @@ func (siw *ServerInterfaceWrapper) MatchMediaFile(c *gin.Context) {
 	siw.Handler.MatchMediaFile(c, id)
 }
 
+// StreamMediaFile operation middleware
+func (siw *ServerInterfaceWrapper) StreamMediaFile(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StreamMediaFileParams
+
+	headers := c.Request.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandler(c, fmt.Errorf("Expected one value for Range, got %d", n), http.StatusBadRequest)
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter Range: %w", err), http.StatusBadRequest)
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.StreamMediaFile(c, id, params)
+}
+
 // GetMovies operation middleware
 func (siw *ServerInterfaceWrapper) GetMovies(c *gin.Context) {
 
@@ -614,6 +691,55 @@ func (siw *ServerInterfaceWrapper) GetMovieById(c *gin.Context) {
 	}
 
 	siw.Handler.GetMovieById(c, id)
+}
+
+// StreamMovie operation middleware
+func (siw *ServerInterfaceWrapper) StreamMovie(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StreamMovieParams
+
+	headers := c.Request.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandler(c, fmt.Errorf("Expected one value for Range, got %d", n), http.StatusBadRequest)
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter Range: %w", err), http.StatusBadRequest)
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.StreamMovie(c, id, params)
 }
 
 // SyncMovieById operation middleware
@@ -706,6 +832,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/movies", wrapper.GetMovies)
 	router.GET(options.BaseURL+"/api/movies/:id", wrapper.GetMovieById)
 	router.POST(options.BaseURL+"/api/movies/:id/sync", wrapper.SyncMovieById)
+	router.GET(options.BaseURL+"/api/movies/:id/stream", wrapper.StreamMovie)
 	router.GET(options.BaseURL+"/api/libraries", wrapper.GetLibraries)
 	router.POST(options.BaseURL+"/api/libraries", wrapper.CreateLibrary)
 	router.DELETE(options.BaseURL+"/api/libraries/:id", wrapper.DeleteLibrary)
@@ -713,6 +840,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/libraries/scan/status", wrapper.GetScanStatus)
 	router.GET(options.BaseURL+"/api/media/unmatched", wrapper.GetUnmatchedMedia)
 	router.POST(options.BaseURL+"/api/media/:id/match", wrapper.MatchMediaFile)
+	router.GET(options.BaseURL+"/api/media/:id/stream", wrapper.StreamMediaFile)
 	router.GET(options.BaseURL+"/api/tmdb/search", wrapper.SearchTmdbMovies)
 }
 
@@ -721,55 +849,61 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"5Frdc9s2Ev9Xdnj30M6x+nCcxPVT3aiNPRffpZabe+hkNBCxkpCAAAuAtnUZ/+83APgpgjL9kdQz92LT",
-	"JrC72P3tJ/glSmSaSYHC6Oj4S6STDabEPZ7klMlLRZLPZ2Il7X8yJTNUhqF7v2RGEYP2kaJOFMsMkyI6",
-	"9htBG4UkhWIVMGEfNWSoQGMiBYXvlpn+PoojvCFpxjE6fnF09OrV0VEciZxzsrT/MirHODLbDKPjiAmD",
-	"a1TRbRwlGyIEct3HvXgPnGxlbuA7HK1H8Ho0jeGl/XEwmrQ4R69H06iXrzaKibVjKykmvTzty4LV7HL+",
-	"w+kMzk9iuFQ5ns7gxKRSxzCb/cP+iOHk5E1bhGpLFGDMaJersw2czeCamQ0TYDYIiRSGMIGqSfogpEFO",
-	"xDona+yjW753xypOhSIG1DF8Im3RUQxRnmGGh+DCGdGwkgqMZbwQJMUW9XmulMwFhYFGapDpOZt9B5ah",
-	"lQjYCnSGCVsxpBanlQ4hRUMoMeQR4tzGkcI/c6aQRsd/WDuWKPpYrZXLT5gYK/obos05pktUXX9LNkSR",
-	"xPhXPQDpmrlUQ2eDVBRVeI9UbM0E4YvezZmSK8ZxkRGzsQvutEm5IVfcrq+1OWYpWaMeJ0Sb8dH0x9Gn",
-	"bP0wrRa4qdUUVLBCYvAdWyqithf4Z47adFXdf+7ivPvFKSRxi3uEuO6zMsWMKJOiMPcy8ye5DK7fY/6/",
-	"wMYKr8evD1+9frSR7XFDmv1FKakuUGdSaAwp1xDmk0ZHerRb77atXxbi/RaFCvC8p2P2HjrEssBxlykK",
-	"q9cm56WUHInYhyFOtFnoxCZOuiBmkM0f6SlNm7odcSV66LznxCSbc6SM9LpuKq8YLsJH3GFeLQ2yslx+",
-	"ZRzPDKZdNsRm/EWzCrlTVcWWsoJgBlO38e8KV9Fx9LdxXYmNizJsvFOD3VZkiVJkW1N1KU8/IdnExckS",
-	"Bp2z0FwRm1EXvpTbp4AGwPDGoNAuEQdoutjRi6dWKAq/1ey/GEb2hqrFSqp0IKh7HcS726LvfWrhudCG",
-	"mLzwwjx1QLP/Rwv1XNTPbC2kck8ZCmpZfwzI0sTz3RrOiNJIF1WldXfM9hu2SNQwDgq15LkpjHgn/Xr5",
-	"gpMl8kGbdL50J7gvrOfFvr3ILok/Mdk8o/sc5opRvK/zf7B79jL1VO+ppbvIhkJ0A/lNV2w6bdMJm66+",
-	"4xZtVbSjYjAOW/zP6ry9UxMTbQYfvFFchyKepbpiCTF9AcqWL8OZ1TVegNkahboHAn1pEaDTF4l8wXUX",
-	"WafbM7/Uhhqb8hbWisMla6fJgIRVnVnFpG4peoXqiuF18KVCjkTjghajhu6CXBiW9gT+OhZ39umtSPr9",
-	"1ZA1ZwL73ulWgftHdPhP+P10FsXRTPLlFj6wAvqns4vpJIqj5gwgiqPyt2/5ozh6OZpa9Fcq7/LcUWu/",
-	"Nq+kwQW5QkXWzQUiL7HoFiQyFyaks5D3e2YNQ+2YpcJzBbzYe2bhM71+fVbBdGe0RJLPVMmsv5V4+XIy",
-	"LlcN6ybiiMu13E/RrhhlYhC1TGqDaj89v+ZB3U6DfNzWR+MgvYqd52kabAyeNGA8znEfDOGHQbQ4YUhl",
-	"84SIuYsU/a1jkiuFwix43XLdCREXShcrOywKa90vKEvCPUuKrmzfkrq0DBu4IGJFC3aF2hBlhjZ+uyZo",
-	"EG8fe/cAu2fuSh80UKcC69onPJktd4Iv/8dl2VH76/u389DAtW4X9hIsBqPv385jmOfLC5bFcDKfx3DJ",
-	"UqRwiTcmhg9yOc+X3w9h+6g572EcNjzFFcl54DD/2aDZoAKzYRrKwtiPYYFpSIn6jBSIhpJCg9mKcI29",
-	"Ua05brBYUAnSR/AvCDyQvaabe/N28+gNAkWyAiIobIiiIFewQWKNBd/NZ6ffP0iix0zeVyoGit9y+v6L",
-	"WHOmN9V5/+rx+z3lCSWLwrdDkeYypcs5EpVsLlAXPjMsgz620G3XEwMa678ivba4hvT3exnHiyldXzqt",
-	"Kt2n6TKMNIQPKWcdt3J96AA73fHwW0+38SG3ngeT6YujgxevBl17hrOc5928fzz95cObGE7sjw/vf7RP",
-	"0xbTyC4IJaD2qKxxO9lobGAMZWMzcJb2wIQ2Dc64/DVDW7xzwgRMJz+9ezma/nTK1psovs9wqk3sxdHh",
-	"5OZg+mryNeOqk/hXJCZX+AzC6v3Euc+tpl3MCl9qi/3vDMXJ+zMnmiKJgSWaa0QBKZHwVoJte1BQl35T",
-	"In/IGVygXbdSUhgUdWSy8ktwYQJO3p/ZKRMqP2mOpqPJaOLCb4aCZMwaeDQZvSiuHJxXj0nGxr60L/x8",
-	"jYF66QJNroQGzrSxtcC1j3XgJidQtAawkpyi0pHj6OfkZzQ6jt6ieVexcOhzwdGxO5hMfBVrz+U4kyzj",
-	"xTRq/El7iPp4ODhsltdD3RHfbbxzsnfFiWod3MbRy3sKtU+W9s1cQIIzYVAJwkGjukIF/qLt1k1si2bW",
-	"S5lIsWLrXCGtNO7tWCTRgC9SqoGA6zS22mAKlClMjFRbMNJb0YHMdinOZ71B3YaOGVtXyJF3BNTmZ0m3",
-	"T6at4DX1bdvtrGPedmA0fTIZKvSE0OL1XtwSgc6TBLVe5Zw7tB1+W+BcEc6oA4ENf7VtqUQNQhrAG6bN",
-	"s0T0CaVAQOB1C8tuUTsmjS02XTkShPjcEGUsyG3MXPvvUxyaSaKk1kA4t7opMkLSdSIWQPqlYus1qsLa",
-	"dkryCLi3y6j9V2m3gSTShfrBk5kyMAAK2NOuAiaYYRb0Huc/fjs4OfaEKyR0axN6puRaoX6ekbqADqRE",
-	"5IRX4HYg7gH3uB7W702+5bltunKVo5/MWXinUhtQmNg/WywDqbi2+WNz8eOR9aY4gvPYQg1tfb5FAyQx",
-	"7ApbB2su3lHpF0ZvvRI5hvqVC0zlFdqQUVYx7frFJUTbuzBB8QZpTzacOfJ1NsyIIikaVDo6/uNLxCyr",
-	"4q7Q166+WGynsbihzU4s+Ngxz2H3NGVG8qftZqRn5yBe/UB64r4rQMatme5ep6BMJ3a8UBWjzlpgNsQW",
-	"TDmnLg8u0TaoLDF8CyQ38oeCvK2CLs9nP4f8pN3R91j4zxzVtjYxZykzUdOq1Qjy5SQOhPswGblaaeyh",
-	"M4mHIOXpjN4z2AhYv1rZtMTzLafzsLhtINpgMnbr+kuQd0x8tuGkJmNhReqawyIM3Pcstve34cX4LKGr",
-	"lhTsraxtXQUiRdrBY/0BmJ0Gfb1w8/QVfffTtUHl/NMhZmeG1kXMeW23EhHPPoqeu/KCb73EAfDVmGtA",
-	"2v45vMn3y0Eb6aplmTiGTMD8t3fMYChmnnsOHXjuFHRuzgwGVWqFXTFuUMFyC+W0NRQTyz87CK5HM7t8",
-	"zskNS/MU/IC3cSQjQbnDRvFThfE2538FOOrPLIviZxHvh82em/fpAyYpJxVwEuLDqgfDs00Ati30SNwR",
-	"uO0vVUG512ncWii+s44hUUiZ0bGL9s51wN/D2xFeWnjQCMrdh5NDF/ylgS0a8J/ojHo97OftGb3LyVpJ",
-	"J4qfLEN8rSjd/Nwt1Ck0TFSq2Xeih98OWk5IZyV3yV/GxGcJcds4JUGlBeA9tojrr3Bm8lpwSaiGzF3W",
-	"xVB+mFMCfC1tiPNAr8eNMVwrZizoc87rWsfIwgH8bv8Fqb1rV+wKKSSS56nQXfjPtyL5f8W/h54PDM+y",
-	"PLFSHHw7KX7PihtHZ+cVYTxXuOMCFi8FBNxNii+RlPSbakcwKV2OfSrojfO/5ahsInfs/Fp74VJVLY6D",
-	"dKsJB/dZeQe+bpe9aO8rk/bVPXfitFkHhQgVMn1FfA8qKzofGgwoLfx6UG6DbprwGQbeQtg6/vjb0Gog",
-	"KD57M9lNjoq3vfv+IRpHtx9v/zcA",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

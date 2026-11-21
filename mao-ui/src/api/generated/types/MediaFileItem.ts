@@ -33,6 +33,12 @@ export type MediaFileItem = {
   audio_tracks?: AudioTrackInfo[];
   subtitle_tracks?: SubtitleTrackInfo[];
   subtitles?: SubtitleTrackInfo[];
+  /**
+   * @description Direct stream URL for this media file
+   * @example /api/media/1/stream
+   * @type string | undefined
+   */
+  stream_url?: string | null;
   resolution?: string | null;
   resolution_label?: string | null;
   hdr_format?: string | null;

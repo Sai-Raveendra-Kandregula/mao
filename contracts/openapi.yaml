@@ -112,6 +112,77 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/movies/{id}/stream:
+    get:
+      summary: Stream primary movie file directly
+      description: Streams the primary matched media file for the given movie ID with HTTP range request support.
+      operationId: streamMovie
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+        - name: Range
+          in: header
+          required: false
+          description: Standard HTTP byte range header (e.g. bytes=0-1048575)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Full video content stream
+          headers:
+            Accept-Ranges:
+              schema:
+                type: string
+                example: bytes
+            Content-Type:
+              schema:
+                type: string
+                example: video/mp4
+          content:
+            video/*:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Partial content stream
+          headers:
+            Content-Range:
+              schema:
+                type: string
+                example: bytes 0-1048575/10485760
+            Accept-Ranges:
+              schema:
+                type: string
+                example: bytes
+            Content-Length:
+              schema:
+                type: integer
+            Content-Type:
+              schema:
+                type: string
+                example: video/mp4
+          content:
+            video/*:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Movie or media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/libraries:
     get:
       summary: List configured library paths
@@ -286,6 +357,77 @@ paths:
                 $ref: '#/components/schemas/MediaFileItem'
         '500':
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/media/{id}/stream:
+    get:
+      summary: Stream media file directly
+      description: Streams the video file directly with support for HTTP range requests (206 Partial Content).
+      operationId: streamMediaFile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Media file ID
+          schema:
+            type: integer
+        - name: Range
+          in: header
+          required: false
+          description: Standard HTTP byte range header (e.g. bytes=0-1048575)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Full video content stream
+          headers:
+            Accept-Ranges:
+              schema:
+                type: string
+                example: bytes
+            Content-Type:
+              schema:
+                type: string
+                example: video/mp4
+          content:
+            video/*:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Partial content stream
+          headers:
+            Content-Range:
+              schema:
+                type: string
+                example: bytes 0-1048575/10485760
+            Accept-Ranges:
+              schema:
+                type: string
+                example: bytes
+            Content-Length:
+              schema:
+                type: integer
+            Content-Type:
+              schema:
+                type: string
+                example: video/mp4
+          content:
+            video/*:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
           content:
             application/json:
               schema:
@@ -482,6 +624,11 @@ components:
           items:
             type: string
           example: ["4K UHD", "Dolby Vision", "HDR10", "TrueHD Atmos", "Atmos", "DTS-HD", "5.1"]
+        stream_url:
+          type: string
+          nullable: true
+          description: Direct stream URL for the primary media file of this movie
+          example: "/api/movies/27205/stream"
         media_files:
           type: array
           items:
@@ -736,6 +883,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SubtitleTrackInfo'
+        stream_url:
+          type: string
+          nullable: true
+          description: Direct stream URL for this media file
+          example: "/api/media/1/stream"
         resolution:
           type: string
           nullable: true

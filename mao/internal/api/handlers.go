@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -422,6 +424,7 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 				items = append(items, toMediaFileItem(f))
 			}
 			movie.MediaFiles = &items
+			movie.StreamUrl = ptr(fmt.Sprintf("/api/movies/%d/stream", id))
 		}
 		tags := mediainfo.DeriveDisplayTags(mfs)
 		movie.Tags = &tags
@@ -457,6 +460,7 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 			items = append(items, toMediaFileItem(f))
 		}
 		movie.MediaFiles = &items
+		movie.StreamUrl = ptr(fmt.Sprintf("/api/movies/%d/stream", id))
 	}
 	tags := mediainfo.DeriveDisplayTags(mfs)
 	movie.Tags = &tags
@@ -678,8 +682,8 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	r.Use(cors.New(cors.Config{
 		AllowAllOrigins:  true,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization"},
-		ExposeHeaders:    []string{"Content-Length"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "Range"},
+		ExposeHeaders:    []string{"Content-Length", "Content-Range", "Accept-Ranges"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 	}))
@@ -711,6 +715,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 	updatedAtStr = &uStr
 
 	videoTracks, audioTracks, subtitleTracks := extractTracksFromMediaFile(mf)
+	streamURL := fmt.Sprintf("/api/media/%d/stream", mf.ID)
 
 	return MediaFileItem{
 		Id:              mf.ID,
@@ -729,6 +734,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 		AudioTracks:     &audioTracks,
 		SubtitleTracks:  &subtitleTracks,
 		Subtitles:       &subtitleTracks,
+		StreamUrl:       &streamURL,
 		Resolution:      ptrOrNil(mf.Resolution),
 		ResolutionLabel: ptrOrNil(mf.ResolutionLabel),
 		HdrFormat:       ptrOrNil(mf.HDRFormat),
@@ -968,4 +974,105 @@ func ptrOrNilInt(n int) *int {
 
 func ptr[T any](v T) *T {
 	return &v
+}
+
+func init() {
+	_ = mime.AddExtensionType(".mkv", "video/x-matroska")
+	_ = mime.AddExtensionType(".mp4", "video/mp4")
+	_ = mime.AddExtensionType(".m4v", "video/mp4")
+	_ = mime.AddExtensionType(".webm", "video/webm")
+	_ = mime.AddExtensionType(".mov", "video/quicktime")
+	_ = mime.AddExtensionType(".avi", "video/x-msvideo")
+}
+
+func getMediaMimeType(filePath string) string {
+	ext := strings.ToLower(filepath.Ext(filePath))
+	switch ext {
+	case ".mkv":
+		return "video/x-matroska"
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".ts":
+		return "video/mp2t"
+	}
+	if t := mime.TypeByExtension(ext); t != "" {
+		return t
+	}
+	return "application/octet-stream"
+}
+
+func serveVideoFile(c *gin.Context, filePath string) {
+	st, err := os.Stat(filePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			c.JSON(http.StatusNotFound, ErrorResponse{
+				Error:   "Media file not found on disk",
+				Details: ptr(filePath),
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to access media file",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	if st.IsDir() {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error: "Path is a directory, not a video file",
+		})
+		return
+	}
+
+	mimeType := getMediaMimeType(filePath)
+	c.Header("Content-Type", mimeType)
+	c.Header("Accept-Ranges", "bytes")
+
+	http.ServeFile(c.Writer, c.Request, filePath)
+}
+
+func (s *Server) StreamMovie(c *gin.Context, id int, params StreamMovieParams) {
+	mfs, err := s.db.GetMediaFilesForMovie(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Database error retrieving media files",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	if len(mfs) == 0 {
+		c.JSON(http.StatusNotFound, ErrorResponse{
+			Error: fmt.Sprintf("No media files found for movie ID %d", id),
+		})
+		return
+	}
+
+	primaryFile := mfs[0]
+	serveVideoFile(c, primaryFile.FilePath)
+}
+
+func (s *Server) StreamMediaFile(c *gin.Context, id int, params StreamMediaFileParams) {
+	mf, err := s.db.GetMediaFileByID(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Database error retrieving media file",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	if mf == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{
+			Error: fmt.Sprintf("Media file %d not found", id),
+		})
+		return
+	}
+
+	serveVideoFile(c, mf.FilePath)
 }

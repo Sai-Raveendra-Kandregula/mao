@@ -125,7 +125,7 @@ function RouteComponent() {
 
   return (
     <div className="relative h-screen w-screen">
-      <div className="fixed top-0 left-0 -z-1 h-screen w-screen bg-linear-to-r from-black/50 to-75% to-transparent" />
+      <div className="fixed top-0 left-0 -z-1 h-screen w-screen bg-linear-to-r from-black/75 to-75% to-transparent" />
       <div className="relative grid h-screen grid-cols-1 bg-black/25">
         <ScrollArea className={'h-full min-h-0 w-full overflow-x-hidden'}>
           <div className="flex min-h-0 w-full flex-col items-stretch justify-center overflow-x-hidden *:px-30">
@@ -133,7 +133,7 @@ function RouteComponent() {
             <div
               className={cn(
                 'grid h-screen grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 py-16',
-                'bg-linear-to-t from-black/50 to-75% to-transparent',
+                'bg-linear-to-t from-black/75 to-75% to-transparent',
               )}
             >
               <div className="row-start-2 row-end-3">
@@ -317,14 +317,14 @@ function RouteComponent() {
                     </DialogContent>
                   </Dialog>
                 </div>
-                <div className='w-full flex gap-1 items-center justify-center text-muted-foreground tracking-wider opacity-50'>
-                  <ChevronsDown /> More Info
+                <div className='text-sm w-full flex gap-1 items-center justify-center text-muted-foreground tracking-wider opacity-75 font-semibold'>
+                  <ChevronsDown /> More
                 </div>
               </div>
             </div>
 
             {/* Bottom Section: Top Cast & Details */}
-            <div className="bg-black/85 pb-20 pt-6">
+            <div className="bg-black/75 pb-20 pt-6">
               {/* Cast Carousel */}
               {(title_info.cast || []).length > 0 && (
                 <div className="mb-12">
