@@ -139,6 +139,34 @@
         return;
       }
 
+      // D-Pad Arrow Navigation on Setup Card
+      if (setupView.classList.contains('active')) {
+        const active = document.activeElement;
+
+        if (active === serverInput) {
+          if (keyCode === 40 || e.key === 'ArrowDown') {
+            e.preventDefault();
+            connectBtn.focus();
+          }
+        } else if (active === connectBtn) {
+          if (keyCode === 38 || e.key === 'ArrowUp') {
+            e.preventDefault();
+            serverInput.focus();
+          } else if (keyCode === 39 || e.key === 'ArrowRight') {
+            e.preventDefault();
+            testBtn.focus();
+          }
+        } else if (active === testBtn) {
+          if (keyCode === 38 || e.key === 'ArrowUp') {
+            e.preventDefault();
+            serverInput.focus();
+          } else if (keyCode === 37 || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            connectBtn.focus();
+          }
+        }
+      }
+
       // Enter key (13) on input: trigger connect
       if (keyCode === 13 && document.activeElement === serverInput) {
         e.preventDefault();

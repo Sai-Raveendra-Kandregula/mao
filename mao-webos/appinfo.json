@@ -18,5 +18,5 @@
   "requiredACG": [],
   "networkStatusRequired": true,
   "supportTouchMode": false,
-  "disableBackHistoryAPI": false
+  "disableBackHistoryAPI": true
 }

@@ -129,3 +129,27 @@
     font-size: calc(2px + 1vmax);
     }
 }
+
+/* TV & Spatial Navigation Focus Ring for webOS */
+[data-platform="webos"] button:focus-visible,
+[data-platform="webos"] a:focus-visible,
+[data-platform="webos"] input:focus-visible,
+[data-platform="webos"] [role="button"]:focus-visible,
+[data-platform="webos"] [tabindex]:not([tabindex="-1"]):not([data-slot^="scroll-area"]):focus-visible {
+  outline: 3px solid #ffffff !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 20px rgba(255, 255, 255, 0.45) !important;
+  transition: transform 0.15s ease, outline 0.15s ease;
+}
+
+[data-platform="webos"] [data-slot^="scroll-area"],
+[data-platform="webos"] [data-slot^="scroll-area"]:focus,
+[data-platform="webos"] [data-slot^="scroll-area"]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+[data-platform="webos"] button:focus-visible,
+[data-platform="webos"] a:focus-visible {
+  transform: scale(1.04);
+}

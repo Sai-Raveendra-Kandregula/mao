@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"mao/internal/media"
 	"mao/internal/mediainfo"
 	"mao/internal/scanner"
+	"mao/internal/stream"
 	"mao/internal/tmdb"
 )
 
@@ -30,6 +32,7 @@ type Server struct {
 	tmdbClient *tmdb.Client
 	scanner    *scanner.Scanner
 	watcher    *scanner.Watcher
+	streamMgr  *stream.Manager
 }
 
 func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Client) *Server {
@@ -37,6 +40,7 @@ func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Clie
 		db:         database,
 		mediaStore: mediaStore,
 		tmdbClient: tmdbClient,
+		streamMgr:  stream.NewManager(),
 	}
 }
 
@@ -696,6 +700,16 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	})
 	r.Static("/images", mediaDir)
 
+	// HLS streaming and WebVTT subtitle endpoints (mounted before OapiRequestValidator for low-latency chunk delivery)
+	r.GET("/api/hls/:session/:file", func(c *gin.Context) {
+		sessionID := c.Param("session")
+		fileName := c.Param("file")
+		s.streamMgr.ServeSessionFile(c, sessionID, fileName)
+	})
+	r.GET("/api/media/:id/hls/master.m3u8", s.handleMediaHls)
+	r.GET("/api/movies/:id/hls/master.m3u8", s.handleMovieHls)
+	r.GET("/api/media/:id/subtitles/:track", s.handleSubtitleVtt)
+
 	swagger, err := GetSwagger()
 	if err != nil {
 		return nil, fmt.Errorf("failed to load embedded OpenAPI spec: %w", err)
@@ -1075,4 +1089,178 @@ func (s *Server) StreamMediaFile(c *gin.Context, id int, params StreamMediaFileP
 	}
 
 	serveVideoFile(c, mf.FilePath)
+}
+
+func (s *Server) handleMediaHls(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid media file ID"})
+		return
+	}
+
+	mf, err := s.db.GetMediaFileByID(c.Request.Context(), id)
+	if err != nil || mf == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": fmt.Sprintf("Media file %d not found", id)})
+		return
+	}
+
+	audioTrackID := -1
+	if aStr := c.Query("audio"); aStr != "" {
+		if parsed, err := strconv.Atoi(aStr); err == nil {
+			audioTrackID = parsed
+		}
+	}
+
+	audioStreamIndex := resolveAudioStreamIndex(mf, audioTrackID)
+
+	var startSeconds float64
+	if sStr := c.Query("start"); sStr != "" {
+		if parsed, err := strconv.ParseFloat(sStr, 64); err == nil && parsed > 0 {
+			startSeconds = parsed
+		}
+	}
+
+	session, err := s.streamMgr.GetOrCreateSession(mf.ID, mf.FilePath, audioStreamIndex, startSeconds)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
+		return
+	}
+
+	c.Redirect(http.StatusFound, fmt.Sprintf("/api/hls/%s/stream.m3u8", session.ID))
+}
+
+func (s *Server) handleMovieHls(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid movie ID"})
+		return
+	}
+
+	mfs, err := s.db.GetMediaFilesForMovie(c.Request.Context(), id)
+	if err != nil || len(mfs) == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": fmt.Sprintf("No media files found for movie ID %d", id)})
+		return
+	}
+
+	primary := mfs[0]
+	audioTrackID := -1
+	if aStr := c.Query("audio"); aStr != "" {
+		if parsed, err := strconv.Atoi(aStr); err == nil {
+			audioTrackID = parsed
+		}
+	}
+
+	audioStreamIndex := resolveAudioStreamIndex(&primary, audioTrackID)
+
+	var startSeconds float64
+	if sStr := c.Query("start"); sStr != "" {
+		if parsed, err := strconv.ParseFloat(sStr, 64); err == nil && parsed > 0 {
+			startSeconds = parsed
+		}
+	}
+
+	session, err := s.streamMgr.GetOrCreateSession(primary.ID, primary.FilePath, audioStreamIndex, startSeconds)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
+		return
+	}
+
+	c.Redirect(http.StatusFound, fmt.Sprintf("/api/hls/%s/stream.m3u8", session.ID))
+}
+
+func (s *Server) handleSubtitleVtt(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid media file ID"})
+		return
+	}
+
+	trackStr := c.Param("track")
+	trackStr = strings.TrimSuffix(trackStr, ".vtt")
+	trackID, err := strconv.Atoi(trackStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subtitle track ID"})
+		return
+	}
+
+	mf, err := s.db.GetMediaFileByID(c.Request.Context(), id)
+	if err != nil || mf == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": fmt.Sprintf("Media file %d not found", id)})
+		return
+	}
+
+	subIndex := resolveSubtitleStreamIndex(mf, trackID)
+	if subIndex < 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": fmt.Sprintf("Subtitle track %d not found", trackID)})
+		return
+	}
+
+	c.Header("Content-Type", "text/vtt; charset=utf-8")
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.Header("Access-Control-Allow-Origin", "*")
+
+	if err := s.streamMgr.ExtractSubtitleVTT(c.Request.Context(), mf.FilePath, subIndex, c.Writer); err != nil {
+		log.Printf("[VTT] Error extracting subtitle track %d: %v", trackID, err)
+	}
+}
+
+func resolveAudioStreamIndex(mf *db.MediaFile, audioTrackID int) int {
+	if mf == nil || mf.MediaInfoJSON == "" {
+		return 0
+	}
+	var raw mediainfo.RawMediaInfoOutput
+	if err := json.Unmarshal([]byte(mf.MediaInfoJSON), &raw); err != nil {
+		return 0
+	}
+
+	audioIdx := 0
+	for _, track := range raw.Media.Track {
+		trackType, _ := track["@type"].(string)
+		if trackType == "Audio" {
+			if audioTrackID > 0 {
+				if idStr, ok := track["ID"].(string); ok {
+					if id, err := strconv.Atoi(idStr); err == nil && id == audioTrackID {
+						return audioIdx
+					}
+				}
+				if audioIdx+1 == audioTrackID {
+					return audioIdx
+				}
+			}
+			audioIdx++
+		}
+	}
+	return 0
+}
+
+func resolveSubtitleStreamIndex(mf *db.MediaFile, subtitleTrackID int) int {
+	if mf == nil || mf.MediaInfoJSON == "" {
+		return -1
+	}
+	var raw mediainfo.RawMediaInfoOutput
+	if err := json.Unmarshal([]byte(mf.MediaInfoJSON), &raw); err != nil {
+		return -1
+	}
+
+	subIdx := 0
+	for _, track := range raw.Media.Track {
+		trackType, _ := track["@type"].(string)
+		if trackType == "Text" || trackType == "Subtitle" {
+			if subtitleTrackID > 0 {
+				if idStr, ok := track["ID"].(string); ok {
+					if id, err := strconv.Atoi(idStr); err == nil && id == subtitleTrackID {
+						return subIdx
+					}
+				}
+				if subIdx+1 == subtitleTrackID {
+					return subIdx
+				}
+			}
+			subIdx++
+		}
+	}
+	return -1
 }

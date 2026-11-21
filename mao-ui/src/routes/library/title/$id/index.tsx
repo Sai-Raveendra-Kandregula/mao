@@ -6,13 +6,14 @@ import { ScrollArea } from '#components/ui/scroll-area'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '#components/ui/dialog'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useHeaderContext } from '../../../../context/header'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
 import { useSyncMovieById } from '../../../../api/generated/hooks/useSyncMovieById'
 import { LinkButton } from '#components/linkbutton'
 import { useTitleContext } from '../../../../context/title'
+import { isWebOS } from '#lib/platform'
 
 export const Route = createFileRoute('/library/title/$id/')({
   component: RouteComponent,
@@ -59,8 +60,20 @@ function RouteComponent() {
 
   useDocumentTitle(title_info?.title || `Title ${id}`)
 
+  const playButtonRef = useRef<HTMLButtonElement | null>(null)
+  const heroRef = useRef<HTMLDivElement | null>(null)
+  const mountTimeRef = useRef(Date.now())
+
   useEffect(() => {
-    setHeaderType('floating')
+    // Delay focus to prevent click/Enter events from home screen propagating into Play
+    const timer = setTimeout(() => {
+      playButtonRef.current?.focus()
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [])
+
+  useEffect(() => {
+    setHeaderType(isWebOS() ? 'hidden' : 'floating')
     return () => {
       setHeaderType()
     }
@@ -127,12 +140,16 @@ function RouteComponent() {
     <div className="relative h-screen w-screen">
       <div className="fixed top-0 left-0 -z-1 h-screen w-screen bg-linear-to-r from-black/75 to-75% to-transparent" />
       <div className="relative grid h-screen grid-cols-1 bg-black/25">
-        <ScrollArea className={'h-full min-h-0 w-full overflow-x-hidden'}>
+        <ScrollArea
+          className="h-full min-h-0 w-full overflow-x-hidden"
+          viewportClassName="snap-y snap-mandatory scroll-smooth"
+        >
           <div className="flex min-h-0 w-full flex-col items-stretch justify-center overflow-x-hidden *:px-30">
             {/* Hero Section */}
             <div
+              ref={heroRef}
               className={cn(
-                'grid h-screen grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 py-16',
+                'grid h-screen grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 py-16 snap-start snap-always',
                 'bg-linear-to-t from-black/75 to-75% to-transparent',
               )}
             >
@@ -150,11 +167,14 @@ function RouteComponent() {
                 )}
               </div>
               <div className="row-start-3 space-y-5">
-                <div className="flex items-center justify-start gap-2 text-muted-foreground">
+                <div className="flex items-center justify-start gap-2 text-foreground">
                   {title_info.certification && (
-                    <span className="text-sm px-2 py-px bg-muted border border-muted-foreground text-muted-foreground rounded-sm font-semibold">
-                      {title_info.certification}
-                    </span>
+                    <>
+                      <span className="text-sm px-2 py-px bg-muted border border-foreground text-foreground rounded-sm font-semibold">
+                        {title_info.certification}
+                      </span>
+                      {" • "}
+                    </>
                   )}
                   {title_info.release_date && (
                     <span>{title_info.release_date.split('-')[0]} • </span>
@@ -169,11 +189,11 @@ function RouteComponent() {
                 </div>
                 {
                   title_info.tags && title_info.tags.length > 0 &&
-                  <div className="flex items-center justify-start gap-2 text-muted-foreground">
+                  <div className="flex items-center justify-start gap-2">
                     {
                       title_info.tags.map((t) => {
                         return (
-                          <span className="bg-muted-foreground text-muted rounded-sm px-2 font-semibold">
+                          <span className="bg-foreground text-muted rounded-sm px-2 font-semibold">
                             {t}
                           </span>)
                       })
@@ -183,11 +203,11 @@ function RouteComponent() {
                 <div className="grid grid-cols-[62.5%_1fr_auto]">
                   <div className="flex flex-col items-start justify-center gap-5">
                     {title_info.tagline && (
-                      <p className="max-w-full leading-8 italic text-muted-foreground">
+                      <p className="max-w-full leading-8 italic text-foreground">
                         {title_info.tagline}
                       </p>
                     )}
-                    <p className="line-clamp-3 max-w-full leading-8 text-muted-foreground">
+                    <p className="line-clamp-3 max-w-full leading-8 text-foreground">
                       {title_info.overview}
                     </p>
                   </div>
@@ -213,8 +233,24 @@ function RouteComponent() {
                   </div>
                 </div>
                 <div className="flex items-center justify-start gap-4 *:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105">
-                  <LinkButton size={'lg'} to='/library/title/$id/play' params={{ id: title_info.id.toString() }} autoFocus>
-                    <PlayIcon /> Play
+                  <LinkButton
+                    ref={playButtonRef}
+                    className={'text-lg'}
+                    size={'lg'}
+                    to='/library/title/$id/play'
+                    params={{ id: title_info.id.toString() }}
+                    onClick={(e) => {
+                      // Prevent click event propagation from home screen "More Info" button
+                      if (Date.now() - mountTimeRef.current < 400) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                      }
+                    }}
+                    onFocus={() => {
+                      heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }}
+                  >
+                    <PlayIcon className='fill-current' /> Play
                   </LinkButton>
                   <Button size={'icon-lg'} variant={'outline'}>
                     <PlusIcon />
@@ -245,7 +281,7 @@ function RouteComponent() {
                           {(title_info.genres || []).map((g) => g.name).join(' • ')}
                         </DialogDescription>
                       </DialogHeader>
-                      <div className="h-full flex-1 overflow-y-auto px-6 pb-6 text-base">
+                      <ScrollArea className="h-full flex-1 overflow-y-auto px-6 pb-6 text-base">
                         <p>{title_info.overview}</p>
                         {title_info.release_date && (
                           <div className="mt-2 flex items-center gap-1 text-muted-foreground">
@@ -284,7 +320,7 @@ function RouteComponent() {
                         {(title_info.cast || []).length > 0 && (
                           <div className="mt-6">
                             <b className="text-lg">Cast Members</b>
-                            <div className="mt-3 grid max-h-64 grid-cols-2 gap-2.5 overflow-y-auto pr-1">
+                            <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-1">
                               {title_info.cast.slice(0, 16).map((c) => (
                                 <div
                                   key={c.id}
@@ -313,7 +349,7 @@ function RouteComponent() {
                             </div>
                           </div>
                         )}
-                      </div>
+                      </ScrollArea>
                     </DialogContent>
                   </Dialog>
                 </div>
@@ -324,7 +360,7 @@ function RouteComponent() {
             </div>
 
             {/* Bottom Section: Top Cast & Details */}
-            <div className="bg-black/75 pb-20 pt-6">
+            <div className="bg-black/75 pb-20 pt-6 snap-start">
               {/* Cast Carousel */}
               {(title_info.cast || []).length > 0 && (
                 <div className="mb-12">
@@ -342,7 +378,7 @@ function RouteComponent() {
                             key={member.id}
                             className="basis-36 pl-4 sm:basis-40 md:basis-44"
                           >
-                            <div className="group flex flex-col">
+                            <div className="group flex flex-col" tabIndex={0}>
                               <div className="relative aspect-2/3 w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-md transition-all duration-300 group-hover:scale-105 group-hover:border-zinc-700">
                                 {member.profile_url ? (
                                   <img
@@ -395,6 +431,7 @@ function RouteComponent() {
                     {(title_info.media_files || []).map((file) => (
                       <div
                         key={file.id}
+                        tabIndex={0}
                         className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-4 transition-colors hover:border-zinc-700"
                       >
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

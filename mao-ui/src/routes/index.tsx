@@ -1,8 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
-import { Film, Info, Play, Plus, RefreshCw, Star } from 'lucide-react'
-import { Button } from '#components/ui/button'
-import { Input } from '#components/ui/input'
+import { Film, Info, Play, Star } from 'lucide-react'
 import {
   Carousel,
   CarouselContent,
@@ -10,22 +8,15 @@ import {
   CarouselNext,
   CarouselPrevious,
 } from '#components/ui/carousel'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '#components/ui/dialog'
 import { useGetMovies } from '../api/generated/hooks/useGetMovies'
-import { useSyncMovieById } from '../api/generated/hooks/useSyncMovieById'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useHeaderContext } from '../context/header'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import { AnimatePresence, motion } from 'motion/react'
 import { cn } from 'cn'
 import type { MovieSummary } from '../api/generated/types/MovieSummary'
+import { ScrollArea } from '#components/ui/scroll-area'
+import { LinkButton } from '#components/linkbutton'
 
 export const Route = createFileRoute('/')({
   component: Index,
@@ -35,23 +26,11 @@ function Index() {
   useDocumentTitle('Mao Media - Movies')
   const { setType: setHeaderType } = useHeaderContext()
 
-  const { data: movies = [], isLoading, isError, error, refetch } = useGetMovies()
+  const { data: movies = [], isLoading, isError, error } = useGetMovies()
   const [hoveredMovie, setHoveredMovie] = useState<MovieSummary | null>(null)
-  const [newMovieId, setNewMovieId] = useState('')
-  const [syncDialogOpen, setSyncDialogOpen] = useState(false)
 
   const [featuredMovie] = useDebouncedValue(hoveredMovie || (movies.length > 0 ? movies[0] : null), {
     wait: 1000
-  })
-
-  const syncMutation = useSyncMovieById({
-    mutation: {
-      onSuccess: () => {
-        refetch()
-        setNewMovieId('')
-        setSyncDialogOpen(false)
-      },
-    },
   })
 
   useEffect(() => {
@@ -64,16 +43,8 @@ function Index() {
   // Active movie for hero backdrop: either currently hovered card or first movie in library
   const backdropUrl = featuredMovie?.images?.backdrop_url || ''
 
-  const handleSyncSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const id = parseInt(newMovieId.trim(), 10)
-    if (!isNaN(id) && id > 0) {
-      syncMutation.mutate({ path: { id } })
-    }
-  }
-
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden text-white">
+    <ScrollArea className="relative h-screen w-full overflow-x-hidden text-white">
       {/* Dynamic Ambient Hero Backdrop */}
       {backdropUrl && (
         <div
@@ -92,7 +63,7 @@ function Index() {
 
       <main className="relative z-10 min-h-screen grid grid-rows-2 gap-6 px-6 pt-24 pb-16 md:px-16 lg:px-24">
         {/* Hero Spotlight Section */}
-        {featuredMovie ? (
+        {!isLoading && featuredMovie ? (
           <div className="mb-10 max-w-2xl transition-all duration-500 ease-out h-full flex flex-col justify-end">
             <AnimatePresence mode='popLayout'>
               {featuredMovie.images?.logo_url ? (
@@ -137,33 +108,29 @@ function Index() {
             </p>
 
             <div className="mt-6 flex items-center gap-3">
-              <Link
+              <LinkButton
+                to="/library/title/$id/play"
+                params={{ id: String(featuredMovie.id) }}
+                size="lg" className="cursor-pointer font-medium">
+                <Play className="mr-1.5 h-4 w-4 fill-current" />
+                Play
+              </LinkButton>
+              <LinkButton
                 to="/library/title/$id"
                 params={{ id: String(featuredMovie.id) }}
-              >
-                <Button size="lg" className="cursor-pointer font-medium">
-                  <Play className="mr-1.5 h-4 w-4 fill-current" />
-                  View Movie
-                </Button>
-              </Link>
-              <Link
-                to="/library/title/$id"
-                params={{ id: String(featuredMovie.id) }}
-              >
-                <Button size="lg" variant="outline" className="cursor-pointer bg-zinc-900/50 backdrop-blur-xs">
-                  <Info className="mr-1.5 h-4 w-4" />
-                  More Info
-                </Button>
-              </Link>
+                size="lg" variant="outline" className="cursor-pointer bg-zinc-900/50 backdrop-blur-xs">
+                <Info className="mr-1.5 h-4 w-4" />
+                More Info
+              </LinkButton>
             </div>
           </div>
         ) : (
-          <div className="mb-10 max-w-xl">
-            <h1 className="text-4xl font-bold md:text-5xl">Mao Media Library</h1>
-            <p className="mt-3 text-zinc-400">
-              High-performance local movie storage and media caching powered by SQLite and TMDB.
-            </p>
-          </div>
+          <div className="mb-10 max-w-xl flex flex-col justify-end">
+          <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
+          <p className="mt-3 text-zinc-400">
+            Get started by adding some media folders.
+          </p>
+        </div>
         )}
 
         {/* Poster Carousel Section */}
@@ -180,68 +147,6 @@ function Index() {
                 </span>
               )}
             </div>
-
-            {/* Sync New Movie Dialog */}
-            <Dialog open={syncDialogOpen} onOpenChange={setSyncDialogOpen}>
-              <DialogTrigger
-                render={
-                  <Button variant="outline" size="sm" className="cursor-pointer border-zinc-700 bg-zinc-900/80 backdrop-blur-xs hover:border-zinc-500">
-                    <Plus className="mr-1.5 h-3.5 w-3.5 text-amber-400" />
-                    Sync Movie
-                  </Button>
-                }
-              />
-              <DialogContent className="max-w-md bg-zinc-900 border-zinc-800 text-white">
-                <DialogHeader>
-                  <DialogTitle>Sync Movie from TMDB</DialogTitle>
-                  <DialogDescription className="text-zinc-400">
-                    Enter any TMDB Movie ID to fetch metadata and cache posters, backdrops, logos, and cast images locally.
-                  </DialogDescription>
-                </DialogHeader>
-                <form onSubmit={handleSyncSubmit} className="mt-4 space-y-4">
-                  <div className="space-y-2">
-                    <label className="text-xs font-medium text-zinc-300 uppercase tracking-wider">
-                      TMDB Movie ID
-                    </label>
-                    <Input
-                      type="number"
-                      placeholder="e.g. 157336 (Interstellar), 680 (Pulp Fiction)"
-                      value={newMovieId}
-                      onChange={(e) => setNewMovieId(e.target.value)}
-                      className="bg-zinc-950 border-zinc-800 text-white placeholder:text-zinc-600"
-                      required
-                    />
-                  </div>
-                  {syncMutation.error && (
-                    <p className="text-xs text-rose-400">
-                      {(syncMutation.error as any)?.data?.error || syncMutation.error.message}
-                    </p>
-                  )}
-                  <div className="flex justify-end gap-2 pt-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setSyncDialogOpen(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={syncMutation.isPending || !newMovieId.trim()}
-                    >
-                      {syncMutation.isPending ? (
-                        <>
-                          <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                          Syncing...
-                        </>
-                      ) : (
-                        'Sync & Download'
-                      )}
-                    </Button>
-                  </div>
-                </form>
-              </DialogContent>
-            </Dialog>
           </div>
 
           {/* Error State */}
@@ -261,25 +166,6 @@ function Index() {
                   className="aspect-2/3 w-40 shrink-0 animate-pulse rounded-2xl border border-zinc-800 bg-zinc-900/60"
                 />
               ))}
-            </div>
-          )}
-
-          {/* Empty State */}
-          {!isLoading && movies.length === 0 && (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 py-16 text-center">
-              <Film className="h-12 w-12 text-zinc-600" />
-              <h3 className="mt-4 text-lg font-semibold text-zinc-200">No movies cached yet</h3>
-              <p className="mt-1 max-w-sm text-sm text-zinc-500">
-                Sync movies using the button above or visit <code className="text-amber-400">/title/:id</code> to download posters and metadata.
-              </p>
-              <Button
-                variant="outline"
-                className="mt-5 cursor-pointer"
-                onClick={() => setSyncDialogOpen(true)}
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                Sync First Movie
-              </Button>
             </div>
           )}
 
@@ -358,7 +244,7 @@ function Index() {
                                   ? movie.release_date.split('-')[0]
                                   : 'N/A'}
                               </span>
-                              
+
                             </div>
                           </div>
                         </Link>
@@ -373,6 +259,6 @@ function Index() {
           )}
         </section>
       </main>
-    </div>
+    </ScrollArea>
   )
 }

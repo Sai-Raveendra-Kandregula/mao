@@ -4,6 +4,7 @@ import { cn } from "cn"
 
 import { Button } from "#components/ui/button"
 import { XIcon } from "lucide-react"
+import { isWebOS } from "#lib/platform"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -40,7 +41,7 @@ function DialogOverlay({
 function DialogContent({
   className,
   children,
-  showCloseButton = true,
+  showCloseButton = !isWebOS(),
   container,
   ...props
 }: DialogPrimitive.Popup.Props & {

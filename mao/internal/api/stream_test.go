@@ -125,3 +125,61 @@ func TestStreamMovieAndMediaEndpoints(t *testing.T) {
 		t.Errorf("media range body mismatch: got %q, expected %q", wMediaRange.Body.String(), "abcdefghij")
 	}
 }
+
+func TestResolveAudioStreamIndex(t *testing.T) {
+	mf := &db.MediaFile{
+		MediaInfoJSON: `{
+			"media": {
+				"track": [
+					{"@type": "General"},
+					{"@type": "Video", "ID": "1"},
+					{"@type": "Audio", "ID": "2", "Title": "DTS-HD MA 7.1"},
+					{"@type": "Audio", "ID": "3", "Title": "AC3 5.1"}
+				]
+			}
+		}`,
+	}
+
+	// Track ID 2 should be audio index 0
+	if idx := resolveAudioStreamIndex(mf, 2); idx != 0 {
+		t.Errorf("expected 0 for ID 2, got %d", idx)
+	}
+
+	// Track ID 3 should be audio index 1
+	if idx := resolveAudioStreamIndex(mf, 3); idx != 1 {
+		t.Errorf("expected 1 for ID 3, got %d", idx)
+	}
+
+	// Default when track ID not found or 0
+	if idx := resolveAudioStreamIndex(mf, 0); idx != 0 {
+		t.Errorf("expected 0 for default, got %d", idx)
+	}
+}
+
+func TestResolveSubtitleStreamIndex(t *testing.T) {
+	mf := &db.MediaFile{
+		MediaInfoJSON: `{
+			"media": {
+				"track": [
+					{"@type": "General"},
+					{"@type": "Video", "ID": "1"},
+					{"@type": "Audio", "ID": "2"},
+					{"@type": "Text", "ID": "4", "Title": "English SRT"},
+					{"@type": "Text", "ID": "5", "Title": "English SDH"}
+				]
+			}
+		}`,
+	}
+
+	if idx := resolveSubtitleStreamIndex(mf, 4); idx != 0 {
+		t.Errorf("expected 0 for ID 4, got %d", idx)
+	}
+
+	if idx := resolveSubtitleStreamIndex(mf, 5); idx != 1 {
+		t.Errorf("expected 1 for ID 5, got %d", idx)
+	}
+
+	if idx := resolveSubtitleStreamIndex(mf, 99); idx != -1 {
+		t.Errorf("expected -1 for unknown ID, got %d", idx)
+	}
+}
