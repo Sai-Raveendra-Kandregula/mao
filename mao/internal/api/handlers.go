@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -701,11 +702,14 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	r.Static("/images", mediaDir)
 
 	// HLS streaming and WebVTT subtitle endpoints (mounted before OapiRequestValidator for low-latency chunk delivery)
-	r.GET("/api/hls/:session/:file", func(c *gin.Context) {
+	hlsFileHandler := func(c *gin.Context) {
 		sessionID := c.Param("session")
 		fileName := c.Param("file")
 		s.streamMgr.ServeSessionFile(c, sessionID, fileName)
-	})
+	}
+	r.GET("/api/hls/:session/:file", hlsFileHandler)
+	r.HEAD("/api/hls/:session/:file", hlsFileHandler)
+	r.POST("/api/hls/stop", s.handleStopHls)
 	r.GET("/api/media/:id/hls/master.m3u8", s.handleMediaHls)
 	r.GET("/api/movies/:id/hls/master.m3u8", s.handleMovieHls)
 	r.GET("/api/media/:id/subtitles/:track", s.handleSubtitleVtt)
@@ -1121,13 +1125,28 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 		}
 	}
 
-	session, err := s.streamMgr.GetOrCreateSession(mf.ID, mf.FilePath, audioStreamIndex, startSeconds)
+	clientKey := getClientKey(c)
+	duration := float64(mf.DurationSeconds)
+	if duration == 0 && mf.MovieID != nil {
+		if raw, err := s.db.GetMovieRaw(c.Request.Context(), *mf.MovieID); err == nil && raw != nil {
+			var m MovieDetails
+			if json.Unmarshal(raw, &m) == nil && m.Runtime != nil && *m.Runtime > 0 {
+				duration = float64(*m.Runtime * 60)
+			}
+		}
+	}
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
 	}
 
-	c.Redirect(http.StatusFound, fmt.Sprintf("/api/hls/%s/stream.m3u8", session.ID))
+	c.Header("Content-Type", "application/vnd.apple.mpegurl")
+	c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+	c.Header("Access-Control-Allow-Origin", "*")
+
+	masterM3u8 := fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n#EXT-X-STREAM-INF:BANDWIDTH=20000000\n/api/hls/%s/stream.m3u8\n", session.ID)
+	c.String(http.StatusOK, masterM3u8)
 }
 
 func (s *Server) handleMovieHls(c *gin.Context) {
@@ -1161,13 +1180,46 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 		}
 	}
 
-	session, err := s.streamMgr.GetOrCreateSession(primary.ID, primary.FilePath, audioStreamIndex, startSeconds)
+	clientKey := getClientKey(c)
+	duration := float64(primary.DurationSeconds)
+	if duration == 0 {
+		if raw, err := s.db.GetMovieRaw(c.Request.Context(), id); err == nil && raw != nil {
+			var m MovieDetails
+			if json.Unmarshal(raw, &m) == nil && m.Runtime != nil && *m.Runtime > 0 {
+				duration = float64(*m.Runtime * 60)
+			}
+		}
+	}
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
 	}
 
-	c.Redirect(http.StatusFound, fmt.Sprintf("/api/hls/%s/stream.m3u8", session.ID))
+	c.Header("Content-Type", "application/vnd.apple.mpegurl")
+	c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+	c.Header("Access-Control-Allow-Origin", "*")
+
+	masterM3u8 := fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n#EXT-X-STREAM-INF:BANDWIDTH=20000000\n/api/hls/%s/stream.m3u8\n", session.ID)
+	c.String(http.StatusOK, masterM3u8)
+}
+
+func (s *Server) handleStopHls(c *gin.Context) {
+	clientKey := getClientKey(c)
+	s.streamMgr.StopClientSession(clientKey)
+	c.Status(http.StatusNoContent)
+}
+
+func getClientKey(c *gin.Context) string {
+	ip := c.ClientIP()
+	if ip == "" {
+		ip = c.Request.RemoteAddr
+		if host, _, err := net.SplitHostPort(ip); err == nil {
+			ip = host
+		}
+	}
+	ua := c.Request.UserAgent()
+	return fmt.Sprintf("%s|%s", ip, ua)
 }
 
 func (s *Server) handleSubtitleVtt(c *gin.Context) {
@@ -1198,11 +1250,22 @@ func (s *Server) handleSubtitleVtt(c *gin.Context) {
 		return
 	}
 
+	var startSeconds float64
+	if sStr := c.Query("start"); sStr != "" {
+		if parsed, err := strconv.ParseFloat(sStr, 64); err == nil && parsed > 0 {
+			startSeconds = parsed
+		}
+	}
+
 	c.Header("Content-Type", "text/vtt; charset=utf-8")
-	c.Header("Cache-Control", "public, max-age=86400")
+	if startSeconds > 0 {
+		c.Header("Cache-Control", "private, max-age=60")
+	} else {
+		c.Header("Cache-Control", "public, max-age=86400")
+	}
 	c.Header("Access-Control-Allow-Origin", "*")
 
-	if err := s.streamMgr.ExtractSubtitleVTT(c.Request.Context(), mf.FilePath, subIndex, c.Writer); err != nil {
+	if err := s.streamMgr.ExtractSubtitleVTT(c.Request.Context(), mf.FilePath, subIndex, startSeconds, c.Writer); err != nil {
 		log.Printf("[VTT] Error extracting subtitle track %d: %v", trackID, err)
 	}
 }

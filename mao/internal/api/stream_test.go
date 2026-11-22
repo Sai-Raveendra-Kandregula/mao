@@ -183,3 +183,100 @@ func TestResolveSubtitleStreamIndex(t *testing.T) {
 		t.Errorf("expected -1 for unknown ID, got %d", idx)
 	}
 }
+
+func TestSubtitleVttEndpointWithStart(t *testing.T) {
+	database, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open in-memory db: %v", err)
+	}
+	defer database.Close()
+
+	tempDir := t.TempDir()
+	imagesDir := filepath.Join(tempDir, "images")
+	_ = os.MkdirAll(imagesDir, 0o755)
+
+	storage, err := media.NewStorage(imagesDir)
+	if err != nil {
+		t.Fatalf("failed to create media storage: %v", err)
+	}
+	server := NewServer(database, storage, nil)
+	router, err := SetupRouter(server, imagesDir)
+	if err != nil {
+		t.Fatalf("failed to setup router: %v", err)
+	}
+
+	// 1. Missing media file returns 404
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/media/999/subtitles/1.vtt?start=60", nil)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("expected 404 for missing media file, got %d", w.Code)
+	}
+
+	// 2. Insert library & media file with subtitle track
+	lib, err := database.CreateLibrary(context.Background(), "Movies", tempDir)
+	if err != nil {
+		t.Fatalf("failed to create library: %v", err)
+	}
+
+	mf := &db.MediaFile{
+		LibraryID:   lib.ID,
+		FilePath:    "/nonexistent/dummy.mkv",
+		FileName:    "dummy.mkv",
+		FileSize:    1000,
+		Extension:   ".mkv",
+		MatchStatus: "matched",
+		MediaInfoJSON: `{
+			"media": {
+				"track": [
+					{"@type": "General"},
+					{"@type": "Video", "ID": "1"},
+					{"@type": "Text", "ID": "2", "Title": "English"}
+				]
+			}
+		}`,
+	}
+	if err := database.UpsertMediaFile(context.Background(), mf); err != nil {
+		t.Fatalf("failed to insert media file: %v", err)
+	}
+
+	// Request invalid track ID returns 404
+	wInv := httptest.NewRecorder()
+	reqInv, _ := http.NewRequest("GET", "/api/media/1/subtitles/99.vtt?start=120", nil)
+	router.ServeHTTP(wInv, reqInv)
+	if wInv.Code != http.StatusNotFound {
+		t.Errorf("expected 404 for invalid subtitle track, got %d", wInv.Code)
+	}
+}
+
+func TestStopHlsEndpoint(t *testing.T) {
+	database, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open in-memory db: %v", err)
+	}
+	defer database.Close()
+
+	tempDir := t.TempDir()
+	imagesDir := filepath.Join(tempDir, "images")
+	_ = os.MkdirAll(imagesDir, 0o755)
+
+	storage, err := media.NewStorage(imagesDir)
+	if err != nil {
+		t.Fatalf("failed to create media storage: %v", err)
+	}
+	server := NewServer(database, storage, nil)
+	router, err := SetupRouter(server, imagesDir)
+	if err != nil {
+		t.Fatalf("failed to setup router: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/api/hls/stop", nil)
+	req.RemoteAddr = "192.168.1.55:12345"
+	req.Header.Set("User-Agent", "TestClient/1.0")
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Errorf("expected 204 No Content, got %d", w.Code)
+	}
+}

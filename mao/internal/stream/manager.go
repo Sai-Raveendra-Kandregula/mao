@@ -2,6 +2,8 @@ package stream
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log"
@@ -18,19 +20,22 @@ import (
 
 // Session represents an active FFmpeg HLS remuxing session.
 type Session struct {
-	ID           string
-	MediaFileID  int
-	FilePath     string
-	AudioIndex   int
-	StartSeconds float64
-	Dir          string
-	Cmd          *exec.Cmd
-	Cancel       context.CancelFunc
-	LastAccess   time.Time
-	Ready        chan struct{}
-	Err          error
-	mu           sync.Mutex
-	done         bool
+	ID              string
+	ClientKey       string
+	MediaFileID     int
+	FilePath        string
+	AudioIndex      int
+	StartSeconds    float64
+	DurationSeconds float64
+	VideoCodec      string
+	Dir             string
+	Cmd             *exec.Cmd
+	Cancel          context.CancelFunc
+	LastAccess      time.Time
+	Ready           chan struct{}
+	Err             error
+	mu              sync.Mutex
+	done            bool
 }
 
 // Manager manages active HLS streaming sessions and subtitle extractions.
@@ -54,20 +59,45 @@ func NewManager() *Manager {
 	return m
 }
 
-// GetOrCreateSession gets or creates an HLS remuxing session for the given media file and audio track.
-func (m *Manager) GetOrCreateSession(mediaFileID int, filePath string, audioIndex int, startSeconds float64) (*Session, error) {
-	sessionID := fmt.Sprintf("m%d_a%d_s%d", mediaFileID, audioIndex, int(startSeconds))
+func hashKey(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:6])
+}
+
+// GetOrCreateSession gets or creates an HLS remuxing session for the given client, media file, and audio track.
+// Enforces a single active session policy per Client (IP + User-Agent).
+func (m *Manager) GetOrCreateSession(clientKey string, mediaFileID int, filePath string, audioIndex int, startSeconds float64, durationSeconds float64, videoCodec string) (*Session, error) {
+	clientHash := hashKey(clientKey)
+	sessionID := fmt.Sprintf("c%s_m%d_a%d_s%d", clientHash, mediaFileID, audioIndex, int(startSeconds))
 
 	m.mu.Lock()
 	if s, exists := m.sessions[sessionID]; exists {
 		s.mu.Lock()
-		if !s.done && s.Err == nil {
-			s.LastAccess = time.Now()
-			s.mu.Unlock()
-			m.mu.Unlock()
-			return s, nil
-		}
+		err := s.Err
+		s.LastAccess = time.Now()
 		s.mu.Unlock()
+		if err == nil {
+			m.mu.Unlock()
+			select {
+			case <-s.Ready:
+				if s.Err != nil {
+					return nil, s.Err
+				}
+				return s, nil
+			case <-time.After(5 * time.Second):
+				return s, nil
+			}
+		}
+	}
+
+	// Single session policy: cancel any existing session for this clientKey
+	for id, s := range m.sessions {
+		if s.ClientKey == clientKey && id != sessionID {
+			s.Cancel()
+			_ = os.RemoveAll(s.Dir)
+			delete(m.sessions, id)
+			log.Printf("[HLS] Canceled previous session %s for client [%s] on new stream request", id, clientKey)
+		}
 	}
 
 	sessionDir := filepath.Join(m.baseDir, sessionID)
@@ -80,15 +110,18 @@ func (m *Manager) GetOrCreateSession(mediaFileID int, filePath string, audioInde
 	ctx, cancel := context.WithCancel(context.Background())
 
 	session := &Session{
-		ID:           sessionID,
-		MediaFileID:  mediaFileID,
-		FilePath:     filePath,
-		AudioIndex:   audioIndex,
-		StartSeconds: startSeconds,
-		Dir:          sessionDir,
-		Cancel:       cancel,
-		LastAccess:   time.Now(),
-		Ready:        make(chan struct{}),
+		ID:              sessionID,
+		ClientKey:       clientKey,
+		MediaFileID:     mediaFileID,
+		FilePath:        filePath,
+		AudioIndex:      audioIndex,
+		StartSeconds:    startSeconds,
+		DurationSeconds: durationSeconds,
+		VideoCodec:      videoCodec,
+		Dir:             sessionDir,
+		Cancel:          cancel,
+		LastAccess:      time.Now(),
+		Ready:           make(chan struct{}),
 	}
 	m.sessions[sessionID] = session
 	m.mu.Unlock()
@@ -96,7 +129,7 @@ func (m *Manager) GetOrCreateSession(mediaFileID int, filePath string, audioInde
 	// Launch FFmpeg
 	go m.startFfmpeg(ctx, session)
 
-	// Wait up to 5 seconds for stream.m3u8 and init.mp4 to be generated
+	// Wait up to 5 seconds for init.mp4 to be generated
 	select {
 	case <-session.Ready:
 		if session.Err != nil {
@@ -104,13 +137,30 @@ func (m *Manager) GetOrCreateSession(mediaFileID int, filePath string, audioInde
 		}
 		return session, nil
 	case <-time.After(5 * time.Second):
-		// Check if files exist despite timeout
-		m3u8Path := filepath.Join(sessionDir, "stream.m3u8")
+		// Check if init.mp4 exists despite timeout
 		initPath := filepath.Join(sessionDir, "init.mp4")
-		if fileExists(m3u8Path) && fileExists(initPath) {
+		if fileExists(initPath) {
 			return session, nil
 		}
 		return nil, fmt.Errorf("timed out waiting for HLS stream generation")
+	}
+}
+
+// StopClientSession terminates and cleans up any active HLS session for the given clientKey.
+func (m *Manager) StopClientSession(clientKey string) {
+	if clientKey == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for id, s := range m.sessions {
+		if s.ClientKey == clientKey {
+			s.Cancel()
+			_ = os.RemoveAll(s.Dir)
+			delete(m.sessions, id)
+			log.Printf("[HLS] Stopped session %s for client [%s]", id, clientKey)
+		}
 	}
 }
 
@@ -129,6 +179,10 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		"-map", "0:v:0", "-c:v", "copy",
 	)
 
+	if strings.Contains(strings.ToLower(s.VideoCodec), "hevc") || strings.Contains(strings.ToLower(s.VideoCodec), "h265") {
+		args = append(args, "-tag:v", "hvc1")
+	}
+
 	if s.AudioIndex >= 0 {
 		args = append(args,
 			"-map", fmt.Sprintf("0:a:%d", s.AudioIndex), "-c:a", "copy",
@@ -136,9 +190,11 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 	}
 
 	args = append(args,
+		"-avoid_negative_ts", "make_zero",
 		"-f", "hls",
 		"-hls_time", "4",
-		"-hls_playlist_type", "event",
+		"-hls_list_size", "0",
+		"-hls_flags", "independent_segments+temp_file",
 		"-hls_segment_type", "fmp4",
 		"-hls_fmp4_init_filename", "init.mp4",
 		"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.m4s"),
@@ -161,13 +217,12 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		return
 	}
 
-	// Poll for init.mp4 and stream.m3u8
+	// Poll for init.mp4
 	go func() {
 		initPath := filepath.Join(s.Dir, "init.mp4")
-		m3u8Path := filepath.Join(s.Dir, "stream.m3u8")
 
 		for i := 0; i < 50; i++ {
-			if fileExists(initPath) && fileExists(m3u8Path) {
+			if fileExists(initPath) {
 				// Ensure init.mp4 has non-zero size
 				if fi, err := os.Stat(initPath); err == nil && fi.Size() > 0 {
 					select {
@@ -217,18 +272,92 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 	cleanName := filepath.Base(fileName)
 	targetPath := filepath.Join(session.Dir, cleanName)
 
-	if !fileExists(targetPath) {
-		// If segment file doesn't exist yet, wait briefly if session is still running
-		session.mu.Lock()
-		isRunning := !session.done
-		session.mu.Unlock()
+	if strings.HasSuffix(cleanName, ".m3u8") {
+		c.Header("Content-Type", "application/vnd.apple.mpegurl")
+		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+		c.Header("Access-Control-Allow-Origin", "*")
 
-		if isRunning {
-			for i := 0; i < 30; i++ {
-				time.Sleep(100 * time.Millisecond)
-				if fileExists(targetPath) {
-					break
+		remaining := session.DurationSeconds - session.StartSeconds
+		if remaining <= 0 {
+			// Fallback to FFmpeg's generated m3u8 if duration is unknown
+			if !fileExists(targetPath) {
+				for i := 0; i < 100; i++ {
+					session.mu.Lock()
+					isRunning := !session.done
+					session.mu.Unlock()
+					if !isRunning {
+						break
+					}
+					select {
+					case <-c.Request.Context().Done():
+						return
+					case <-time.After(100 * time.Millisecond):
+					}
+					if fileExists(targetPath) {
+						break
+					}
 				}
+			}
+			content, err := os.ReadFile(targetPath)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read playlist"})
+				return
+			}
+			manifest := string(content)
+			manifest = strings.ReplaceAll(manifest, "TIME_OFFSET", "TIME-OFFSET")
+
+			session.mu.Lock()
+			isDone := session.done
+			session.mu.Unlock()
+
+			if isDone && !strings.Contains(manifest, "#EXT-X-ENDLIST") {
+				manifest += "\n#EXT-X-ENDLIST\n"
+			}
+
+			c.String(http.StatusOK, manifest)
+			return
+		}
+
+		const segDuration = 4.0
+		var sb strings.Builder
+		sb.WriteString("#EXTM3U\n")
+		sb.WriteString("#EXT-X-VERSION:7\n")
+		sb.WriteString("#EXT-X-TARGETDURATION:5\n")
+		sb.WriteString("#EXT-X-MEDIA-SEQUENCE:0\n")
+		sb.WriteString("#EXT-X-PLAYLIST-TYPE:VOD\n")
+		sb.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")
+		sb.WriteString("#EXT-X-MAP:URI=\"init.mp4\"\n")
+
+		numFull := int(remaining / segDuration)
+		remainder := remaining - float64(numFull)*segDuration
+
+		for i := 0; i < numFull; i++ {
+			sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", segDuration, i))
+		}
+		if remainder > 0.05 {
+			sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", remainder, numFull))
+		}
+		sb.WriteString("#EXT-X-ENDLIST\n")
+
+		c.String(http.StatusOK, sb.String())
+		return
+	}
+
+	if !fileExists(targetPath) {
+		for i := 0; i < 100; i++ {
+			session.mu.Lock()
+			isRunning := !session.done
+			session.mu.Unlock()
+			if !isRunning {
+				break
+			}
+			select {
+			case <-c.Request.Context().Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+			if fileExists(targetPath) {
+				break
 			}
 		}
 	}
@@ -239,9 +368,6 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 	}
 
 	switch {
-	case strings.HasSuffix(cleanName, ".m3u8"):
-		c.Header("Content-Type", "application/vnd.apple.mpegurl")
-		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
 	case cleanName == "init.mp4":
 		c.Header("Content-Type", "video/mp4")
 		c.Header("Cache-Control", "public, max-age=3600")
@@ -255,15 +381,22 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 }
 
 // ExtractSubtitleVTT extracts a subtitle stream to WebVTT on-the-fly and writes it to w.
-func (m *Manager) ExtractSubtitleVTT(ctx context.Context, filePath string, subIndex int, w io.Writer) error {
+func (m *Manager) ExtractSubtitleVTT(ctx context.Context, filePath string, subIndex int, startSeconds float64, w io.Writer) error {
 	args := []string{
 		"-hide_banner",
 		"-loglevel", "error",
+	}
+
+	if startSeconds > 0 {
+		args = append(args, "-ss", fmt.Sprintf("%.3f", startSeconds))
+	}
+
+	args = append(args,
 		"-i", filePath,
 		"-map", fmt.Sprintf("0:s:%d", subIndex),
 		"-f", "webvtt",
 		"-",
-	}
+	)
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	cmd.Stdout = w
@@ -284,7 +417,7 @@ func (m *Manager) cleanupLoop() {
 				session.Cancel()
 				_ = os.RemoveAll(session.Dir)
 				delete(m.sessions, id)
-				log.Printf("[HLS] Cleaned up idle session %s (idle: %v)", id, idle)
+				log.Printf("[HLS] Cleaned up idle session %s for client [%s] (idle: %v)", id, session.ClientKey, idle)
 			}
 			session.mu.Unlock()
 		}

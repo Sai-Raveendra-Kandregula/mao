@@ -16,6 +16,7 @@ type PlaySearchParams = {
   mediaId?: number
   audio?: number
   sub?: number
+  t?: number
 }
 
 export const Route = createFileRoute('/library/title/$id/play')({
@@ -24,6 +25,7 @@ export const Route = createFileRoute('/library/title/$id/play')({
       mediaId: search.mediaId !== undefined && search.mediaId !== '' ? Number(search.mediaId) : undefined,
       audio: search.audio !== undefined && search.audio !== '' ? Number(search.audio) : undefined,
       sub: search.sub !== undefined && search.sub !== '' ? Number(search.sub) : undefined,
+      t: search.t !== undefined && search.t !== '' ? Number(search.t) : undefined,
     }
   },
   component: RouteComponent,
@@ -47,11 +49,17 @@ function RouteComponent() {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
+  const isPlayingRef = useRef(false)
+  const seekDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isSeekingRef = useRef(false)
+  const pendingSeekTargetRef = useRef<number | null>(null)
+  const seekSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [mouseMoved, setMouseMoved] = useState(true)
   const [mouseMoveCounter, setMouseMoveCounter] = useState(0)
 
   const [isPlaying, setIsPlaying] = useState(false)
+  const [streamStartTime, setStreamStartTime] = useState<number>(search.t || 0)
   const [currentTime, setCurrentTime] = useState(0)
   const [isSeeking, setIsSeeking] = useState(false)
   const [seekValue, setSeekValue] = useState(0)
@@ -63,6 +71,11 @@ function RouteComponent() {
   const [versionDialogOpen, setVersionDialogOpen] = useState(false)
   const isDialogOpen = audioDialogOpen || subtitleDialogOpen || versionDialogOpen
 
+  // Keep isPlayingRef in sync with isPlaying
+  useEffect(() => {
+    isPlayingRef.current = isPlaying
+  }, [isPlaying])
+
   // Derived selection state: media file ID and track IDs
   const mediaFiles = movieInfo.data?.media_files || []
   const activeMediaFile = (search.mediaId ? mediaFiles.find((m) => m.id === search.mediaId) : undefined) || mediaFiles[0]
@@ -71,7 +84,10 @@ function RouteComponent() {
   // Duration handling: prefer media_file duration_seconds, fallback to movie runtime in seconds
   const fallbackDuration = (activeMediaFile as any)?.duration_seconds || ((movieInfo.data?.runtime || 0) * 60) || 0
   const [duration, setDuration] = useState<number>(fallbackDuration)
-  const effectiveDuration = isFinite(duration) && duration > 0 ? duration : fallbackDuration
+  const effectiveDuration = fallbackDuration > 0 ? fallbackDuration : (isFinite(duration) && duration > 0 ? duration : 0)
+
+  // Actual current movie playback timestamp
+  const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
 
   const selectedAudioTrackId = search.audio !== undefined
     ? search.audio
@@ -139,7 +155,7 @@ function RouteComponent() {
   const togglePlay = () => {
     if (!videoRef.current) return
     if (videoRef.current.paused) {
-      videoRef.current.play().catch(() => {})
+      videoRef.current.play().catch(() => { })
     } else {
       videoRef.current.pause()
     }
@@ -148,9 +164,9 @@ function RouteComponent() {
   const toggleFullscreen = () => {
     if (!containerRef.current) return
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().catch(() => {})
+      containerRef.current.requestFullscreen().catch(() => { })
     } else {
-      document.exitFullscreen().catch(() => {})
+      document.exitFullscreen().catch(() => { })
     }
   }
 
@@ -205,62 +221,202 @@ function RouteComponent() {
     }
   }, [selectedSubTrackId, activeMediaFile])
 
-  // Construct HLS stream URL with selected audio track
-  const hlsUrl = activeMediaFile?.id
-    ? `/api/media/${activeMediaFile.id}/hls/master.m3u8${selectedAudioTrackId !== undefined ? `?audio=${selectedAudioTrackId}` : ''}`
-    : movieInfo.data?.id
-    ? `/api/movies/${movieInfo.data.id}/hls/master.m3u8${selectedAudioTrackId !== undefined ? `?audio=${selectedAudioTrackId}` : ''}`
-    : undefined
+  // Construct HLS stream URL with selected audio track and start offset
+  const hlsUrl = (() => {
+    const params = new URLSearchParams()
+    if (selectedAudioTrackId !== undefined) {
+      params.set('audio', selectedAudioTrackId.toString())
+    }
+    if (streamStartTime > 0) {
+      params.set('start', Math.floor(streamStartTime).toString())
+    }
+    const query = params.toString() ? `?${params.toString()}` : ''
+
+    if (activeMediaFile?.id) {
+      return `/api/media/${activeMediaFile.id}/hls/master.m3u8${query}`
+    }
+    if (movieInfo.data?.id) {
+      return `/api/movies/${movieInfo.data.id}/hls/master.m3u8${query}`
+    }
+    return undefined
+  })()
 
   // Attach HLS stream to video element (native on webOS/Safari, Hls.js on desktop Chrome/Firefox)
   useEffect(() => {
     const video = videoRef.current
     if (!video || !hlsUrl) return
 
-    if (hlsRef.current) {
-      hlsRef.current.destroy()
-      hlsRef.current = null
-    }
-
-    const previousTime = video.currentTime
+    const shouldPlay = isPlayingRef.current
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // Native HLS: webOS TV, Safari
       video.src = hlsUrl
-      if (previousTime > 0) {
-        const onLoaded = () => {
-          video.currentTime = previousTime
-          video.removeEventListener('loadedmetadata', onLoaded)
-        }
-        video.addEventListener('loadedmetadata', onLoaded)
+      video.currentTime = 0
+      if (shouldPlay) {
+        video.play().catch(() => { })
       }
     } else if (Hls.isSupported()) {
       // Hls.js: Chrome, Firefox, Edge
+      if (hlsRef.current) {
+        hlsRef.current.stopLoad()
+        hlsRef.current.detachMedia()
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
+        startPosition: 0,
+        backBufferLength: 90,
+        maxBufferHole: 0.5,
+        nudgeOffset: 0.1,
+        nudgeMaxRetry: 10,
       })
       hlsRef.current = hls
+
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal) {
+          switch (data.type) {
+            case Hls.ErrorTypes.NETWORK_ERROR:
+              hls.startLoad()
+              break
+            case Hls.ErrorTypes.MEDIA_ERROR:
+              hls.recoverMediaError()
+              break
+            default:
+              if (isSeekingRef.current) {
+                isSeekingRef.current = false
+                setIsSeeking(false)
+                pendingSeekTargetRef.current = null
+              }
+              break
+          }
+        }
+      })
+
       hls.loadSource(hlsUrl)
       hls.attachMedia(video)
-      if (previousTime > 0) {
-        hls.on(Hls.Events.MEDIA_ATTACHED, () => {
-          video.currentTime = previousTime
-        })
-      }
+
+      hls.once(Hls.Events.MANIFEST_PARSED, () => {
+        video.currentTime = 0
+        if (shouldPlay) {
+          video.play().catch(() => { })
+        }
+      })
     } else {
       video.src = hlsUrl
+      video.currentTime = 0
+      if (shouldPlay) {
+        video.play().catch(() => { })
+      }
     }
 
     return () => {
       if (hlsRef.current) {
+        hlsRef.current.stopLoad()
+        hlsRef.current.detachMedia()
         hlsRef.current.destroy()
         hlsRef.current = null
       }
     }
   }, [hlsUrl])
 
+  const seekTo = (targetSeconds: number) => {
+    if (seekDebounceTimerRef.current) {
+      clearTimeout(seekDebounceTimerRef.current)
+      seekDebounceTimerRef.current = null
+    }
+
+    const video = videoRef.current
+    if (!video) return
+
+    const clampedTarget = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, targetSeconds))
+
+    // Lock seeking state until playback of new position actually starts
+    setIsSeeking(true)
+    isSeekingRef.current = true
+    setSeekValue(clampedTarget)
+    pendingSeekTargetRef.current = clampedTarget
+
+    if (seekSafetyTimeoutRef.current) {
+      clearTimeout(seekSafetyTimeoutRef.current)
+    }
+    seekSafetyTimeoutRef.current = setTimeout(() => {
+      if (isSeekingRef.current) {
+        isSeekingRef.current = false
+        setIsSeeking(false)
+        pendingSeekTargetRef.current = null
+      }
+    }, 10000)
+
+    const localTarget = clampedTarget - streamStartTime
+
+    // Check if target is within current buffered ranges
+    let isBuffered = false
+    if (localTarget >= 0 && video.buffered.length > 0) {
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (localTarget >= video.buffered.start(i) && localTarget <= video.buffered.end(i) - 0.5) {
+          isBuffered = true
+          break
+        }
+      }
+    }
+
+    if (isBuffered) {
+      video.currentTime = localTarget
+      setCurrentTime(localTarget)
+      isSeekingRef.current = false
+      setIsSeeking(false)
+      pendingSeekTargetRef.current = null
+    } else {
+      const startSec = Math.floor(clampedTarget)
+      if (video) {
+        video.currentTime = 0
+      }
+      setStreamStartTime(startSec)
+      setCurrentTime(0)
+    }
+  }
+
+  const seekRelative = (delta: number) => {
+    setMouseMoved(true)
+    const currentPos = isSeekingRef.current ? seekValue : currentMovieTime
+    const nextPos = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, currentPos + delta))
+    setIsSeeking(true)
+    isSeekingRef.current = true
+    setSeekValue(nextPos)
+
+    if (seekDebounceTimerRef.current) {
+      clearTimeout(seekDebounceTimerRef.current)
+    }
+    seekDebounceTimerRef.current = setTimeout(() => {
+      seekTo(nextPos)
+    }, 350)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (seekDebounceTimerRef.current) {
+        clearTimeout(seekDebounceTimerRef.current)
+      }
+      if (seekSafetyTimeoutRef.current) {
+        clearTimeout(seekSafetyTimeoutRef.current)
+      }
+      if (hlsRef.current) {
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+      try {
+        fetch('/api/hls/stop', { method: 'POST', keepalive: true }).catch(() => { })
+      } catch { }
+    }
+  }, [])
+
   const handleSelectAudio = (trackId: number) => {
+    const currentPos = Math.floor(currentMovieTime)
+    setStreamStartTime(currentPos)
+    setCurrentTime(0)
     navigate({
       search: (prev) => ({
         ...prev,
@@ -291,6 +447,9 @@ function RouteComponent() {
 
   const handleSelectMediaFile = (fileId: number) => {
     const file = mediaFiles.find((m) => m.id === fileId)
+    const currentPos = Math.floor(currentMovieTime)
+    setStreamStartTime(currentPos)
+    setCurrentTime(0)
     navigate({
       search: (prev) => ({
         ...prev,
@@ -317,6 +476,25 @@ function RouteComponent() {
         return
       }
 
+      // If user was actively seeking with arrow keys / debounce and presses Enter or Space:
+      if (isSeeking && (e.key === 'Enter' || keyCode === 13 || e.key === ' ' || e.key === 'k')) {
+        e.preventDefault()
+        seekTo(seekValue)
+        return
+      }
+
+      // Dedicated TV Rewind (412) / FastForward (417)
+      if (e.key === 'MediaRewind' || keyCode === 412) {
+        e.preventDefault()
+        seekRelative(-10)
+        return
+      }
+      if (e.key === 'MediaFastForward' || keyCode === 417) {
+        e.preventDefault()
+        seekRelative(10)
+        return
+      }
+
       // Space, 'k', or MediaPlayPause (179)
       if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause' || keyCode === 179) {
         e.preventDefault()
@@ -324,7 +502,7 @@ function RouteComponent() {
       } else if (e.key === 'MediaPlay' || keyCode === 415) {
         e.preventDefault()
         if (videoRef.current && videoRef.current.paused) {
-          videoRef.current.play().catch(() => {})
+          videoRef.current.play().catch(() => { })
         }
       } else if (e.key === 'MediaPause' || keyCode === 19) {
         e.preventDefault()
@@ -334,19 +512,20 @@ function RouteComponent() {
       } else if (e.key === 'MediaStop' || keyCode === 413) {
         e.preventDefault()
         handleBack()
-      } else if (e.key === 'ArrowLeft' || e.key === 'MediaRewind' || keyCode === 412) {
-        e.preventDefault()
-        if (videoRef.current) {
-          videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10)
+      } else if (e.key === 'ArrowLeft' || keyCode === 37) {
+        const active = document.activeElement
+        const isButton = active && active.tagName === 'BUTTON'
+        if (!mouseMoved || !isButton) {
+          e.preventDefault()
+          seekRelative(-10)
         }
-        setMouseMoved(true)
-      } else if (e.key === 'ArrowRight' || e.key === 'MediaFastForward' || keyCode === 417) {
-        e.preventDefault()
-        if (videoRef.current) {
-          const maxTime = effectiveDuration > 0 ? effectiveDuration : 999999
-          videoRef.current.currentTime = Math.min(maxTime, videoRef.current.currentTime + 10)
+      } else if (e.key === 'ArrowRight' || keyCode === 39) {
+        const active = document.activeElement
+        const isButton = active && active.tagName === 'BUTTON'
+        if (!mouseMoved || !isButton) {
+          e.preventDefault()
+          seekRelative(10)
         }
-        setMouseMoved(true)
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         setMouseMoved(true)
       } else if (e.key === 'Enter' || keyCode === 13) {
@@ -365,7 +544,7 @@ function RouteComponent() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [duration, isPlaying, isDialogOpen])
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, mouseMoved])
 
   return (
     <div
@@ -388,15 +567,30 @@ function RouteComponent() {
         onClick={togglePlay}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
+        onPlaying={() => {
+          setIsPlaying(true)
+          if (isSeekingRef.current) {
+            isSeekingRef.current = false
+            setIsSeeking(false)
+            pendingSeekTargetRef.current = null
+          }
+        }}
+        onSeeked={() => {
+          if (isSeekingRef.current) {
+            isSeekingRef.current = false
+            setIsSeeking(false)
+            pendingSeekTargetRef.current = null
+          }
+        }}
         onTimeUpdate={() => {
-          if (!isSeeking && videoRef.current) {
+          if (!isSeekingRef.current && videoRef.current) {
             setCurrentTime(videoRef.current.currentTime)
           }
         }}
         onLoadedMetadata={() => {
           if (videoRef.current) {
             const d = videoRef.current.duration
-            if (isFinite(d) && d > 0) {
+            if (isFinite(d) && d > 0 && fallbackDuration <= 0) {
               setDuration(d)
             }
           }
@@ -404,7 +598,7 @@ function RouteComponent() {
         onDurationChange={() => {
           if (videoRef.current) {
             const d = videoRef.current.duration
-            if (isFinite(d) && d > 0) {
+            if (isFinite(d) && d > 0 && fallbackDuration <= 0) {
               setDuration(d)
             }
           }
@@ -412,9 +606,9 @@ function RouteComponent() {
       >
         {activeMediaFile?.id && activeMediaFile.subtitle_tracks?.map((s) => (
           <track
-            key={s.id}
+            key={`${s.id}_${Math.floor(streamStartTime)}`}
             kind="subtitles"
-            src={`/api/media/${activeMediaFile.id}/subtitles/${s.id}.vtt`}
+            src={`/api/media/${activeMediaFile.id}/subtitles/${s.id}.vtt${streamStartTime > 0 ? `?start=${Math.floor(streamStartTime)}` : ''}`}
             srcLang={s.language || 'en'}
             label={s.track_name || s.language || `Track ${s.id}`}
             default={selectedSubTrackId === s.id}
@@ -422,203 +616,201 @@ function RouteComponent() {
         ))}
       </video>
 
-        <AnimatePresence>
-          {
-            mouseMoved &&
-            <motion.div
-              className={cn(
-                'fixed inset-0 pointer-events-none',
-              )}
-              initial={{opacity : 0}}
-              animate={{opacity : 1}}
-              exit={{opacity : 0}}
-            >
-              <div className="fixed w-full h-[35vh] top-0 bg-linear-to-b from-black/80 to-transparent py-10 px-16 pointer-events-auto">
-                <div className="flex items-center justify-between gap-6">
-                  <div className="flex items-center justify-start gap-4">
-                    {
-                      !isWebOS() &&
-                      <LinkButton size="icon-lg" variant="ghost" to="..">
-                        <ArrowLeft />
-                      </LinkButton>
-                    }
-                    <div>
-                      <h1 className="font-bold text-3xl">
-                        {movieInfo.data?.title}
-                      </h1>
-                      {movieInfo.data?.release_date && (
-                        <p className="text-sm text-white/60">
-                          {new Date(movieInfo.data.release_date).getFullYear()}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="fixed w-full h-[35vh] bottom-0 bg-linear-to-t from-black/80 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto">
-                <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
-                  <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
-                    <Button size="icon-lg" variant="ghost" onClick={togglePlay} title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}>
-                      {isPlaying ? <Pause className="fill-current" /> : <Play className="fill-current" />}
-                    </Button>
-                    <Slider
-                      value={[isSeeking ? seekValue : currentTime]}
-                      max={effectiveDuration > 0 ? effectiveDuration : 100}
-                      onValueChange={(val) => {
-                        const v = Array.isArray(val) ? val[0] : val
-                        setIsSeeking(true)
-                        setSeekValue(v)
-                      }}
-                      onValueCommitted={(val) => {
-                        const v = Array.isArray(val) ? val[0] : val
-                        if (videoRef.current) {
-                          videoRef.current.currentTime = v
-                        }
-                        setIsSeeking(false)
-                      }}
-                    />
-                    <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
-                      {formatTime(isSeeking ? seekValue : currentTime)} / {formatTime(effectiveDuration)}
-                    </span>
-                  </div>
-
-                  <div className="flex gap-3 items-center justify-center">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={toggleMute}
-                      title={isMuted ? 'Unmute (m)' : 'Mute (m)'}
-                    >
-                      {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-                    </Button>
-
-                    {mediaFiles.length > 1 && (
-                      <Dialog open={versionDialogOpen} onOpenChange={setVersionDialogOpen}>
-                        <DialogTrigger
-                          render={
-                            <Button variant="outline">
-                              Version: {activeMediaFile?.resolution_label || activeMediaFile?.resolution || `File #${activeMediaFile?.id}`}
-                            </Button>
-                          }
-                        />
-                        <DialogContent container={containerRef} className="max-h-160 min-w-120">
-                          <DialogHeader>
-                            <DialogTitle>Media File Versions</DialogTitle>
-                          </DialogHeader>
-                          <div>
-                            <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-                              {mediaFiles.map((f) => {
-                                const isSelected = selectedMediaId === f.id
-                                return (
-                                  <Button
-                                    key={f.id}
-                                    variant="ghost"
-                                    size="list-item"
-                                    autoFocus={isSelected}
-                                    onClick={() => handleSelectMediaFile(f.id)}
-                                    className={'truncate justify-start'}
-                                  >
-                                    <span className='max-w-full truncate inline-flex gap-1 items-center'>
-                                      {isSelected && <Check />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
-                                    </span>
-                                  </Button>
-                                )
-                              })}
-                            </div>
-                          </div>
-                        </DialogContent>
-                      </Dialog>
+      <AnimatePresence>
+        {
+          mouseMoved &&
+          <motion.div
+            className={cn(
+              'fixed inset-0 pointer-events-none',
+            )}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <div className="fixed w-full h-[35vh] top-0 bg-linear-to-b from-black/80 to-transparent py-10 px-16 pointer-events-auto">
+              <div className="flex items-center justify-between gap-6">
+                <div className="flex items-center justify-start gap-4">
+                  {
+                    !isWebOS() &&
+                    <LinkButton size="icon-lg" variant="ghost" to="..">
+                      <ArrowLeft />
+                    </LinkButton>
+                  }
+                  <div>
+                    <h1 className="font-bold text-3xl">
+                      {movieInfo.data?.title}
+                    </h1>
+                    {movieInfo.data?.release_date && (
+                      <p className="text-sm text-white/60">
+                        {new Date(movieInfo.data.release_date).getFullYear()}
+                      </p>
                     )}
-
-                    <Dialog open={audioDialogOpen} onOpenChange={setAudioDialogOpen}>
-                      <DialogTrigger
-                        render={
-                          <Button>
-                            Audio: {selectedAudio?.codec ? `${selectedAudio.codec} ${selectedAudio.channels || ''}`.trim() : 'No Audio Available'}
-                          </Button>
-                        }
-                      />
-                      <DialogContent container={containerRef} className="max-h-160 min-w-120">
-                        <DialogHeader>
-                          <DialogTitle>Audio Tracks</DialogTitle>
-                        </DialogHeader>
-                        <div>
-                          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-                            {activeMediaFile?.audio_codec?.map((a) => {
-                              const isSelected = selectedAudioTrackId === a.id
-                              return (
-                                <Button
-                                  key={a.id}
-                                  variant="ghost"
-                                  size="list-item"
-                                  autoFocus={isSelected}
-                                  onClick={() => handleSelectAudio(a.id)}
-                                >
-                                  {isSelected && <Check />} {a.codec} {a.channels}
-                                </Button>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      </DialogContent>
-                    </Dialog>
-
-                    <Dialog open={subtitleDialogOpen} onOpenChange={setSubtitleDialogOpen}>
-                      <DialogTrigger
-                        render={
-                          <Button>
-                            Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || selectedSubtitle.language || selectedSubtitle.format}`.trim() : 'Off'}
-                          </Button>
-                        }
-                      />
-                      <DialogContent container={containerRef} className="max-h-160 min-w-120">
-                        <DialogHeader>
-                          <DialogTitle>Subtitle Tracks</DialogTitle>
-                        </DialogHeader>
-                        <div>
-                          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-                            <Button
-                              variant="ghost"
-                              size="list-item"
-                              autoFocus={selectedSubTrackId === undefined}
-                              onClick={() => handleSelectSubtitle(undefined)}
-                            >
-                              {selectedSubTrackId === undefined && <Check />} Off
-                            </Button>
-                            {activeMediaFile?.subtitle_tracks?.map((s) => {
-                              const isSelected = selectedSubTrackId === s.id
-                              return (
-                                <Button
-                                  key={s.id}
-                                  variant="ghost"
-                                  size="list-item"
-                                  autoFocus={isSelected}
-                                  onClick={() => handleSelectSubtitle(s.id)}
-                                >
-                                  {isSelected && <Check />} {s.track_name || s.language || s.format} {s.is_sdh ? '(SDH)' : ''}
-                                </Button>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      </DialogContent>
-                    </Dialog>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={toggleFullscreen}
-                      title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
-                    >
-                      {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-                    </Button>
                   </div>
                 </div>
               </div>
-            </motion.div>
-          }
-        </AnimatePresence>
+            </div>
+
+            <div className="fixed w-full h-[35vh] bottom-0 bg-linear-to-t from-black/80 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto">
+              <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
+                <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
+                  <Button size="icon-lg" variant="ghost" onClick={togglePlay} title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}>
+                    {isPlaying ? <Pause className="fill-current" /> : <Play className="fill-current" />}
+                  </Button>
+                  <Slider
+                    value={[isSeeking ? seekValue : currentMovieTime]}
+                    max={effectiveDuration > 0 ? effectiveDuration : 100}
+                    onValueChange={(val) => {
+                      const v = Array.isArray(val) ? val[0] : val
+                      setIsSeeking(true)
+                      isSeekingRef.current = true
+                      setSeekValue(v)
+                    }}
+                    onValueCommitted={(val) => {
+                      const v = Array.isArray(val) ? val[0] : val
+                      seekTo(v)
+                    }}
+                  />
+                  <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
+                    {formatTime(isSeeking ? seekValue : currentMovieTime)} / {formatTime(effectiveDuration)}
+                  </span>
+                </div>
+
+                <div className="flex gap-3 items-center justify-center">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={toggleMute}
+                    title={isMuted ? 'Unmute (m)' : 'Mute (m)'}
+                  >
+                    {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+                  </Button>
+
+                  {mediaFiles.length > 1 && (
+                    <Dialog open={versionDialogOpen} onOpenChange={setVersionDialogOpen}>
+                      <DialogTrigger
+                        render={
+                          <Button variant="outline">
+                            Version: {activeMediaFile?.resolution_label || activeMediaFile?.resolution || `File #${activeMediaFile?.id}`}
+                          </Button>
+                        }
+                      />
+                      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+                        <DialogHeader>
+                          <DialogTitle>Media File Versions</DialogTitle>
+                        </DialogHeader>
+                        <div>
+                          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+                            {mediaFiles.map((f) => {
+                              const isSelected = selectedMediaId === f.id
+                              return (
+                                <Button
+                                  key={f.id}
+                                  variant="ghost"
+                                  size="list-item"
+                                  autoFocus={isSelected}
+                                  onClick={() => handleSelectMediaFile(f.id)}
+                                  className={'truncate justify-start'}
+                                >
+                                  <span className='max-w-full truncate inline-flex gap-1 items-center'>
+                                    {isSelected && <Check />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
+                                  </span>
+                                </Button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                  )}
+
+                  <Dialog open={audioDialogOpen} onOpenChange={setAudioDialogOpen}>
+                    <DialogTrigger
+                      render={
+                        <Button>
+                          Audio: {selectedAudio?.codec ? `${selectedAudio.codec} ${selectedAudio.channels || ''}`.trim() : 'No Audio Available'}
+                        </Button>
+                      }
+                    />
+                    <DialogContent container={containerRef} className="max-h-160 min-w-120">
+                      <DialogHeader>
+                        <DialogTitle>Audio Tracks</DialogTitle>
+                      </DialogHeader>
+                      <div>
+                        <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+                          {activeMediaFile?.audio_codec?.map((a) => {
+                            const isSelected = selectedAudioTrackId === a.id
+                            return (
+                              <Button
+                                key={a.id}
+                                variant="ghost"
+                                size="list-item"
+                                autoFocus={isSelected}
+                                onClick={() => handleSelectAudio(a.id)}
+                              >
+                                {isSelected && <Check />} {a.codec} {a.channels}
+                              </Button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+
+                  <Dialog open={subtitleDialogOpen} onOpenChange={setSubtitleDialogOpen}>
+                    <DialogTrigger
+                      render={
+                        <Button>
+                          Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || selectedSubtitle.language || selectedSubtitle.format}`.trim() : 'Off'}
+                        </Button>
+                      }
+                    />
+                    <DialogContent container={containerRef} className="max-h-160 min-w-120">
+                      <DialogHeader>
+                        <DialogTitle>Subtitle Tracks</DialogTitle>
+                      </DialogHeader>
+                      <div>
+                        <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+                          <Button
+                            variant="ghost"
+                            size="list-item"
+                            autoFocus={selectedSubTrackId === undefined}
+                            onClick={() => handleSelectSubtitle(undefined)}
+                          >
+                            {selectedSubTrackId === undefined && <Check />} Off
+                          </Button>
+                          {activeMediaFile?.subtitle_tracks?.map((s) => {
+                            const isSelected = selectedSubTrackId === s.id
+                            return (
+                              <Button
+                                key={s.id}
+                                variant="ghost"
+                                size="list-item"
+                                autoFocus={isSelected}
+                                onClick={() => handleSelectSubtitle(s.id)}
+                              >
+                                {isSelected && <Check />} {s.track_name || s.language || s.format} {s.is_sdh ? '(SDH)' : ''}
+                              </Button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={toggleFullscreen}
+                    title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
+                  >
+                    {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        }
+      </AnimatePresence>
     </div>
   )
 }
