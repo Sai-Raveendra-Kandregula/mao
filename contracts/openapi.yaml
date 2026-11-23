@@ -6,6 +6,27 @@ info:
 servers:
   - url: /
 paths:
+  /api/genres:
+    get:
+      summary: List all distinct movie genres
+      description: Returns distinct genre names available across cached movies
+      operationId: getGenres
+      responses:
+        '200':
+          description: A list of genre names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/movies:
     get:
       summary: List or search cached movies
@@ -18,6 +39,27 @@ paths:
           required: false
           schema:
             type: string
+        - name: genre
+          in: query
+          description: Filter by genre name(s)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: sort
+          in: query
+          description: Sort criteria and direction
+          required: false
+          schema:
+            type: string
+            enum:
+              - recently_added
+              - recently_released
+              - rating
+              - title_asc
+              - title_desc
+            default: recently_added
         - name: limit
           in: query
           description: Maximum number of movies to return

@@ -29,10 +29,10 @@ const RootLayout = () => {
       "sticky",
       type === "floating" && "fixed",
       type === "hidden" && "hidden",
-      'top-0 h-24 px-6 w-full bg-linear-to-b from-black/50 to-transparent z-100',
+      'top-0 h-24 px-6 w-full bg-linear-to-b from-black to-transparent z-100',
     )}>
       <div className='h-full pl-6 flex items-center gap-3'>
-        <Link to='/' title='Mao' className="flex items-center gap-2" disabled={isWebOS}>
+        <Link tabIndex={-1} to='/' title='Mao' className="flex items-center gap-2" disabled={isWebOS}>
           <PawPrintIcon />
         </Link>
         {/* {isWebOS && (
@@ -46,9 +46,6 @@ const RootLayout = () => {
           activeProps={{
             variant: "secondary",
           }}>Home</LinkButton>
-        <LinkButton variant={'header'} size={'header'} to='/search' activeProps={{
-          variant: "secondary"
-        }}>Search</LinkButton>
         <LinkButton variant={'header'} size={'header'} to='/library' activeProps={{
           variant: "secondary"
         }}>Library</LinkButton>

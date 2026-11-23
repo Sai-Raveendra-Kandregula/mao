@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LibraryIndexRouteImport } from './routes/library/index'
-import { Route as SearchIndexRouteImport } from './routes/search/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as LibraryTitleIdRouteRouteImport } from './routes/library/title/$id/route'
 import { Route as LibraryTitleIdIndexRouteImport } from './routes/library/title/$id/index'
@@ -25,11 +24,6 @@ const IndexRoute = IndexRouteImport.update({
 const LibraryIndexRoute = LibraryIndexRouteImport.update({
   id: '/library/',
   path: '/library/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SearchIndexRoute = SearchIndexRouteImport.update({
-  id: '/search/',
-  path: '/search/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsIndexRoute = SettingsIndexRouteImport.update({
@@ -56,7 +50,6 @@ const LibraryTitleIdPlayRoute = LibraryTitleIdPlayRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/library/': typeof LibraryIndexRoute
-  '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
   '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
@@ -65,7 +58,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/library': typeof LibraryIndexRoute
-  '/search': typeof SearchIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
   '/library/title/$id': typeof LibraryTitleIdIndexRoute
@@ -74,7 +66,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/library/': typeof LibraryIndexRoute
-  '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
   '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
@@ -85,7 +76,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/library/'
-    | '/search/'
     | '/settings/'
     | '/library/title/$id'
     | '/library/title/$id/play'
@@ -94,7 +84,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/library'
-    | '/search'
     | '/settings'
     | '/library/title/$id/play'
     | '/library/title/$id'
@@ -102,7 +91,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/library/'
-    | '/search/'
     | '/settings/'
     | '/library/title/$id'
     | '/library/title/$id/play'
@@ -112,7 +100,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LibraryIndexRoute: typeof LibraryIndexRoute
-  SearchIndexRoute: typeof SearchIndexRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
   LibraryTitleIdRouteRoute: typeof LibraryTitleIdRouteRouteWithChildren
 }
@@ -131,13 +118,6 @@ declare module '@tanstack/react-router' {
       path: '/library'
       fullPath: '/library/'
       preLoaderRoute: typeof LibraryIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/search/': {
-      id: '/search/'
-      path: '/search'
-      fullPath: '/search/'
-      preLoaderRoute: typeof SearchIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/': {
@@ -187,7 +167,6 @@ const LibraryTitleIdRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LibraryIndexRoute: LibraryIndexRoute,
-  SearchIndexRoute: SearchIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
   LibraryTitleIdRouteRoute: LibraryTitleIdRouteRouteWithChildren,
 }

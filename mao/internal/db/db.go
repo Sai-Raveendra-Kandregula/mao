@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -144,7 +145,7 @@ type MovieSummaryRow struct {
 	ImagesJSON  string
 }
 
-func (d *DB) ListMovies(ctx context.Context, query string, limit, offset int) ([]MovieSummaryRow, error) {
+func (d *DB) ListMovies(ctx context.Context, query string, genres []string, sort string, limit, offset int) ([]MovieSummaryRow, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -152,27 +153,54 @@ func (d *DB) ListMovies(ctx context.Context, query string, limit, offset int) ([
 		offset = 0
 	}
 
-	var sqlQuery string
+	var conditions []string
 	var args []interface{}
 
 	if query != "" {
-		sqlQuery = `
-		SELECT id, title, overview, release_date, COALESCE(data->>'vote_average', 0), data->'images'
-		FROM movies
-		WHERE title LIKE ?
-		ORDER BY updated_at DESC
-		LIMIT ? OFFSET ?
-		`
-		args = append(args, "%"+query+"%", limit, offset)
-	} else {
-		sqlQuery = `
-		SELECT id, title, overview, release_date, COALESCE(data->>'vote_average', 0), data->'images'
-		FROM movies
-		ORDER BY updated_at DESC
-		LIMIT ? OFFSET ?
-		`
-		args = append(args, limit, offset)
+		conditions = append(conditions, "title LIKE ?")
+		args = append(args, "%"+query+"%")
 	}
+
+	if len(genres) > 0 {
+		placeholders := make([]string, len(genres))
+		for i, g := range genres {
+			placeholders[i] = "?"
+			args = append(args, g)
+		}
+		conditions = append(conditions, fmt.Sprintf(
+			"EXISTS (SELECT 1 FROM json_each(movies.data, '$.genres') WHERE value->>'name' COLLATE NOCASE IN (%s))",
+			strings.Join(placeholders, ", "),
+		))
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	orderClause := "ORDER BY created_at DESC, id DESC"
+	switch sort {
+	case "recently_released":
+		orderClause = "ORDER BY release_date DESC, id DESC"
+	case "rating":
+		orderClause = "ORDER BY CAST(COALESCE(data->>'vote_average', 0) AS REAL) DESC, id DESC"
+	case "title_asc":
+		orderClause = "ORDER BY title COLLATE NOCASE ASC, id ASC"
+	case "title_desc":
+		orderClause = "ORDER BY title COLLATE NOCASE DESC, id DESC"
+	case "recently_added":
+		orderClause = "ORDER BY created_at DESC, id DESC"
+	}
+
+	sqlQuery := fmt.Sprintf(`
+		SELECT id, title, overview, release_date, COALESCE(data->>'vote_average', 0), data->'images'
+		FROM movies
+		%s
+		%s
+		LIMIT ? OFFSET ?
+	`, whereClause, orderClause)
+
+	args = append(args, limit, offset)
 
 	rows, err := d.conn.QueryContext(ctx, sqlQuery, args...)
 	if err != nil {
@@ -193,6 +221,31 @@ func (d *DB) ListMovies(ctx context.Context, query string, limit, offset int) ([
 		results = append(results, row)
 	}
 	return results, rows.Err()
+}
+
+// ListGenres returns distinct genre names present across cached movies.
+func (d *DB) ListGenres(ctx context.Context) ([]string, error) {
+	sqlQuery := `
+		SELECT DISTINCT value->>'name' AS genre
+		FROM movies, json_each(movies.data, '$.genres')
+		WHERE value->>'name' IS NOT NULL AND value->>'name' != ''
+		ORDER BY genre ASC
+	`
+	rows, err := d.conn.QueryContext(ctx, sqlQuery)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var genres []string
+	for rows.Next() {
+		var g string
+		if err := rows.Scan(&g); err != nil {
+			return nil, err
+		}
+		genres = append(genres, g)
+	}
+	return genres, rows.Err()
 }
 
 // ----------------------------------------------------------------------------

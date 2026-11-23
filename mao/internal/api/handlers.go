@@ -351,10 +351,40 @@ func (s *Server) SearchTmdbMovies(c *gin.Context, params SearchTmdbMoviesParams)
 // Movie Handlers
 // ----------------------------------------------------------------------------
 
+func (s *Server) GetGenres(c *gin.Context) {
+	genres, err := s.db.ListGenres(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to list genres from database",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	if genres == nil {
+		genres = []string{}
+	}
+	c.JSON(http.StatusOK, genres)
+}
+
 func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	query := ""
 	if params.Query != nil {
 		query = *params.Query
+	}
+	var genres []string
+	if params.Genre != nil {
+		for _, g := range *params.Genre {
+			for _, part := range strings.Split(g, ",") {
+				part = strings.TrimSpace(part)
+				if part != "" {
+					genres = append(genres, part)
+				}
+			}
+		}
+	}
+	sort := ""
+	if params.Sort != nil {
+		sort = string(*params.Sort)
 	}
 	limit := 50
 	if params.Limit != nil {
@@ -365,7 +395,7 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 		offset = *params.Offset
 	}
 
-	rows, err := s.db.ListMovies(c.Request.Context(), query, limit, offset)
+	rows, err := s.db.ListMovies(c.Request.Context(), query, genres, sort, limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error:   "Failed to list movies from database",

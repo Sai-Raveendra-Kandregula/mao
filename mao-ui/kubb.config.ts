@@ -2,7 +2,7 @@ import { adapterOas } from '@kubb/adapter-oas'
 import { parserTs } from '@kubb/parser-ts'
 import { pluginTs } from '@kubb/plugin-ts'
 import { pluginFetch } from '@kubb/plugin-fetch'
-import { pluginReactQuery } from '@kubb/plugin-react-query'
+import { definePageParam, pluginReactQuery } from '@kubb/plugin-react-query'
 
 export default {
   root: '.',
@@ -18,6 +18,13 @@ export default {
     pluginFetch(),
     pluginReactQuery({
       hooks: true,
+      infinite: {
+        queryParam: 'offset',
+        initialPageParam: 0,
+        getNextPageParam: definePageParam<any, number>((lastPage: any, allPages: any) =>
+          Array.isArray(lastPage) && lastPage.length >= 50 ? allPages.length * 50 : undefined
+        ),
+      },
     }),
   ],
 }

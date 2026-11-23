@@ -6,12 +6,33 @@
 import type { ErrorResponse } from './ErrorResponse'
 import type { MovieSummary } from './MovieSummary'
 
+export const getMoviesSort = {
+  recently_added: 'recently_added',
+  recently_released: 'recently_released',
+  rating: 'rating',
+  title_asc: 'title_asc',
+  title_desc: 'title_desc',
+} as const;
+
+export type GetMoviesSortKey = (typeof getMoviesSort)[keyof typeof getMoviesSort];
+
 export type GetMoviesQuery = {
   /**
    * @description Search term to filter by title
    * @type string | undefined
    */
   query?: string;
+  /**
+   * @description Filter by genre name(s)
+   * @type array | undefined
+   */
+  genre?: string[];
+  /**
+   * @description Sort criteria and direction
+   * @default 'recently_added'
+   * @type string | undefined
+   */
+  sort?: GetMoviesSortKey;
   /**
    * @description Maximum number of movies to return
    * @default 50
