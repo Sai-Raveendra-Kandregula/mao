@@ -167,12 +167,11 @@ function LibraryRoute() {
     if (viewMode === 'list') return 1
     // Padding and margin considerations (px-6 md:px-12)
     const contentWidth = Math.max(300, containerWidth - 64)
-    if (contentWidth < 450) return 2
-    if (contentWidth < 680) return 3
-    if (contentWidth < 960) return 4
-    if (contentWidth < 1280) return 5
-    if (contentWidth < 1600) return 6
-    return 7
+    if (contentWidth < 680) return 2
+    if (contentWidth < 960) return 3
+    if (contentWidth < 1280) return 4
+    if (contentWidth < 1600) return 5
+    return 6
   }, [containerWidth, viewMode])
 
   // Group movies into rows based on column count
@@ -436,7 +435,7 @@ function LibraryRoute() {
             className={cn(
               'grid gap-5',
               viewMode === 'grid'
-                ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'
+                ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
                 : 'grid-cols-1'
             )}
           >
@@ -586,19 +585,18 @@ function LibraryRoute() {
 }
 
 function MovieGridCard({ movie }: { movie: MovieSummary }) {
-  const posterUrl = movie.images?.poster_url
+  const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
 
   return (
     <Link
       to="/library/title/$id"
       params={{ id: String(movie.id) }}
-      className="group block select-none focus:outline-none"
+      className="group block select-none focus:outline-none [content-visibility:auto] [contain-intrinsic-size:160px_240px]"
     >
       <div
         className={cn(
-          'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-md',
-          'transition-all duration-300 ease-out',
-          'group-hover:scale-103 group-hover:border-amber-400/80 group-hover:shadow-xl group-hover:shadow-amber-500/10',
+          'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
+          'transition-transform duration-150 ease-out will-change-transform transform-gpu',
           'group-focus-visible:border-amber-400 group-focus-visible:ring-2 group-focus-visible:ring-amber-400'
         )}
       >
@@ -606,7 +604,8 @@ function MovieGridCard({ movie }: { movie: MovieSummary }) {
           <img
             src={posterUrl}
             alt={movie.title}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            decoding="async"
+            className="h-full w-full object-cover"
             loading="lazy"
           />
         ) : (
@@ -617,7 +616,7 @@ function MovieGridCard({ movie }: { movie: MovieSummary }) {
             </span>
           </div>
         )}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-black/80 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-black/80 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
       </div>
 
       <div className="mt-2 px-0.5">
@@ -635,7 +634,7 @@ function MovieGridCard({ movie }: { movie: MovieSummary }) {
 }
 
 function MovieListRow({ movie }: { movie: MovieSummary }) {
-  const posterUrl = movie.images?.poster_url
+  const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
 
   return (
     <div className="group flex items-center justify-between gap-4 rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-3 transition-all hover:border-amber-400/60 hover:bg-zinc-900/90 focus-within:border-amber-400/80">
@@ -649,6 +648,7 @@ function MovieListRow({ movie }: { movie: MovieSummary }) {
             <img
               src={posterUrl}
               alt={movie.title}
+              decoding="async"
               className="h-full w-full object-cover"
               loading="lazy"
             />

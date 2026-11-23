@@ -1,8 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import {
-  Info,
-  Play,
   Clock,
   Calendar,
   Sparkles,
@@ -26,9 +24,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { cn } from 'cn'
 import type { MovieSummary } from '../api/generated/types/MovieSummary'
 import { ScrollArea } from '#components/ui/scroll-area'
-import { LinkButton } from '#components/linkbutton'
 import { MovieItem } from '#components/mao/movie-item'
-import { isWebOS } from '#lib/platform'
+import { isWebOS, useIsWebOS } from '#lib/platform'
 
 export const Route = createFileRoute('/')({
   component: Index,
@@ -37,6 +34,7 @@ export const Route = createFileRoute('/')({
 function Index() {
   useDocumentTitle('Mao')
   const { setType: setHeaderType } = useHeaderContext()
+  const isTV = useIsWebOS()
 
   const {
     data: recentlyAdded = [],
@@ -81,11 +79,9 @@ function Index() {
     },
   })
 
-  const [hoveredMovie, setHoveredMovie] = useState<MovieSummary | null>(null)
-
   const defaultHeroMovie = recentlyAdded[0] || recentlyReleased[0] || topRated[0] || null
 
-  const [featuredMovie] = useDebouncedValue(hoveredMovie || defaultHeroMovie, {
+  const [featuredMovie] = useDebouncedValue(defaultHeroMovie, {
     wait: 1000,
   })
 
@@ -102,80 +98,66 @@ function Index() {
     }
   }, [setHeaderType])
 
+  useEffect(() => {
+    setTimeout(() => {
+      document.getElementById(`hero-section-${featuredMovie.id}`)?.focus()
+    }, 1000)
+  }, [featuredMovie])
+
   // Active movie for hero backdrop: either currently hovered card or first movie in library
   const backdropUrl = featuredMovie?.images?.backdrop_url || ''
 
-  return (
-    <ScrollArea className="relative h-screen w-full overflow-x-hidden text-white">
-      {/* Dynamic Ambient Hero Backdrop */}
-      {backdropUrl && (
-        <div
-          className="pointer-events-none fixed top-0 left-0 -z-2 h-screen w-full transition-all duration-700 ease-in-out"
-          style={{
-            backgroundImage: `url(${backdropUrl})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center 20%',
-          }}
-        />
-      )}
-
-      {/* Atmospheric Vignette Gradients */}
-      <div className="pointer-events-none fixed top-0 left-0 -z-1 h-screen w-full bg-linear-to-r from-zinc-950 via-zinc-950/70 to-transparent" />
-      <div className="pointer-events-none fixed top-0 left-0 -z-1 h-screen w-full bg-linear-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
-
-      <main className="relative z-10 flex flex-col gap-10 px-6 pt-24 pb-20 md:px-16 lg:px-24">
+  const content = (
+    <>
+      <main className="relative z-10 grid grid-cols-1 gap-10 pt-24 pb-20">
         {/* Hero Spotlight Section */}
         {!isInitialLoading && featuredMovie ? (
-          <div className="mb-4 max-w-2xl min-h-[45vh] flex flex-col justify-end transition-all duration-500 ease-out">
-            <AnimatePresence mode='popLayout'>
-              {featuredMovie.images?.logo_url ? (
-                <motion.img
-                  key={featuredMovie.title}
-                  src={featuredMovie.images.logo_url}
-                  alt={featuredMovie.title}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="my-5 max-h-24 max-w-xs object-contain drop-shadow-xl md:max-h-28 md:max-w-md"
+          <div className='w-full px-12'>
+            <Link id={`hero-section-${featuredMovie.id}`} to='/library/title/$id' params={{id : featuredMovie.id.toString()}}
+              autoFocus 
+              tabIndex={1}
+              className={cn(
+                "mb-4 box-border w-full min-h-[65vh] flex flex-col justify-end p-12 relative",
+                "rounded-xl overflow-hidden",
+                "bg-linear-to-r from-25% from-black via-50% via-black/50 to-65% to-transparent"
+              )}
+            >
+              <img 
+                src={backdropUrl}
+                decoding='async'
+                loading='lazy'
+                className='absolute -z-1 right-0 top-0 bottom-0 h-full w-3/4 object-cover'
                 />
-              ) : (
-                <motion.h1
-                  key={featuredMovie.title}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl">
-                  {featuredMovie.title}
-                </motion.h1>
-              )}
-            </AnimatePresence>
 
-            {/* <div className="flex items-center gap-3 text-sm text-zinc-300">
-              {featuredMovie.release_date && (
-                <span>{featuredMovie.release_date.split('-')[0]}</span>
-              )}
-            </div> */}
+              <AnimatePresence mode='popLayout'>
+                {featuredMovie.images?.logo_url ? (
+                  <motion.img
+                    key={featuredMovie.title}
+                    src={featuredMovie.images.logo_url}
+                    alt={featuredMovie.title}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.25, ease: 'easeOut' }}
+                    className="my-5 max-h-26 max-w-xs object-contain object-left drop-shadow-xl md:max-h-32 md:max-w-md"
+                  />
+                ) : (
+                  <motion.h1
+                    key={featuredMovie.title}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.25, ease: 'easeOut' }}
+                    className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl">
+                    {featuredMovie.title}
+                  </motion.h1>
+                )}
+              </AnimatePresence>
 
-            <p className="mt-4 line-clamp-3 leading-relaxed text-zinc-300/90 text-sm md:text-base">
-              {featuredMovie.overview}
-            </p>
-
-            <div className="mt-6 flex items-center gap-3">
-              <LinkButton
-                to="/library/title/$id/play"
-                params={{ id: String(featuredMovie.id) }}
-                size="lg" className="cursor-pointer font-medium">
-                <Play className="mr-1.5 h-4 w-4 fill-current" />
-                Play
-              </LinkButton>
-              <LinkButton
-                to="/library/title/$id"
-                params={{ id: String(featuredMovie.id) }}
-                size="lg" variant="outline" className="cursor-pointer bg-zinc-900/50 backdrop-blur-xs">
-                <Info className="mr-1.5 h-4 w-4" />
-                More Info
-              </LinkButton>
-            </div>
+              <p className="relative z-1 mt-4 line-clamp-3 max-w-2xl leading-relaxed text-zinc-300/90 text-sm md:text-base">
+                {featuredMovie.overview}
+              </p>
+            </Link>
           </div>
         ) : !isInitialLoading && !hasAnyMovies ? (
           <div className="mb-10 max-w-xl min-h-[45vh] flex flex-col justify-end">
@@ -205,8 +187,6 @@ function Index() {
             movies={recentlyAdded}
             isLoading={isRecentlyAddedLoading}
             viewMoreSearch={{ sort: 'recently_added' }}
-            hoveredMovieId={hoveredMovie?.id}
-            onHoverMovie={setHoveredMovie}
           />
 
           {/* Recently Released Section */}
@@ -216,8 +196,6 @@ function Index() {
             movies={recentlyReleased}
             isLoading={isRecentlyReleasedLoading}
             viewMoreSearch={{ sort: 'recently_released' }}
-            hoveredMovieId={hoveredMovie?.id}
-            onHoverMovie={setHoveredMovie}
           />
 
           {/* Top Rated Section */}
@@ -227,9 +205,7 @@ function Index() {
             movies={topRated}
             isLoading={isTopRatedLoading}
             viewMoreSearch={{ sort: 'rating' }}
-            hoveredMovieId={hoveredMovie?.id}
             showRating
-            onHoverMovie={setHoveredMovie}
           />
 
           {/* Discover by Genre Section */}
@@ -240,8 +216,6 @@ function Index() {
             movies={genreMovies}
             isLoading={isGenreMoviesLoading}
             viewMoreSearch={selectedGenres.length > 0 ? { genre: selectedGenres } : undefined}
-            hoveredMovieId={hoveredMovie?.id}
-            onHoverMovie={setHoveredMovie}
           >
             {/* Genre Pills */}
             {genres.length > 0 && (
@@ -278,6 +252,20 @@ function Index() {
           </HomeMovieSection>
         </div>
       </main>
+    </>
+  )
+
+  if (isTV) {
+    return (
+      <div className="relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scrollbar-none transform-gpu">
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <ScrollArea className="relative h-screen w-full overflow-x-hidden text-white">
+      {content}
     </ScrollArea>
   )
 }
@@ -287,13 +275,11 @@ interface HomeMovieSectionProps {
   icon: React.ReactNode
   movies: MovieSummary[]
   isLoading?: boolean
-  showRating ?: boolean
+  showRating?: boolean
   viewMoreSearch?: {
     sort?: GetMoviesSortKey
     genre?: string[]
   }
-  hoveredMovieId?: number | null
-  onHoverMovie: (movie: MovieSummary) => void
   children?: React.ReactNode
 }
 
@@ -303,8 +289,6 @@ function HomeMovieSection({
   movies,
   isLoading,
   viewMoreSearch,
-  // hoveredMovieId,
-  onHoverMovie,
   showRating = false,
   children,
 }: HomeMovieSectionProps) {
@@ -313,9 +297,9 @@ function HomeMovieSection({
   }
 
   return (
-    <section className="pt-2 min-w-0 overflow-x-visible md:-mx-16 lg:-mx-24 *:px-8 lg:*:px-16">
+    <section className="pt-2 min-w-0 overflow-x-visible *:px-8 lg:*:px-16">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4 px-8 lg:px-16">
-        {viewMoreSearch ? (
+        {!isWebOS() && viewMoreSearch ? (
           <Link
             to="/library"
             search={viewMoreSearch}
@@ -361,17 +345,25 @@ function HomeMovieSection({
             }}
             className="w-full max-w-screen"
           >
-            <CarouselContent className="ml-8 lg:ml-16 py-3 ">
+            <CarouselContent className="py-3 overflow-visible first:ml-8 last:mr-8">
               {movies.map((movie) => {
                 // const isHovered = hoveredMovieId === movie.id
 
                 return (
                   <CarouselItem
                     key={movie.id}
-                    className="basis-40 pl-4 sm:basis-44 md:basis-48 lg:basis-52"
-                    onMouseEnter={() => onHoverMovie(movie)}
+                    className={cn(
+                      "basis-45 pl-8 sm:basis-55 md:basis-65 lg:basis-75",
+                      "hover:scale-104 focus-within:scale-104",
+                      'transition-transform duration-150 ease-out will-change-transform transform-gpu',
+                    )}
+                    onFocus={(e) => {
+                      e.target.scrollIntoView({
+                        'block' : 'center'
+                      })
+                    }}
                   >
-                    <MovieItem movie={movie} onHoverMovie={onHoverMovie} showRating={showRating} />
+                    <MovieItem movie={movie} showRating={showRating} />
                   </CarouselItem>
                 )
               })}
@@ -380,23 +372,21 @@ function HomeMovieSection({
               {viewMoreSearch && (
                 <CarouselItem
                   key="view-more-card"
-                  className="basis-40 pl-4 sm:basis-44 md:basis-48 lg:basis-52"
+                  className="basis-45 pl-8 sm:basis-55 md:basis-65 lg:basis-75"
                 >
                   <Link
                     to="/library"
                     search={viewMoreSearch}
-                    className="group block h-full select-none focus:outline-none"
+                    className="group block h-full select-none outline-none! focus:outline-none"
                   >
                     <div
                       className={cn(
                         'relative aspect-2/3 w-full overflow-hidden rounded-2xl border-2 border-dashed border-zinc-800 bg-zinc-900/40 p-4',
                         'flex flex-col items-center justify-center text-center gap-3',
-                        'transition-all duration-300 ease-out',
-                        'group-hover:scale-105 group-hover:border-amber-400 group-hover:bg-zinc-800/80 group-hover:shadow-xl group-hover:shadow-amber-500/10',
-                        'group-focus-visible:ring-2 group-focus-visible:ring-amber-400 group-focus-visible:border-amber-400',
+                        "group-focus:border-4 group-focus:border-white",
                       )}
                     >
-                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-400/10 text-amber-400 transition-transform duration-300 group-hover:scale-110 group-hover:bg-amber-400 group-hover:text-black">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-400/10 text-amber-400 transition-transform duration-150 group-hover:scale-110 group-hover:bg-amber-400 group-hover:text-black">
                         <ChevronRight className="h-6 w-6" />
                       </div>
                       <div>
@@ -412,8 +402,13 @@ function HomeMovieSection({
                 </CarouselItem>
               )}
             </CarouselContent>
-            <CarouselPrevious className="-left-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
-            <CarouselNext className="-right-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
+            {
+              !isWebOS() &&
+              <>
+                <CarouselPrevious className="-left-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
+                <CarouselNext className="-right-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
+              </>
+            }
           </Carousel>
         </div>
       )}

@@ -410,6 +410,13 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 		if r.ImagesJSON != "" {
 			_ = json.Unmarshal([]byte(r.ImagesJSON), &img)
 		}
+		if img.PosterThumbUrl == nil && img.PosterUrl != nil {
+			if thumb, _ := s.mediaStore.EnsurePosterThumbnail(r.ID); thumb != "" {
+				img.PosterThumbUrl = &thumb
+			} else {
+				img.PosterThumbUrl = img.PosterUrl
+			}
+		}
 		summaries = append(summaries, MovieSummary{
 			Id:          r.ID,
 			Title:       r.Title,
@@ -448,6 +455,14 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 			Details: ptr(err.Error()),
 		})
 		return
+	}
+
+	if movie.Images.PosterThumbUrl == nil && movie.Images.PosterUrl != nil {
+		if thumb, _ := s.mediaStore.EnsurePosterThumbnail(id); thumb != "" {
+			movie.Images.PosterThumbUrl = &thumb
+		} else {
+			movie.Images.PosterThumbUrl = movie.Images.PosterUrl
+		}
 	}
 
 	// Attach mapped physical media files and derived display tags
@@ -674,10 +689,20 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		})
 	}
 
+	var posterThumbURL *string
+	if posterURL != "" {
+		if thumb, _ := s.mediaStore.EnsurePosterThumbnail(id); thumb != "" {
+			posterThumbURL = ptr(thumb)
+		} else {
+			posterThumbURL = ptr(posterURL)
+		}
+	}
+
 	movieImages := MovieImages{
-		PosterUrl:   ptr(posterURL),
-		BackdropUrl: ptr(backdropURL),
-		LogoUrl:     ptr(logoURL),
+		PosterUrl:      ptr(posterURL),
+		PosterThumbUrl: posterThumbURL,
+		BackdropUrl:    ptr(backdropURL),
+		LogoUrl:        ptr(logoURL),
 	}
 
 	movie := MovieDetails{

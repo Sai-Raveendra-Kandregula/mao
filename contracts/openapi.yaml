@@ -519,6 +519,10 @@ components:
           type: string
           nullable: true
           example: "/images/550/poster.jpg"
+        poster_thumb_url:
+          type: string
+          nullable: true
+          example: "/images/550/poster_thumb.jpg"
         backdrop_url:
           type: string
           nullable: true
