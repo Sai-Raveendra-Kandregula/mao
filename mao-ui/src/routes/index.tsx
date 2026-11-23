@@ -28,7 +28,6 @@ import { isWebOS, useIsWebOS } from '#lib/platform'
 import {
   useFocusable,
   FocusContext,
-  getCurrentFocusKey,
 } from '#lib/spatial-navigation'
 import { useOptionalCarousel } from '#components/ui/carousel'
 
@@ -236,9 +235,7 @@ function HeroSpotlight({
   })
 
   useEffect(() => {
-    if (!getCurrentFocusKey()) {
-      focusSelf()
-    }
+    focusSelf()
   }, [focusSelf])
 
   useEffect(() => {

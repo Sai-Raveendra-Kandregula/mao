@@ -13,6 +13,7 @@ export function MovieItem({
     showTitle = true,
     showYear = true,
     showRating = false,
+    prefetch = false,
 }: {
     movie: MovieSummary
     index?: number
@@ -20,6 +21,7 @@ export function MovieItem({
     showTitle?: boolean
     showYear?: boolean
     showRating?: boolean
+    prefetch?: boolean
 }) {
     const navigate = useNavigate()
     const carousel = useOptionalCarousel()
@@ -52,7 +54,12 @@ export function MovieItem({
             to="/library/title/$id"
             params={{ id: String(movie.id) }}
             onMouseEnter={() => onHoverMovie?.(movie)}
-            className="group block select-none focus:outline-none!"
+            className={cn(
+                "group block select-none focus:outline-none!",
+                "will-change-transform transition-transform duration-250 ease-out transform-gpu",
+                "focus:scale-104",
+            )}
+            preload={prefetch ? "intent" : prefetch}
         >
             {/* Poster Card Container */}
             <div

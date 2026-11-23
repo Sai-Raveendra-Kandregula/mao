@@ -101,6 +101,13 @@ export function initSpatialNavigation(): () => void {
           router.navigate({ to: parent as any })
         } else {
           router.navigate({ to: '/' })
+          setTimeout(() => {
+            if (doesFocusableExist('HERO_SPOTLIGHT')) {
+              setFocus('HERO_SPOTLIGHT')
+            } else if (doesFocusableExist('NAV_HOME')) {
+              setFocus('NAV_HOME')
+            }
+          }, 60)
         }
         return
       }

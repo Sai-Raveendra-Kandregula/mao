@@ -27,6 +27,7 @@ import {
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
 import { LinkButton } from '#components/linkbutton'
+import { MovieItem } from '#components/mao/movie-item'
 
 export type LibrarySearchParams = {
   sort?: GetMoviesSortKey
@@ -172,7 +173,7 @@ function LibraryRoute() {
     if (contentWidth < 960) return 3
     if (contentWidth < 1280) return 4
     if (contentWidth < 1600) return 5
-    return 6
+    return 5
   }, [containerWidth, viewMode])
 
   // Group movies into rows based on column count
@@ -218,7 +219,7 @@ function LibraryRoute() {
   return (
     <div
       ref={parentRef}
-      className="relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scroll-smooth"
+      className="relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scroll-auto"
     >
       {/* Ambient background glow */}
       <div className="pointer-events-none fixed inset-0 -z-1 bg-linear-to-b from-violet-950/20 via-zinc-950 to-zinc-950" />
@@ -434,7 +435,7 @@ function LibraryRoute() {
         {isLoading && (
           <div
             className={cn(
-              'grid gap-5',
+              'grid gap-8',
               viewMode === 'grid'
                 ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
                 : 'grid-cols-1'
@@ -541,19 +542,20 @@ function LibraryRoute() {
                       ? {
                           display: 'grid',
                           gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                          gap: '1.25rem',
+                          gap: '2.5rem',
                         }
                       : {
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '0.75rem',
+                          gap: '1.5rem',
                         }),
                   }}
                   className="pb-5"
                 >
                   {rowMovies.map((movie) =>
                     viewMode === 'grid' ? (
-                      <MovieGridCard key={movie.id} movie={movie} />
+                      // <MovieGridCard key={movie.id} movie={movie} />
+                      <MovieItem key={movie.id} movie={movie} />
                     ) : (
                       <MovieListRow key={movie.id} movie={movie} />
                     )
@@ -582,74 +584,6 @@ function LibraryRoute() {
         )}
       </main>
     </div>
-  )
-}
-
-function MovieGridCard({ movie }: { movie: MovieSummary }) {
-  const navigate = useNavigate()
-  const { ref, focused } = useFocusable({
-    onEnterPress: () => {
-      navigate({ to: '/library/title/$id', params: { id: String(movie.id) } })
-    },
-  })
-
-  useEffect(() => {
-    if (focused && ref.current) {
-      ref.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'nearest',
-      })
-    }
-  }, [focused, ref])
-
-  const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
-
-  return (
-    <Link
-      ref={ref}
-      to="/library/title/$id"
-      params={{ id: String(movie.id) }}
-      className="group block select-none focus:outline-none"
-    >
-      <div
-        className={cn(
-          'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
-          focused && 'border-4 border-white',
-          'group-focus:border-4 group-focus:border-white',
-          'group-hover:border-4 group-hover:border-white',
-        )}
-      >
-        {posterUrl ? (
-          <img
-            src={posterUrl}
-            alt={movie.title}
-            decoding="async"
-            className="h-full w-full object-cover"
-            loading="lazy"
-          />
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center">
-            <Film className="h-10 w-10 text-zinc-600" />
-            <span className="mt-2 line-clamp-2 text-xs font-medium text-zinc-400">
-              {movie.title}
-            </span>
-          </div>
-        )}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-black/80 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-      </div>
-
-      <div className="mt-2 px-0.5">
-        <h3 className="truncate text-sm font-semibold text-zinc-100 transition-colors group-hover:text-amber-400">
-          {movie.title}
-        </h3>
-        <div className="mt-0.5 flex items-center justify-between text-xs text-zinc-400">
-          <span>
-            {movie.release_date ? movie.release_date.split('-')[0] : 'N/A'}
-          </span>
-        </div>
-      </div>
-    </Link>
   )
 }
 

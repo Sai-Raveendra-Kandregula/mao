@@ -1,4 +1,4 @@
-import { createRootRoute, Outlet, useNavigate, type LinkComponentProps } from '@tanstack/react-router'
+import { createRootRoute, Outlet, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
 // import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { PawPrintIcon } from 'lucide-react'
 import { useEffect } from 'react'
@@ -11,6 +11,8 @@ import {
   initSpatialNavigation,
   useFocusable,
   FocusContext,
+  setFocus,
+  doesFocusableExist,
 } from '../lib/spatial-navigation'
 
 function HeaderNavButton({
@@ -80,11 +82,32 @@ const RootLayout = () => {
     trackChildren: true,
   })
 
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+
   useEffect(() => {
     initPlatform()
     const cleanup = initSpatialNavigation()
     return cleanup
   }, [])
+
+  // Guarantee default focus whenever navigating between routes or returning via Back button
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const cleanPath = pathname.replace(/\/+$/, '') || '/'
+      if (cleanPath === '/') {
+        if (doesFocusableExist('HERO_SPOTLIGHT')) {
+          setFocus('HERO_SPOTLIGHT')
+        } else if (doesFocusableExist('NAV_HOME')) {
+          setFocus('NAV_HOME')
+        }
+      } else if (cleanPath === '/library') {
+        if (doesFocusableExist('NAV_LIBRARY')) {
+          setFocus('NAV_LIBRARY')
+        }
+      }
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [pathname])
 
   return (
     <>
