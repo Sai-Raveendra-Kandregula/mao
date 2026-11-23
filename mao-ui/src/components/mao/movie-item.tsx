@@ -1,34 +1,66 @@
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { Film, Star } from "lucide-react"
+import { useFocusable } from "#lib/spatial-navigation"
+import { useOptionalCarousel } from "#components/ui/carousel"
+import { useEffect } from "react"
 
 export function MovieItem({
     movie,
+    index,
     onHoverMovie,
     showTitle = true,
     showYear = true,
     showRating = false,
 }: {
     movie: MovieSummary
+    index?: number
     onHoverMovie?: (movie: MovieSummary) => void
-    showTitle ?: boolean
-    showYear ?: boolean
-    showRating ?: boolean
+    showTitle?: boolean
+    showYear?: boolean
+    showRating?: boolean
 }) {
+    const navigate = useNavigate()
+    const carousel = useOptionalCarousel()
+    const { ref, focused } = useFocusable({
+        onFocus: () => {
+            onHoverMovie?.(movie)
+            if (carousel?.api && typeof index === 'number') {
+                carousel.api.scrollTo(index)
+            }
+        },
+        onEnterPress: () => {
+            navigate({ to: '/library/title/$id', params: { id: String(movie.id) } })
+        },
+    })
+
+    useEffect(() => {
+        if (focused && ref.current) {
+            ref.current.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center',
+                inline: 'nearest',
+            })
+        }
+    }, [focused, ref])
+
     const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
     return (
         <Link
+            ref={ref}
             to="/library/title/$id"
             params={{ id: String(movie.id) }}
-            onFocus={() => onHoverMovie?.(movie)}
-            className="group block select-none focus:outline-none! [content-visibility:auto] [contain-intrinsic-size:160px_240px]"
+            onMouseEnter={() => onHoverMovie?.(movie)}
+            className="group block select-none focus:outline-none!"
         >
             {/* Poster Card Container */}
             <div
                 className={cn(
                     'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
-                    "group-focus:border-4 group-focus:border-white"
+                    focused && 'border-4 border-white',
+                    'group-hover:border-4 group-hover:border-white',
+                    'group-focus:border-4 group-focus:border-white'
                 )}
             >
                 {posterUrl ? (

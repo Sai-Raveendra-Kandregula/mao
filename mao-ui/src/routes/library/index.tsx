@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
@@ -9,6 +9,7 @@ import { useHeaderContext } from '../../context/header'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import { cn } from 'cn'
+import { useFocusable } from '#lib/spatial-navigation'
 import {
   Film,
   Star,
@@ -585,19 +586,38 @@ function LibraryRoute() {
 }
 
 function MovieGridCard({ movie }: { movie: MovieSummary }) {
+  const navigate = useNavigate()
+  const { ref, focused } = useFocusable({
+    onEnterPress: () => {
+      navigate({ to: '/library/title/$id', params: { id: String(movie.id) } })
+    },
+  })
+
+  useEffect(() => {
+    if (focused && ref.current) {
+      ref.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+        inline: 'nearest',
+      })
+    }
+  }, [focused, ref])
+
   const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
 
   return (
     <Link
+      ref={ref}
       to="/library/title/$id"
       params={{ id: String(movie.id) }}
-      className="group block select-none focus:outline-none [content-visibility:auto] [contain-intrinsic-size:160px_240px]"
+      className="group block select-none focus:outline-none"
     >
       <div
         className={cn(
           'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
-          'transition-transform duration-150 ease-out will-change-transform transform-gpu',
-          'group-focus-visible:border-amber-400 group-focus-visible:ring-2 group-focus-visible:ring-amber-400'
+          focused && 'border-4 border-white',
+          'group-focus:border-4 group-focus:border-white',
+          'group-hover:border-4 group-hover:border-white',
         )}
       >
         {posterUrl ? (
@@ -634,10 +654,35 @@ function MovieGridCard({ movie }: { movie: MovieSummary }) {
 }
 
 function MovieListRow({ movie }: { movie: MovieSummary }) {
+  const navigate = useNavigate()
+  const { ref, focused } = useFocusable({
+    onEnterPress: () => {
+      navigate({ to: '/library/title/$id', params: { id: String(movie.id) } })
+    },
+  })
+
+  useEffect(() => {
+    if (focused && ref.current) {
+      ref.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+        inline: 'nearest',
+      })
+    }
+  }, [focused, ref])
+
   const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
 
   return (
-    <div className="group flex items-center justify-between gap-4 rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-3 transition-all hover:border-amber-400/60 hover:bg-zinc-900/90 focus-within:border-amber-400/80">
+    <div
+      ref={ref}
+      className={cn(
+        'group flex items-center justify-between gap-4 rounded-xl border p-3 transition-all',
+        focused
+          ? 'border-4 border-white bg-zinc-900 ring-2 ring-white'
+          : 'border-zinc-800/80 bg-zinc-900/60 hover:border-white/60 hover:bg-zinc-900/90'
+      )}
+    >
       <Link
         to="/library/title/$id"
         params={{ id: String(movie.id) }}
