@@ -24,10 +24,14 @@ export async function customFetch<TData, TVariables = unknown>(
     }
   }
 
+  const token = typeof window !== 'undefined' ? localStorage.getItem('mao_token') : null
+  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
+
   const response = await fetch(fullUrl, {
     method: method.toUpperCase(),
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders,
       ...headers,
     },
     body: data ? JSON.stringify(data) : undefined,
@@ -44,6 +48,13 @@ export async function customFetch<TData, TVariables = unknown>(
     const err = new Error(errorData?.error || response.statusText) as Error & { status: number; data: any }
     err.status = response.status
     err.data = errorData
+
+    if (response.status === 401 && !url.includes('/api/auth/login') && !url.includes('/verify-pin')) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mao:unauthorized'))
+      }
+    }
+
     throw err
   }
 

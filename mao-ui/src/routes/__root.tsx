@@ -15,7 +15,8 @@ import {
   DialogFooter,
 } from '#components/ui/dialog'
 import { useGetUnmatchedMedia } from '../api/generated/hooks/useGetUnmatchedMedia'
-import { initPlatform } from '../lib/platform'
+import { initPlatform, isWebOS } from '../lib/platform'
+import { useAuth } from '../context/auth'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
   initSpatialNavigation,
@@ -277,19 +278,80 @@ function ExitConfirmDialog({
 }
 
 const RootLayout = () => {
+  const navigate = useNavigate()
   const { type } = useHeaderContext()
+  const { user, activeProfile, isSetup, isCheckingSetup, token } = useAuth()
+  const showManage = !isWebOS() && Boolean(user?.is_admin)
+
   const { data: unmatchedData } = useGetUnmatchedMedia({
     query: { limit: 1 },
   })
   const totalUnmatched = unmatchedData?.total || 0
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
 
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const cleanPath = pathname.replace(/\/+$/, '') || '/'
+
+  const preferredNavKey = cleanPath.startsWith('/library')
+    ? 'NAV_LIBRARY'
+    : cleanPath.startsWith('/settings') && showManage
+    ? 'NAV_MANAGE'
+    : 'NAV_HOME'
+
   const { ref: headerFocusRef, focusKey: headerFocusKey } = useFocusable({
     focusKey: 'NAV_HEADER',
+    preferredChildFocusKey: preferredNavKey,
+    saveLastFocusedChild: false,
     trackChildren: true,
+    focusable: type !== 'hidden',
   })
 
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  useEffect(() => {
+    if (isCheckingSetup) return
+    const cleanPath = pathname.replace(/\/+$/, '') || '/'
+
+    // 1. Initial setup check
+    if (isSetup === false) {
+      if (cleanPath !== '/auth/setup') {
+        navigate({ to: '/auth/setup' })
+      }
+      return
+    }
+
+    // 2. If server is set up and user is on /auth/setup
+    if (isSetup === true && cleanPath === '/auth/setup') {
+      if (token && activeProfile) {
+        navigate({ to: '/' })
+      } else if (token) {
+        navigate({ to: '/profiles' })
+      } else {
+        navigate({ to: '/auth/login' })
+      }
+      return
+    }
+
+    // 3. Authentication check
+    if (isSetup === true && !token && cleanPath !== '/auth/login') {
+      navigate({ to: '/auth/login' })
+      return
+    }
+
+    // 4. If logged in and on /auth/login
+    if (token && cleanPath === '/auth/login') {
+      if (activeProfile) {
+        navigate({ to: '/' })
+      } else {
+        navigate({ to: '/profiles' })
+      }
+      return
+    }
+
+    // 5. Active profile check
+    if (token && !activeProfile && cleanPath !== '/profiles') {
+      navigate({ to: '/profiles' })
+      return
+    }
+  }, [isSetup, isCheckingSetup, token, activeProfile, pathname, navigate])
 
   useEffect(() => {
     initPlatform()
@@ -334,6 +396,7 @@ const RootLayout = () => {
   return (
     <>
       <header
+        ref={headerFocusRef}
         className={cn(
           'grid grid-cols-[1fr_auto_1fr] gap-3',
           'sticky',
@@ -349,27 +412,42 @@ const RootLayout = () => {
         </div>
         <FocusContext.Provider value={headerFocusKey}>
           <div
-            ref={headerFocusRef}
             className="h-full pl-6 flex items-center gap-2.5 *:cursor-pointer bg-transparent transition-transform scale-90 hover:scale-100 focus-within:scale-100"
           >
-            <HeaderNavButton to="/" focusKey="NAV_HOME" forceFocus={true}>
+            <HeaderNavButton to="/" focusKey="NAV_HOME" forceFocus={cleanPath === '/'}>
               Home
             </HeaderNavButton>
             <HeaderNavButton to="/library" focusKey="NAV_LIBRARY">
               Library
             </HeaderNavButton>
-            <HeaderNavButton
-              to="/settings"
-              focusKey="NAV_MANAGE"
-              className="relative inline-flex items-center gap-1.5"
-            >
-              <span>Manage</span>
-              {totalUnmatched > 0 && (
-                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-zinc-950">
-                  {totalUnmatched}
+            {showManage && (
+              <HeaderNavButton
+                to="/settings"
+                focusKey="NAV_MANAGE"
+                className="relative inline-flex items-center gap-1.5"
+              >
+                <span>Manage</span>
+                {totalUnmatched > 0 && (
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-zinc-950">
+                    {totalUnmatched}
+                  </span>
+                )}
+              </HeaderNavButton>
+            )}
+          </div>
+          <div className="h-full pr-6 flex items-center justify-end gap-3">
+            {activeProfile && (
+              <HeaderNavButton
+                to="/profiles"
+                focusKey="NAV_PROFILE"
+                className="h-10 px-3.5 gap-2 rounded-full border border-white/10"
+              >
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-foreground text-xs font-bold border border-white/10">
+                  {activeProfile.name ? activeProfile.name[0].toUpperCase() : 'P'}
                 </span>
-              )}
-            </HeaderNavButton>
+                <span className="text-sm font-medium">{activeProfile.name}</span>
+              </HeaderNavButton>
+            )}
           </div>
         </FocusContext.Provider>
       </header>

@@ -6,6 +6,7 @@ import "./index.css";
 
 import { router, queryClient } from './router';
 import { HeaderProvider } from './context/header';
+import { AuthProvider } from './context/auth';
 
 // Render the app
 const rootElement = document.getElementById('root')!
@@ -14,9 +15,11 @@ if (!rootElement.innerHTML) {
   root.render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <HeaderProvider>
-          <RouterProvider router={router} />
-        </HeaderProvider>
+        <AuthProvider>
+          <HeaderProvider>
+            <RouterProvider router={router} />
+          </HeaderProvider>
+        </AuthProvider>
       </QueryClientProvider>
     </StrictMode>,
   )

@@ -10,7 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthLoginRouteImport } from './routes/auth/login'
+import { Route as AuthSetupRouteImport } from './routes/auth/setup'
 import { Route as LibraryIndexRouteImport } from './routes/library/index'
+import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as LibraryTitleIdRouteRouteImport } from './routes/library/title/$id/route'
 import { Route as LibraryTitleIdIndexRouteImport } from './routes/library/title/$id/index'
@@ -21,9 +24,24 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthLoginRoute = AuthLoginRouteImport.update({
+  id: '/auth/login',
+  path: '/auth/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthSetupRoute = AuthSetupRouteImport.update({
+  id: '/auth/setup',
+  path: '/auth/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LibraryIndexRoute = LibraryIndexRouteImport.update({
   id: '/library/',
   path: '/library/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfilesIndexRoute = ProfilesIndexRouteImport.update({
+  id: '/profiles/',
+  path: '/profiles/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsIndexRoute = SettingsIndexRouteImport.update({
@@ -49,7 +67,10 @@ const LibraryTitleIdPlayRoute = LibraryTitleIdPlayRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/auth/login': typeof AuthLoginRoute
+  '/auth/setup': typeof AuthSetupRoute
   '/library/': typeof LibraryIndexRoute
+  '/profiles/': typeof ProfilesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
   '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
@@ -57,7 +78,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/auth/login': typeof AuthLoginRoute
+  '/auth/setup': typeof AuthSetupRoute
   '/library': typeof LibraryIndexRoute
+  '/profiles': typeof ProfilesIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
   '/library/title/$id': typeof LibraryTitleIdIndexRoute
@@ -65,7 +89,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/auth/login': typeof AuthLoginRoute
+  '/auth/setup': typeof AuthSetupRoute
   '/library/': typeof LibraryIndexRoute
+  '/profiles/': typeof ProfilesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
   '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
@@ -75,7 +102,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/auth/login'
+    | '/auth/setup'
     | '/library/'
+    | '/profiles/'
     | '/settings/'
     | '/library/title/$id'
     | '/library/title/$id/play'
@@ -83,14 +113,20 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/auth/login'
+    | '/auth/setup'
     | '/library'
+    | '/profiles'
     | '/settings'
     | '/library/title/$id/play'
     | '/library/title/$id'
   id:
     | '__root__'
     | '/'
+    | '/auth/login'
+    | '/auth/setup'
     | '/library/'
+    | '/profiles/'
     | '/settings/'
     | '/library/title/$id'
     | '/library/title/$id/play'
@@ -99,7 +135,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthLoginRoute: typeof AuthLoginRoute
+  AuthSetupRoute: typeof AuthSetupRoute
   LibraryIndexRoute: typeof LibraryIndexRoute
+  ProfilesIndexRoute: typeof ProfilesIndexRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
   LibraryTitleIdRouteRoute: typeof LibraryTitleIdRouteRouteWithChildren
 }
@@ -113,11 +152,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth/login': {
+      id: '/auth/login'
+      path: '/auth/login'
+      fullPath: '/auth/login'
+      preLoaderRoute: typeof AuthLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/setup': {
+      id: '/auth/setup'
+      path: '/auth/setup'
+      fullPath: '/auth/setup'
+      preLoaderRoute: typeof AuthSetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/library/': {
       id: '/library/'
       path: '/library'
       fullPath: '/library/'
       preLoaderRoute: typeof LibraryIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profiles/': {
+      id: '/profiles/'
+      path: '/profiles'
+      fullPath: '/profiles/'
+      preLoaderRoute: typeof ProfilesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/': {
@@ -166,7 +226,10 @@ const LibraryTitleIdRouteRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthLoginRoute: AuthLoginRoute,
+  AuthSetupRoute: AuthSetupRoute,
   LibraryIndexRoute: LibraryIndexRoute,
+  ProfilesIndexRoute: ProfilesIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
   LibraryTitleIdRouteRoute: LibraryTitleIdRouteRouteWithChildren,
 }

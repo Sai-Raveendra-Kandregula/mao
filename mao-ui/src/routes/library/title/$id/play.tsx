@@ -1,7 +1,9 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useHeaderContext } from '../../../../context/header'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { useTitleContext } from '../../../../context/title'
+import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
+import { useGetWatchProgress } from '../../../../api/generated/hooks/useGetWatchProgress'
 import { Button } from '#components/ui/button'
 import { ArrowLeft, Check, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { LinkButton } from '#components/linkbutton'
@@ -424,6 +426,7 @@ function RouteComponent() {
   const { setType } = useHeaderContext()
   const { movieInfo } = useTitleContext()
 
+  const params = Route.useParams()
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
 
@@ -449,6 +452,18 @@ function RouteComponent() {
   const [isMuted, setIsMuted] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
+  const { data: watchProgressList } = useGetWatchProgress({
+    query: { limit: 50 },
+  })
+  const savedProgress = watchProgressList?.find((p) => p.movie_id === Number(params.id))
+
+  // If entering without explicit timestamp param, automatically resume from saved profile progress
+  useEffect(() => {
+    if (search.t === undefined && savedProgress && !savedProgress.completed && savedProgress.position_seconds > 0 && streamStartTime === 0) {
+      setStreamStartTime(savedProgress.position_seconds)
+    }
+  }, [search.t, savedProgress, streamStartTime])
+
   const [audioDialogOpen, setAudioDialogOpen] = useState(false)
   const [subtitleDialogOpen, setSubtitleDialogOpen] = useState(false)
   const [versionDialogOpen, setVersionDialogOpen] = useState(false)
@@ -471,6 +486,45 @@ function RouteComponent() {
 
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
+
+  const updateProgressMutation = useUpdateWatchProgress()
+  const lastReportedTimeRef = useRef(0)
+  const currentMovieTimeRef = useRef(currentMovieTime)
+  currentMovieTimeRef.current = currentMovieTime
+
+  const reportProgress = useCallback(
+    (pos: number) => {
+      if (!selectedMediaId || effectiveDuration <= 0) return
+      const posInt = Math.floor(pos)
+      if (Math.abs(posInt - lastReportedTimeRef.current) < 3 && posInt > 0) return
+      lastReportedTimeRef.current = posInt
+      updateProgressMutation.mutate({
+        body: {
+          movie_id: Number(params.id),
+          media_file_id: selectedMediaId,
+          position_seconds: posInt,
+          duration_seconds: Math.floor(effectiveDuration),
+        },
+      })
+    },
+    [selectedMediaId, effectiveDuration, params.id, updateProgressMutation]
+  )
+
+  useEffect(() => {
+    if (!isPlaying) return
+    const interval = setInterval(() => {
+      reportProgress(currentMovieTimeRef.current)
+    }, 5000)
+    return () => clearInterval(interval)
+  }, [isPlaying, reportProgress])
+
+  useEffect(() => {
+    return () => {
+      if (currentMovieTimeRef.current > 5) {
+        reportProgress(currentMovieTimeRef.current)
+      }
+    }
+  }, [reportProgress])
 
   const selectedAudioTrackId = search.audio !== undefined
     ? search.audio
@@ -1133,14 +1187,17 @@ function RouteComponent() {
   const handleSelectMediaFile = (fileId: number) => {
     const file = mediaFiles.find((m) => m.id === fileId)
     const currentPos = Math.floor(currentMovieTime)
+    wasPlayingBeforeSeekRef.current = isPlayingRef.current
     setStreamStartTime(currentPos)
     setCurrentTime(0)
+    reportProgress(currentPos)
     navigate({
       search: (prev) => ({
         ...prev,
         mediaId: fileId,
         audio: file?.audio_codec?.[0]?.id,
         sub: undefined,
+        t: currentPos,
       }),
       replace: true,
     })

@@ -775,6 +775,7 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	}
 	swagger.Servers = nil
 	r.Use(ginmiddleware.OapiRequestValidator(swagger))
+	r.Use(s.AuthMiddleware())
 
 	RegisterHandlers(r, s)
 	return r, nil

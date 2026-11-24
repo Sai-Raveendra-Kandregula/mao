@@ -6,6 +6,8 @@ import {
   Sparkles,
   Compass,
   ChevronRight,
+  Play,
+  Film,
 } from 'lucide-react'
 import {
   Carousel,
@@ -16,6 +18,8 @@ import {
 } from '#components/ui/carousel'
 import { useGetMovies } from '../api/generated/hooks/useGetMovies'
 import { useGetGenres } from '../api/generated/hooks/useGetGenres'
+import { useGetWatchProgress } from '../api/generated/hooks/useGetWatchProgress'
+import type { WatchProgressItem } from '../api/generated/types/WatchProgressItem'
 import type { GetMoviesSortKey } from '../api/generated/types/GetMovies'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useHeaderContext } from '../context/header'
@@ -84,6 +88,13 @@ function Index() {
       limit: 15,
     },
   })
+
+  const { data: watchProgress = [] } = useGetWatchProgress({
+    query: { limit: 10 },
+  })
+  const inProgressList = watchProgress.filter(
+    (item) => !item.completed && item.position_seconds > 0
+  )
 
   const defaultHeroMovie = recentlyAdded[0] || recentlyReleased[0] || topRated[0] || null
   const featuredMovie = defaultHeroMovie
@@ -165,7 +176,7 @@ function Index() {
         {isReady && featuredMovie ? (
           <HeroSpotlight movie={featuredMovie} backdropUrl={backdropUrl} />
         ) : !isInitialLoading && !hasAnyMovies ? (
-          <div className="mb-10 max-w-xl min-h-[45vh] flex flex-col justify-end">
+          <div className="mb-10 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
             <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
             <p className="mt-3 text-zinc-400">
               Get started by adding some media folders.
@@ -177,7 +188,7 @@ function Index() {
 
         {/* Error State */}
         {isRecentlyAddedError && (
-          <div className="my-4 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
+          <div className="my-4 mx-20 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
             Failed to load movies from backend cache.{' '}
             {(recentlyAddedError as any)?.data?.error || recentlyAddedError?.message}
           </div>
@@ -193,6 +204,11 @@ function Index() {
         >
           {isReady && (
             <div className="flex flex-col gap-10 animate-home-fade-in">
+              {/* Continue Watching Section */}
+              {inProgressList.length > 0 && (
+                <ContinueWatchingSection items={inProgressList} />
+              )}
+
               {/* Recently Added Section */}
               <HomeMovieSection
                 title="Recently Added"
@@ -529,5 +545,152 @@ function HomeMovieSection({
         )}
       </section>
     </FocusContext.Provider>
+  )
+}
+
+function ContinueWatchingSection({ items }: { items: WatchProgressItem[] }) {
+  const { ref: sectionRef, focusKey } = useFocusable({
+    focusKey: 'SECTION_CONTINUE_WATCHING',
+    saveLastFocusedChild: true,
+    trackChildren: true,
+  })
+
+  return (
+    <FocusContext.Provider value={focusKey}>
+      <section ref={sectionRef} className="pt-2 min-w-0 overflow-x-visible *:px-8 lg:*:px-16">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4 px-8 lg:px-16">
+          <div className="inline-flex items-center gap-2.5 text-white pr-2 py-0.5">
+            <Play className="h-5 w-5 text-amber-400 fill-amber-400" />
+            <h2 className="text-xl font-bold tracking-tight md:text-2xl">
+              Continue Watching
+            </h2>
+          </div>
+        </div>
+
+        <div className="relative">
+          <Carousel
+            opts={{
+              align: 'start',
+              containScroll: 'trimSnaps',
+              dragFree: false,
+            }}
+            className="w-full max-w-screen"
+          >
+            <CarouselContent className="py-4 overflow-visible first:ml-8 last:mr-8">
+              {items.map((item) => (
+                <ContinueWatchingItem key={`${item.movie_id}-${item.media_file_id}`} item={item} />
+              ))}
+            </CarouselContent>
+            {!isWebOS() && (
+              <>
+                <CarouselPrevious className="-left-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
+                <CarouselNext className="-right-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
+              </>
+            )}
+          </Carousel>
+        </div>
+      </section>
+    </FocusContext.Provider>
+  )
+}
+
+function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
+  const navigate = useNavigate()
+  const percent = Math.min(100, Math.round((item.position_seconds / (item.duration_seconds || 1)) * 100))
+
+  const { ref, focused } = useFocusable({
+    focusKey: `CONTINUE_WATCHING_${item.movie_id}`,
+    onEnterPress: () => {
+      navigate({
+        to: '/library/title/$id/play',
+        params: { id: String(item.movie_id) },
+        search: { mediaId: item.media_file_id ?? undefined, t: item.position_seconds },
+      })
+    },
+  })
+
+  useEffect(() => {
+    if (focused && ref.current) {
+      ref.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+        inline: 'start',
+      })
+    }
+  }, [focused, ref])
+
+  return (
+    <CarouselItem
+      className={cn(
+        "basis-45 pl-8 sm:basis-55 md:basis-65 lg:basis-75",
+        "hover:scale-104 focus-within:scale-104",
+        "transition-transform duration-150 ease-out will-change-transform transform-gpu"
+      )}
+    >
+      <div
+        ref={ref}
+        tabIndex={0}
+        onClick={() => {
+          navigate({
+            to: '/library/title/$id/play',
+            params: { id: String(item.movie_id) },
+            search: { mediaId: item.media_file_id ?? undefined, t: item.position_seconds },
+          })
+        }}
+        className={cn(
+          "group block select-none outline-none! focus:outline-none cursor-pointer"
+        )}
+      >
+        <div
+          className={cn(
+            'relative aspect-2/3 w-full overflow-hidden rounded-2xl bg-zinc-900 shadow-md',
+            'transition-colors duration-150',
+            focused && 'ring-4 ring-white ring-offset-4 ring-offset-zinc-950 scale-102',
+            'group-focus:ring-4 group-focus:ring-white group-focus:ring-offset-4 group-focus:ring-offset-zinc-950',
+            'group-hover:ring-4 group-hover:ring-white group-hover:ring-offset-4 group-hover:ring-offset-zinc-950',
+          )}
+        >
+          {item.poster_path ? (
+            <img
+              src={`/images${item.poster_path}`}
+              alt={item.title || 'Movie'}
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              loading="lazy"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-muted text-foreground">
+              <Film className="h-10 w-10 text-muted-foreground" />
+            </div>
+          )}
+
+          {/* Play button overlay */}
+          <div className={cn(
+            "absolute inset-0 flex items-center justify-center bg-black/40 transition-opacity",
+            focused ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          )}>
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black shadow-lg">
+              <Play className="h-5 w-5 fill-black ml-0.5" />
+            </div>
+          </div>
+
+          {/* Progress bar at bottom */}
+          <div className="absolute bottom-0 left-0 right-0 h-2 bg-black/70 overflow-hidden">
+            <div
+              className="h-full bg-amber-400 transition-all"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="mt-2.5">
+          <h3 className="line-clamp-1 text-sm font-semibold text-white group-hover:text-amber-400 transition-colors">
+            {item.title}
+          </h3>
+          <p className="mt-0.5 text-xs text-zinc-400 font-mono">
+            {percent}% watched
+          </p>
+        </div>
+      </div>
+    </CarouselItem>
   )
 }

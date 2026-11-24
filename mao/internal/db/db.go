@@ -102,6 +102,67 @@ func migrate(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_media_files_movie_id ON media_files(movie_id);
 	CREATE INDEX IF NOT EXISTS idx_media_files_match_status ON media_files(match_status);
 	CREATE INDEX IF NOT EXISTS idx_media_files_file_path ON media_files(file_path);
+
+	-- Server configuration table
+	CREATE TABLE IF NOT EXISTS server_config (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	INSERT OR IGNORE INTO server_config (key, value) VALUES ('completion_threshold_percent', '90');
+
+	-- User accounts table
+	CREATE TABLE IF NOT EXISTS users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+		password_hash TEXT NOT NULL,
+		is_admin BOOLEAN NOT NULL DEFAULT 0,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+
+	-- Viewer profiles table
+	CREATE TABLE IF NOT EXISTS profiles (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		avatar_color TEXT NOT NULL DEFAULT '#3b82f6',
+		avatar_icon TEXT NOT NULL DEFAULT 'user',
+		avatar_image_path TEXT,
+		is_admin BOOLEAN NOT NULL DEFAULT 0,
+		pin_hash TEXT,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_profiles_created ON profiles(created_at);
+
+	-- Device & user sessions table
+	CREATE TABLE IF NOT EXISTS sessions (
+		id TEXT PRIMARY KEY,
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+		device_name TEXT,
+		device_type TEXT,
+		ip_address TEXT,
+		expires_at DATETIME NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+	CREATE INDEX IF NOT EXISTS idx_sessions_profile ON sessions(profile_id);
+	CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+	-- Profile-scoped watch progress table
+	CREATE TABLE IF NOT EXISTS watch_progress (
+		profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+		media_file_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+		position_seconds INTEGER NOT NULL DEFAULT 0,
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		completed BOOLEAN NOT NULL DEFAULT 0,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (profile_id, movie_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_watch_progress_profile ON watch_progress(profile_id, updated_at DESC);
 	`
 	_, err := db.Exec(schema)
 	return err

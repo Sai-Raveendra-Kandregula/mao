@@ -506,6 +506,457 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/auth/status:
+    get:
+      summary: Get server setup status
+      operationId: getAuthStatus
+      responses:
+        '200':
+          description: Setup status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthStatusResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/setup:
+    post:
+      summary: Initial server setup wizard
+      operationId: setupServer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupServerRequest'
+      responses:
+        '200':
+          description: Setup completed and logged in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/login:
+    post:
+      summary: User account login
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+        '401':
+          description: Invalid username or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/me:
+    get:
+      summary: Get current authenticated user and active profile
+      operationId: getAuthMe
+      responses:
+        '200':
+          description: Current user and profile details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMeResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/logout:
+    post:
+      summary: Terminate current session
+      operationId: logout
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+
+  /api/users:
+    get:
+      summary: List all user accounts (Admin only)
+      operationId: getUsers
+      responses:
+        '200':
+          description: List of user accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserItem'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden (Admin required)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create new user account (Admin only)
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '200':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserItem'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/users/{id}:
+    patch:
+      summary: Update user account (Admin only)
+      operationId: updateUser
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserItem'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Delete user account (Admin only)
+      operationId: deleteUser
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: User deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          description: Cannot delete last admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/profiles:
+    get:
+      summary: List viewer profiles
+      operationId: getProfiles
+      responses:
+        '200':
+          description: List of profiles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileItem'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create new viewer profile (Admin only)
+      operationId: createProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfileRequest'
+      responses:
+        '200':
+          description: Profile created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileItem'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/profiles/{id}:
+    patch:
+      summary: Update viewer profile
+      operationId: updateProfile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileItem'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Delete viewer profile (Admin only)
+      operationId: deleteProfile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Profile deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/profiles/{id}/verify-pin:
+    post:
+      summary: Verify 4-digit PIN to unlock profile
+      operationId: verifyProfilePIN
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyPINRequest'
+      responses:
+        '200':
+          description: PIN verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyPINResponse'
+        '401':
+          description: Invalid PIN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/profiles/{id}/select:
+    post:
+      summary: Select PIN-less profile
+      operationId: selectProfile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Profile selected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyPINResponse'
+        '400':
+          description: Profile requires PIN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/config:
+    get:
+      summary: Get server configuration
+      operationId: getServerConfig
+      responses:
+        '200':
+          description: Server configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerConfigResponse'
+    patch:
+      summary: Update server configuration (Admin only)
+      operationId: updateServerConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateServerConfigRequest'
+      responses:
+        '200':
+          description: Updated server configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerConfigResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/user/progress:
+    get:
+      summary: List in-progress titles for current profile
+      operationId: getWatchProgress
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: List of in-progress titles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WatchProgressItem'
+    post:
+      summary: Report watch progress for movie
+      operationId: updateWatchProgress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWatchProgressRequest'
+      responses:
+        '200':
+          description: Watch progress updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchProgressItem'
+
 components:
   schemas:
     MovieImages:
@@ -1007,3 +1458,288 @@ components:
           type: string
         details:
           type: string
+
+    AuthStatusResponse:
+      type: object
+      required:
+        - is_setup
+      properties:
+        is_setup:
+          type: boolean
+        server_name:
+          type: string
+          nullable: true
+
+    SetupServerRequest:
+      type: object
+      required:
+        - server_name
+        - admin_username
+        - admin_password
+        - admin_profile_name
+      properties:
+        server_name:
+          type: string
+        admin_username:
+          type: string
+        admin_password:
+          type: string
+        admin_profile_name:
+          type: string
+        admin_pin:
+          type: string
+          nullable: true
+
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        device_name:
+          type: string
+          nullable: true
+
+    AuthLoginResponse:
+      type: object
+      required:
+        - token
+        - user
+        - expires_at
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/UserItem'
+        expires_at:
+          type: string
+
+    AuthMeResponse:
+      type: object
+      required:
+        - user
+      properties:
+        user:
+          $ref: '#/components/schemas/UserItem'
+        active_profile:
+          $ref: '#/components/schemas/ProfileItem'
+          nullable: true
+
+    UserItem:
+      type: object
+      required:
+        - id
+        - username
+        - is_admin
+        - created_at
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        is_admin:
+          type: boolean
+        created_at:
+          type: string
+        updated_at:
+          type: string
+          nullable: true
+
+    CreateUserRequest:
+      type: object
+      required:
+        - username
+        - password
+        - is_admin
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        is_admin:
+          type: boolean
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          nullable: true
+        is_admin:
+          type: boolean
+          nullable: true
+
+    ProfileItem:
+      type: object
+      required:
+        - id
+        - name
+        - avatar_color
+        - avatar_icon
+        - is_admin
+        - has_pin
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        avatar_color:
+          type: string
+        avatar_icon:
+          type: string
+        avatar_image_path:
+          type: string
+          nullable: true
+        is_admin:
+          type: boolean
+        has_pin:
+          type: boolean
+        created_at:
+          type: string
+          nullable: true
+
+    CreateProfileRequest:
+      type: object
+      required:
+        - name
+        - avatar_color
+        - avatar_icon
+        - is_admin
+      properties:
+        name:
+          type: string
+        avatar_color:
+          type: string
+        avatar_icon:
+          type: string
+        is_admin:
+          type: boolean
+        pin:
+          type: string
+          nullable: true
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          nullable: true
+        avatar_color:
+          type: string
+          nullable: true
+        avatar_icon:
+          type: string
+          nullable: true
+        is_admin:
+          type: boolean
+          nullable: true
+        pin:
+          type: string
+          nullable: true
+        clear_pin:
+          type: boolean
+          nullable: true
+
+    VerifyPINRequest:
+      type: object
+      required:
+        - pin
+      properties:
+        pin:
+          type: string
+
+    VerifyPINResponse:
+      type: object
+      required:
+        - profile_token
+        - profile
+      properties:
+        profile_token:
+          type: string
+        profile:
+          $ref: '#/components/schemas/ProfileItem'
+
+    ServerConfigResponse:
+      type: object
+      required:
+        - completion_threshold_percent
+      properties:
+        completion_threshold_percent:
+          type: integer
+        server_name:
+          type: string
+          nullable: true
+
+    UpdateServerConfigRequest:
+      type: object
+      properties:
+        completion_threshold_percent:
+          type: integer
+          nullable: true
+        server_name:
+          type: string
+          nullable: true
+
+    WatchProgressItem:
+      type: object
+      required:
+        - movie_id
+        - position_seconds
+        - duration_seconds
+        - completed
+        - updated_at
+      properties:
+        movie_id:
+          type: integer
+        media_file_id:
+          type: integer
+          nullable: true
+        position_seconds:
+          type: integer
+        duration_seconds:
+          type: integer
+        completed:
+          type: boolean
+        updated_at:
+          type: string
+        title:
+          type: string
+          nullable: true
+        poster_path:
+          type: string
+          nullable: true
+        release_date:
+          type: string
+          nullable: true
+
+    UpdateWatchProgressRequest:
+      type: object
+      required:
+        - movie_id
+        - position_seconds
+        - duration_seconds
+      properties:
+        movie_id:
+          type: integer
+        media_file_id:
+          type: integer
+          nullable: true
+        position_seconds:
+          type: integer
+        duration_seconds:
+          type: integer
+
+    SuccessResponse:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+          nullable: true
