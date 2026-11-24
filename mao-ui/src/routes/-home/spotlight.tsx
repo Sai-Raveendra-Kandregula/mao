@@ -6,7 +6,6 @@ import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
-import { isWebOS } from "#lib/platform"
 
 export function HeroSpotlight({
     movie,
@@ -43,8 +42,7 @@ export function HeroSpotlight({
     useEffect(() => {
         if (focused && ref.current) {
             ref.current.scrollIntoView({
-                // behavior: isWebOS() ? 'instant' : 'smooth',
-                behavior: isWebOS() ? 'instant' : 'smooth',
+                behavior: 'smooth',
                 block: 'center',
                 inline: 'nearest',
             })
@@ -77,7 +75,7 @@ export function HeroSpotlight({
                 <motion.img
                     layout={focused}
                     layoutId={`title-spotlight-${movie.id}-bg`}
-                    transition={{ type: 'tween', duration: 0.75, ease: 'easeOut' }}
+                    transition={{ type: 'tween', duration: 0.6, ease: 'easeOut' }}
                     src={backdropUrl}
                     decoding="async"
                     loading="lazy"

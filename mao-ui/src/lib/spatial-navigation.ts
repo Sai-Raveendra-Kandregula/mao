@@ -31,6 +31,61 @@ export {
 
 let isInitialized = false
 
+interface NavigationEntry {
+  pathname: string
+  search?: Record<string, any>
+}
+
+const navStack: NavigationEntry[] = []
+let isNavigatingBack = false
+let isTrackingInitialized = false
+
+function initNavigationTracking() {
+  if (isTrackingInitialized) return
+  isTrackingInitialized = true
+
+  // Seed with initial route
+  const loc = router.state.location
+  const initialPath = (loc?.pathname || window.location.pathname).replace(/\/+$/, '') || '/'
+  navStack.push({
+    pathname: initialPath,
+    search: loc?.search,
+  })
+
+  router.subscribe('onResolved', ({ toLocation }) => {
+    if (isNavigatingBack) {
+      isNavigatingBack = false
+      return
+    }
+
+    const nextPath = toLocation.pathname.replace(/\/+$/, '') || '/'
+
+    // When returning to root '/', reset the stack so Home is always the root base
+    if (nextPath === '/') {
+      navStack.length = 0
+      navStack.push({
+        pathname: '/',
+        search: toLocation.search,
+      })
+      return
+    }
+
+    const lastEntry = navStack[navStack.length - 1]
+
+    // If same path, update search params (e.g. video player settings or library filter changes)
+    if (lastEntry && lastEntry.pathname === nextPath) {
+      lastEntry.search = toLocation.search
+      return
+    }
+
+    // Push new entry
+    navStack.push({
+      pathname: nextPath,
+      search: toLocation.search,
+    })
+  })
+}
+
 function getActiveDialog(): HTMLElement | null {
   const dialog = document.querySelector('[role="dialog"], [data-slot="dialog-content"]')
   if (dialog && dialog instanceof HTMLElement) {
@@ -43,6 +98,8 @@ function getActiveDialog(): HTMLElement | null {
 }
 
 export function initSpatialNavigation(): () => void {
+  initNavigationTracking()
+
   if (!isInitialized) {
     isInitialized = true
 
@@ -67,50 +124,114 @@ export function initSpatialNavigation(): () => void {
     })
   }
 
+  let lastBackTime = 0
+
   const handleKeyDown = (e: KeyboardEvent) => {
     const keyCode = e.keyCode
 
-    // WebOS Back button (461) or remote Escape
-    if (keyCode === 461 || keyCode === 27) {
+    // WebOS Back button (461) or remote Escape (27)
+    if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
+      // 1. Ignore remote key repeats (user holding down Back button)
+      if (e.repeat) {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        return
+      }
+
+      // 2. Debounce back presses to prevent rapid bouncing or double triggers
+      const now = Date.now()
+      if (now - lastBackTime < 450) {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        return
+      }
+
       const activeDialog = getActiveDialog()
       if (activeDialog) {
         e.preventDefault()
-        document.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true })
-        )
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        lastBackTime = now
+
+        window.dispatchEvent(new CustomEvent('mao:close-dialog'))
+        const closeBtn = activeDialog.querySelector<HTMLElement>('[data-slot="dialog-close"], button[variant="secondary"]')
+        if (closeBtn) {
+          closeBtn.click()
+        }
         return
       }
 
       e.preventDefault()
       e.stopPropagation()
-      const currentPath = window.location.pathname.replace(/\/+$/, '')
+      e.stopImmediatePropagation()
+      lastBackTime = now
 
-      // If at root '/' or empty, exit the webOS app (on 461)
-      if (!currentPath || currentPath === '') {
-        if (keyCode === 461) {
-          const webos = (window as any).webOS
-          if (webos && typeof webos.platformBack === 'function') {
-            webos.platformBack()
-          } else {
-            window.close()
-          }
+      const currentPath = (router.state.location?.pathname || window.location.pathname).replace(/\/+$/, '') || '/'
+
+      // In video player (/play), navigate back to parent title details page preserving fromTrigger
+      if (currentPath.endsWith('/play')) {
+        const parent = currentPath.replace(/\/play$/, '')
+        isNavigatingBack = true
+        router.navigate({
+          to: parent,
+          search: (prev: any) => ({ fromTrigger: prev?.fromTrigger }),
+        } as any)
+        return
+      }
+
+      // On Title details page (/library/title/$id)
+      if (currentPath.includes('/library/title/')) {
+        isNavigatingBack = true
+        while (navStack.length > 0 && navStack[navStack.length - 1].pathname === currentPath) {
+          navStack.pop()
+        }
+
+        if (navStack.length > 0) {
+          const prev = navStack.pop()!
+          router.navigate({
+            to: prev.pathname,
+            search: prev.search,
+          } as any)
+          return
+        }
+
+        // Direct fallback: check fromTrigger to return to Library or Home
+        const search = router.state.location?.search as any
+        const from = search?.fromTrigger || ''
+        if (from === 'library' || from.startsWith('library')) {
+          router.navigate({ to: '/library' } as any)
+        } else {
+          router.navigate({ to: '/' } as any)
         }
         return
       }
 
-      // In webOS, navigate to parent for video player
-      if (currentPath.endsWith('/play')) {
-        const parent = currentPath.replace(/\/play$/, '')
-        router.navigate({ to: parent as any })
+      // If at root '/' or empty, prompt before exiting
+      if (currentPath === '/') {
+        window.dispatchEvent(new CustomEvent('mao:request-exit'))
         return
       }
 
-      // Pop history back so previous page and scroll position are preserved smoothly
-      if (window.history.length > 1) {
-        router.history.back()
-      } else {
-        router.navigate({ to: '/' })
+      // Pop in-memory navigation stack for other routes
+      while (navStack.length > 0 && navStack[navStack.length - 1].pathname === currentPath) {
+        navStack.pop()
       }
+
+      if (navStack.length > 0) {
+        const prev = navStack.pop()!
+        isNavigatingBack = true
+        router.navigate({
+          to: prev.pathname,
+          search: prev.search,
+        } as any)
+        return
+      }
+
+      // Fallback if stack has no prior entries: go to root '/'
+      isNavigatingBack = true
+      router.navigate({ to: '/' } as any)
       return
     }
 
@@ -132,7 +253,7 @@ export function initSpatialNavigation(): () => void {
       e.key === 'Down' ||
       e.key === 'Enter'
 
-    if (isNavigationKey && !getCurrentFocusKey()) {
+    if (isNavigationKey && !getActiveDialog() && !getCurrentFocusKey()) {
       if (doesFocusableExist('HERO_SPOTLIGHT')) {
         setFocus('HERO_SPOTLIGHT')
       } else if (doesFocusableExist('NAV_HOME')) {
@@ -150,7 +271,18 @@ export function initSpatialNavigation(): () => void {
     const target = e.target as HTMLElement | null
     if (!target || typeof target.scrollIntoView !== 'function') return
 
-    const scrollBehavior = isWebOS() ? 'instant' : 'smooth'
+    const scrollBehavior = 'smooth'
+
+    // If inside dialog or modal, never scroll outer page
+    if (target.closest('[role="dialog"], [data-slot="dialog-content"]')) {
+      return
+    }
+
+    // Never center-scroll elements on the title details page (hero is 100vh snap-start)
+    const currentPath = (router.state.location?.pathname || window.location.pathname)
+    if (currentPath.includes('/library/title/')) {
+      return
+    }
 
     if (target.closest('header')) {
       const scrollContainer = document.querySelector('[data-slot="scroll-area-viewport"]') || document.querySelector('main')?.parentElement
@@ -158,6 +290,16 @@ export function initSpatialNavigation(): () => void {
         scrollContainer.scrollTo({ top: 0, behavior: scrollBehavior })
       } else {
         window.scrollTo({ top: 0, behavior: scrollBehavior })
+      }
+      return
+    }
+
+    // Hero section (title details or home spotlight): keep at top, don't center-scroll individual buttons
+    const hero = target.closest('[data-hero="true"], #title-hero')
+    if (hero) {
+      const scrollContainer = hero.closest('[data-slot="scroll-area-viewport"]') || hero.parentElement
+      if (scrollContainer && scrollContainer.scrollTop > 50) {
+        hero.scrollIntoView({ behavior: scrollBehavior, block: 'start' })
       }
       return
     }

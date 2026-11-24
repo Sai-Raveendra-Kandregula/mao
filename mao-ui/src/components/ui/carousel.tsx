@@ -58,6 +58,8 @@ function Carousel({
 }: React.ComponentProps<"div"> & CarouselProps) {
   const [carouselRef, api] = useEmblaCarousel(
     {
+      watchFocus: false,
+      dragFree: true,
       ...opts,
       axis: orientation === "horizontal" ? "x" : "y",
     },

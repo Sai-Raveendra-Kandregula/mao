@@ -3,16 +3,15 @@ import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { Film, Star } from "lucide-react"
 import { useFocusable } from "#lib/spatial-navigation"
-import { useOptionalCarousel } from "#components/ui/carousel"
 import { useEffect, useRef } from "react"
 import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
-import { isWebOS } from "#lib/platform"
+import { setSavedHomeScroll } from "#lib/scroll-memory"
 
 export function MovieItem({
     movie,
-    index,
+    index: _index,
     onHoverMovie,
     showTitle = true,
     showYear = true,
@@ -31,23 +30,28 @@ export function MovieItem({
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
-    const carousel = useOptionalCarousel()
     const lastNavRef = useRef(0)
+
+    const itemFocusKey = `MOVIE_${from.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${movie.id}`
 
     const handleNavigate = () => {
         const now = Date.now()
         if (now - lastNavRef.current < 400) return
         lastNavRef.current = now
+        const container = document.getElementById('home-scroll-container') ||
+            document.querySelector('[data-slot="scroll-area-viewport"]') ||
+            document.querySelector('main')?.parentElement
+        if (container) {
+            setSavedHomeScroll(container.scrollTop, itemFocusKey)
+        }
         navigate({ to: '/library/title/$id', params: { id: String(movie.id) }, search: { fromTrigger: from } })
     }
 
     const { ref, focused } = useFocusable({
+        focusKey: itemFocusKey,
         onFocus: () => {
             onHoverMovie?.(movie)
             queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
-            if (carousel?.api && typeof index === 'number') {
-                carousel.api.scrollTo(index)
-            }
         },
         onEnterPress: () => {
             handleNavigate()
@@ -57,9 +61,9 @@ export function MovieItem({
     useEffect(() => {
         if (focused && ref.current) {
             ref.current.scrollIntoView({
-                behavior: isWebOS() ? 'instant' : 'smooth',
+                behavior: 'smooth',
                 block: 'center',
-                inline: 'nearest',
+                inline: 'start',
             })
         }
     }, [focused, ref])
@@ -81,6 +85,7 @@ export function MovieItem({
             }}
             className={cn(
                 "group block select-none focus:outline-none!",
+                "scroll-ml-8 lg:scroll-ml-16 scroll-mr-8 lg:scroll-mr-16",
                 "will-change-transform transition-transform duration-250 ease-out transform-gpu",
                 "focus:scale-104",
             )}
@@ -99,7 +104,7 @@ export function MovieItem({
                     <motion.img
                         layout={focused}
                         layoutId={`title-${from}-${movie.id}-bg`}
-                        transition={{ type: 'tween', duration: 0.75, ease: 'easeOut' }}
+                        transition={{ type: 'tween', duration: 0.6, ease: 'easeOut' }}
                         src={posterUrl}
                         alt={movie.title}
                         decoding="async"

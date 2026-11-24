@@ -1,12 +1,22 @@
 import { createRootRouteWithContext, Outlet, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
 // import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { PawPrintIcon } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useHeaderContext } from '../context/header'
 import { cn } from 'cn'
 import { LinkButton } from '#components/linkbutton'
+import { Button } from '#components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '#components/ui/dialog'
 import { useGetUnmatchedMedia } from '../api/generated/hooks/useGetUnmatchedMedia'
 import { initPlatform } from '../lib/platform'
+import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
   initSpatialNavigation,
   useFocusable,
@@ -34,6 +44,9 @@ function HeaderNavButton({
     focusKey,
     forceFocus,
     onEnterPress: () => {
+      if (to === '/') {
+        clearSavedHomeScroll()
+      }
       navigate({ to: to })
     },
   })
@@ -71,12 +84,205 @@ function HeaderNavButton({
   )
 }
 
+function ExitConfirmDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const [activeBtn, setActiveBtn] = useState<'cancel' | 'exit'>('cancel')
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null)
+  const exitButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const { ref: dialogRef, focusKey: dialogFocusKey } = useFocusable({
+    focusKey: 'EXIT_DIALOG_CONTAINER',
+    isFocusBoundary: true,
+    focusable: open,
+    trackChildren: true,
+  })
+
+  const { ref: cancelRef, focused: cancelFocused } = useFocusable({
+    focusKey: 'EXIT_DIALOG_CANCEL',
+    focusable: open,
+    onEnterPress: () => {
+      onOpenChange(false)
+    },
+    onArrowPress: (direction) => {
+      if (direction === 'right') {
+        setActiveBtn('exit')
+        setFocus('EXIT_DIALOG_CONFIRM')
+        exitButtonRef.current?.focus()
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: exitRef, focused: exitFocused } = useFocusable({
+    focusKey: 'EXIT_DIALOG_CONFIRM',
+    focusable: open,
+    onEnterPress: () => {
+      handleExit()
+    },
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        setActiveBtn('cancel')
+        setFocus('EXIT_DIALOG_CANCEL')
+        cancelButtonRef.current?.focus()
+        return false
+      }
+      return true
+    },
+  })
+
+  const handleExit = () => {
+    const webos = (window as any).webOS
+    if (webos && typeof webos.platformBack === 'function') {
+      try {
+        webos.platformBack()
+      } catch (_) {}
+    }
+    window.close()
+  }
+
+  // When dialog opens, reset active button to 'cancel' and focus it
+  useEffect(() => {
+    if (open) {
+      setActiveBtn('cancel')
+      const timer = setTimeout(() => {
+        setFocus('EXIT_DIALOG_CANCEL')
+        cancelButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [open])
+
+  // Listen for mao:close-dialog event (e.g. Back button pressed while dialog open)
+  useEffect(() => {
+    const handleClose = () => {
+      if (open) {
+        onOpenChange(false)
+      }
+    }
+    window.addEventListener('mao:close-dialog', handleClose)
+    return () => window.removeEventListener('mao:close-dialog', handleClose)
+  }, [open, onOpenChange])
+
+  // Dedicated remote/keyboard handler while dialog is open:
+  // Guarantees TV remote arrow keys toggle between Cancel and Exit without interference
+  useEffect(() => {
+    if (!open) return
+
+    const handleDialogKeyDown = (e: KeyboardEvent) => {
+      const keyCode = e.keyCode
+
+      // WebOS Back button (461) or Escape (27): dismiss dialog
+      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        onOpenChange(false)
+        return
+      }
+
+      // Arrow Left / Left key: select Cancel
+      if (keyCode === 37 || e.key === 'ArrowLeft' || e.key === 'Left') {
+        e.preventDefault()
+        e.stopPropagation()
+        setActiveBtn('cancel')
+        setFocus('EXIT_DIALOG_CANCEL')
+        cancelButtonRef.current?.focus()
+        return
+      }
+
+      // Arrow Right / Right key: select Exit
+      if (keyCode === 39 || e.key === 'ArrowRight' || e.key === 'Right') {
+        e.preventDefault()
+        e.stopPropagation()
+        setActiveBtn('exit')
+        setFocus('EXIT_DIALOG_CONFIRM')
+        exitButtonRef.current?.focus()
+        return
+      }
+
+      // Enter / OK (13 / 28): execute active button
+      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+        if (activeBtn === 'exit') {
+          handleExit()
+        } else {
+          onOpenChange(false)
+        }
+        return
+      }
+    }
+
+    window.addEventListener('keydown', handleDialogKeyDown, true)
+    return () => window.removeEventListener('keydown', handleDialogKeyDown, true)
+  }, [open, activeBtn, onOpenChange])
+
+  const isCancelFocused = cancelFocused || activeBtn === 'cancel'
+  const isExitFocused = exitFocused || activeBtn === 'exit'
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent showCloseButton={false} className="max-w-md border border-zinc-800 bg-zinc-900/95 backdrop-blur-xl p-6 rounded-2xl shadow-2xl">
+        <FocusContext.Provider value={dialogFocusKey}>
+          <div ref={dialogRef} className="flex flex-col gap-4">
+            <DialogHeader className="gap-2">
+              <DialogTitle className="text-xl font-bold text-white">Exit Mao</DialogTitle>
+              <DialogDescription className="text-sm text-zinc-400">
+                Are you sure you want to exit the application?
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="mt-4 flex flex-row justify-end gap-3 bg-transparent p-0 border-t-0">
+              <Button
+                ref={(el) => {
+                  cancelRef.current = el
+                  cancelButtonRef.current = el
+                }}
+                variant="secondary"
+                tabIndex={0}
+                onClick={() => onOpenChange(false)}
+                className={cn(
+                  'px-6 py-2 text-sm font-medium transition-all cursor-pointer',
+                  isCancelFocused && 'ring-2 ring-white ring-offset-2 ring-offset-zinc-900 bg-white text-black'
+                )}
+              >
+                Cancel
+              </Button>
+              <Button
+                ref={(el) => {
+                  exitRef.current = el
+                  exitButtonRef.current = el
+                }}
+                variant="destructive"
+                tabIndex={0}
+                onClick={handleExit}
+                className={cn(
+                  'px-6 py-2 text-sm font-medium bg-red-600 hover:bg-red-700 text-white transition-all cursor-pointer',
+                  isExitFocused && 'ring-2 ring-white ring-offset-2 ring-offset-zinc-900 bg-red-500'
+                )}
+              >
+                Exit
+              </Button>
+            </DialogFooter>
+          </div>
+        </FocusContext.Provider>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 const RootLayout = () => {
   const { type } = useHeaderContext()
   const { data: unmatchedData } = useGetUnmatchedMedia({
     query: { limit: 1 },
   })
   const totalUnmatched = unmatchedData?.total || 0
+  const [exitDialogOpen, setExitDialogOpen] = useState(false)
 
   const { ref: headerFocusRef, focusKey: headerFocusKey } = useFocusable({
     focusKey: 'NAV_HEADER',
@@ -91,11 +297,26 @@ const RootLayout = () => {
     return cleanup
   }, [])
 
+  useEffect(() => {
+    const handleRequestExit = () => {
+      setExitDialogOpen(true)
+    }
+    window.addEventListener('mao:request-exit', handleRequestExit)
+    return () => window.removeEventListener('mao:request-exit', handleRequestExit)
+  }, [])
+
   // Guarantee default focus whenever navigating between routes or returning via Back button
   useEffect(() => {
+    if (exitDialogOpen) return
+
     const timer = setTimeout(() => {
       const cleanPath = pathname.replace(/\/+$/, '') || '/'
       if (cleanPath === '/') {
+        const { focusKey: savedFocus } = getSavedHomeScroll()
+        if (savedFocus && savedFocus !== 'HERO_SPOTLIGHT') {
+          // Home route restores its own saved card focus once rendered
+          return
+        }
         if (doesFocusableExist('HERO_SPOTLIGHT')) {
           setFocus('HERO_SPOTLIGHT')
         } else if (doesFocusableExist('NAV_HOME')) {
@@ -108,7 +329,7 @@ const RootLayout = () => {
       }
     }, 60)
     return () => clearTimeout(timer)
-  }, [pathname])
+  }, [exitDialogOpen, pathname])
 
   return (
     <>
@@ -159,6 +380,7 @@ const RootLayout = () => {
         )}
       />
       <Outlet />
+      <ExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />
     </>
   )
 }

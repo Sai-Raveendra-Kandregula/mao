@@ -165,3 +165,16 @@
   outline: none !important;
   box-shadow: none !important;
 }
+
+@keyframes homeFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-home-fade-in {
+  animation: homeFadeIn 0.35s ease-out both;
+}

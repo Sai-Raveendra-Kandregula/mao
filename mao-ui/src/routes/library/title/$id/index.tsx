@@ -6,8 +6,7 @@ import { ScrollArea } from '#components/ui/scroll-area'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '#components/ui/dialog'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useHeaderContext } from '../../../../context/header'
-import { useEffect, useRef, useState } from 'react'
-import { motion } from 'motion/react'
+import { useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
@@ -68,11 +67,20 @@ function RouteComponent() {
 
   const [isReady, setIsReady] = useState(false)
 
+  // Ensure title page always starts cleanly at the top of the viewport
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+    const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]') || document.querySelector('[data-slot="scroll-area-viewport"]')
+    if (viewport) {
+      viewport.scrollTop = 0
+    }
+  }, [id])
+
   useEffect(() => {
     // Wait for the 0.75s backdrop layout transition to complete before rendering and fading in title info
     const timer = setTimeout(() => {
       setIsReady(true)
-    }, 750)
+    }, 800)
     return () => clearTimeout(timer)
   }, [])
 
@@ -158,15 +166,18 @@ function RouteComponent() {
           className="h-screen min-h-0 w-full overflow-x-hidden"
           viewportClassName="snap-y snap-mandatory scroll-smooth"
         >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: isReady ? 1 : 0 }}
-            transition={{ duration: 0.35, ease: 'easeOut' }}
-            className="flex min-h-screen w-full flex-col items-stretch justify-center overflow-x-hidden *:px-30"
+          <div
+            className={cn(
+              "flex min-h-screen w-full flex-col items-stretch justify-center overflow-x-hidden *:px-30",
+              "transition-opacity duration-500 ease-out",
+              isReady ? "opacity-100" : "opacity-0 pointer-events-none"
+            )}
           >
             {/* Hero Section */}
             <div
               ref={heroRef}
+              id="title-hero"
+              data-hero="true"
               className={cn(
                 'grid h-screen grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 py-16 snap-start snap-always',
                 'bg-linear-to-t from-black/75 to-75% to-transparent',
@@ -269,7 +280,7 @@ function RouteComponent() {
                     onFocus={() => {
                       const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
                       if (viewport && viewport.scrollTop > 50) {
-                        heroRef.current?.scrollIntoView({ behavior: isWebOS() ? 'instant' : 'smooth', block: 'start' })
+                        heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                       }
                     }}
                   >
@@ -384,7 +395,7 @@ function RouteComponent() {
 
             {/* Bottom Section: Top Cast & Details (deferred until transition completes) */}
             {isReady && (
-              <div className="bg-black/75 pb-20 pt-6 snap-start">
+              <div className="bg-black/75 pb-20 pt-6 snap-start animate-in fade-in duration-500">
                 {/* Cast Carousel */}
                 {(title_info.cast || []).length > 0 && (
                   <div className="mb-12">
@@ -527,7 +538,7 @@ function RouteComponent() {
                 </details>
               </div>
             )}
-          </motion.div>
+          </div>
         </ScrollArea>
       </div>
     </div>

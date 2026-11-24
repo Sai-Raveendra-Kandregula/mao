@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import {
   Clock,
   Calendar,
@@ -24,11 +24,13 @@ import type { MovieSummary } from '../api/generated/types/MovieSummary'
 import { ScrollArea } from '#components/ui/scroll-area'
 import { MovieItem } from '#components/mao/movie-item'
 import { isWebOS, useIsWebOS } from '#lib/platform'
+import { getSavedHomeScroll } from '#lib/scroll-memory'
 import {
   useFocusable,
   FocusContext,
+  setFocus,
+  doesFocusableExist,
 } from '#lib/spatial-navigation'
-import { useOptionalCarousel } from '#components/ui/carousel'
 import { HeroSpotlight } from './-home/spotlight'
 
 export const Route = createFileRoute('/')({
@@ -92,6 +94,60 @@ function Index() {
     recentlyReleased.length > 0 ||
     topRated.length > 0
 
+  const { scrollTop: savedScroll, focusKey: savedFocus } = getSavedHomeScroll()
+
+  // Offload heavy curated sections from the first paint
+  const [isReady, setIsReady] = useState(false)
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+
+  // Attach ref and restore scroll position immediately before paint
+  const setScrollRef = (el: HTMLDivElement | null) => {
+    scrollContainerRef.current = el
+    if (el && savedScroll > 0) {
+      el.scrollTop = savedScroll
+    }
+  }
+
+  // Restore scroll position synchronously before browser paint
+  useLayoutEffect(() => {
+    if (savedScroll > 0) {
+      const el = scrollContainerRef.current || document.getElementById('home-scroll-container')
+      if (el) {
+        el.scrollTop = savedScroll
+      }
+    }
+  }, [savedScroll])
+
+  // Mount below-the-fold content right after the first paint
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsReady(true)
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [])
+
+  // Re-verify and maintain scroll position when ready
+  useEffect(() => {
+    if (isReady && savedScroll > 0) {
+      const el = scrollContainerRef.current || document.getElementById('home-scroll-container')
+      if (el && Math.abs(el.scrollTop - savedScroll) > 5) {
+        el.scrollTop = savedScroll
+      }
+    }
+  }, [isReady, savedScroll])
+
+  // Once rendered, focusable takes charge and restores card focus
+  useEffect(() => {
+    if (isReady && savedFocus) {
+      const timer = setTimeout(() => {
+        if (doesFocusableExist(savedFocus)) {
+          setFocus(savedFocus)
+        }
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [isReady, savedFocus])
+
   useEffect(() => {
     setHeaderType('floating')
     return () => {
@@ -127,62 +183,72 @@ function Index() {
           </div>
         )}
 
-        {/* Curated Sections */}
-        <div className="flex flex-col gap-10">
-          {/* Recently Added Section */}
-          <HomeMovieSection
-            title="Recently Added"
-            icon={<Clock className="h-5 w-5 text-amber-400" />}
-            movies={recentlyAdded}
-            isLoading={isRecentlyAddedLoading}
-            viewMoreSearch={{ sort: 'recently_added' }}
-          />
-
-          {/* Recently Released Section */}
-          <HomeMovieSection
-            title="Recently Released"
-            icon={<Calendar className="h-5 w-5 text-amber-400" />}
-            movies={recentlyReleased}
-            isLoading={isRecentlyReleasedLoading}
-            viewMoreSearch={{ sort: 'recently_released' }}
-          />
-
-          {/* Top Rated Section */}
-          <HomeMovieSection
-            title="Top Rated"
-            icon={<Sparkles className="h-5 w-5 text-amber-400" />}
-            movies={topRated}
-            isLoading={isTopRatedLoading}
-            viewMoreSearch={{ sort: 'rating' }}
-            showRating
-          />
-
-          {/* Discover by Genre Section */}
-          <HomeMovieSection
-            title="Discover by Genre"
-            icon={<Compass className="h-5 w-5 text-amber-400" />}
-            movies={genreMovies}
-            isLoading={isGenreMoviesLoading}
-            viewMoreSearch={selectedGenres.length > 0 ? { genre: selectedGenres } : undefined}
-          >
-            {/* Genre Pills */}
-            {genres.length > 0 && (
-              <GenrePillsContainer
-                genres={genres}
-                selectedGenres={selectedGenres}
-                onToggleGenre={(genre) => {
-                  setSelectedGenres((prev) => {
-                    const exists = prev.includes(genre)
-                    if (exists) {
-                      if (prev.length === 1) return prev
-                      return prev.filter((g) => g !== genre)
-                    }
-                    return [...prev, genre]
-                  })
-                }}
+        {/* Curated Sections Container with Pre-allocated Space */}
+        <div
+          className="relative min-w-0 min-h-[2200px]"
+          style={{
+            containIntrinsicSize: '1px 2200px',
+            contentVisibility: isReady ? 'visible' : 'auto',
+          }}
+        >
+          {isReady && (
+            <div className="flex flex-col gap-10 animate-home-fade-in">
+              {/* Recently Added Section */}
+              <HomeMovieSection
+                title="Recently Added"
+                icon={<Clock className="h-5 w-5 text-amber-400" />}
+                movies={recentlyAdded}
+                isLoading={isRecentlyAddedLoading}
+                viewMoreSearch={{ sort: 'recently_added' }}
               />
-            )}
-          </HomeMovieSection>
+
+              {/* Recently Released Section */}
+              <HomeMovieSection
+                title="Recently Released"
+                icon={<Calendar className="h-5 w-5 text-amber-400" />}
+                movies={recentlyReleased}
+                isLoading={isRecentlyReleasedLoading}
+                viewMoreSearch={{ sort: 'recently_released' }}
+              />
+
+              {/* Top Rated Section */}
+              <HomeMovieSection
+                title="Top Rated"
+                icon={<Sparkles className="h-5 w-5 text-amber-400" />}
+                movies={topRated}
+                isLoading={isTopRatedLoading}
+                viewMoreSearch={{ sort: 'rating' }}
+                showRating
+              />
+
+              {/* Discover by Genre Section */}
+              <HomeMovieSection
+                title="Discover by Genre"
+                icon={<Compass className="h-5 w-5 text-amber-400" />}
+                movies={genreMovies}
+                isLoading={isGenreMoviesLoading}
+                viewMoreSearch={selectedGenres.length > 0 ? { genre: selectedGenres } : undefined}
+              >
+                {/* Genre Pills */}
+                {genres.length > 0 && (
+                  <GenrePillsContainer
+                    genres={genres}
+                    selectedGenres={selectedGenres}
+                    onToggleGenre={(genre) => {
+                      setSelectedGenres((prev) => {
+                        const exists = prev.includes(genre)
+                        if (exists) {
+                          if (prev.length === 1) return prev
+                          return prev.filter((g) => g !== genre)
+                        }
+                        return [...prev, genre]
+                      })
+                    }}
+                  />
+                )}
+              </HomeMovieSection>
+            </div>
+          )}
         </div>
       </main>
     </>
@@ -190,7 +256,11 @@ function Index() {
 
   if (isTV) {
     return (
-      <div className="relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scrollbar-none scroll-smooth transform-gpu">
+      <div
+        id="home-scroll-container"
+        ref={setScrollRef}
+        className="relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scrollbar-none transform-gpu"
+      >
         {content}
       </div>
     )
@@ -198,7 +268,9 @@ function Index() {
 
   return (
     <ScrollArea
-      viewportClassName="scroll-smooth"
+      id="home-scroll-container"
+      viewportRef={setScrollRef}
+      viewportClassName="scroll-auto"
       className="relative h-screen w-full overflow-x-hidden text-white"
     >
       {content}
@@ -293,19 +365,13 @@ function GenrePillsContainer({
 
 function ViewMoreCard({
   viewMoreSearch,
-  index,
+  index: _index,
 }: {
   viewMoreSearch: { sort?: GetMoviesSortKey; genre?: string[] }
   index?: number
 }) {
   const navigate = useNavigate()
-  const carousel = useOptionalCarousel()
   const { ref, focused } = useFocusable({
-    onFocus: () => {
-      if (carousel?.api && typeof index === 'number') {
-        carousel.api.scrollTo(index)
-      }
-    },
     onEnterPress: () => {
       navigate({ to: '/library', search: viewMoreSearch })
     },
@@ -316,7 +382,7 @@ function ViewMoreCard({
       ref.current.scrollIntoView({
         behavior: 'smooth',
         block: 'center',
-        inline: 'nearest',
+        inline: 'start',
       })
     }
   }, [focused, ref])
@@ -426,6 +492,7 @@ function HomeMovieSection({
               opts={{
                 align: 'start',
                 dragFree: true,
+                watchFocus: false,
               }}
               className="w-full max-w-screen"
             >
