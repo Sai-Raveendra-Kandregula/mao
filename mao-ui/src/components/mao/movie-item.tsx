@@ -4,8 +4,11 @@ import { cn } from "cn"
 import { Film, Star } from "lucide-react"
 import { useFocusable } from "#lib/spatial-navigation"
 import { useOptionalCarousel } from "#components/ui/carousel"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { motion } from "motion/react"
+import { useQueryClient } from "@tanstack/react-query"
+import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
+import { isWebOS } from "#lib/platform"
 
 export function MovieItem({
     movie,
@@ -27,23 +30,34 @@ export function MovieItem({
     from : string
 }) {
     const navigate = useNavigate()
+    const queryClient = useQueryClient()
     const carousel = useOptionalCarousel()
+    const lastNavRef = useRef(0)
+
+    const handleNavigate = () => {
+        const now = Date.now()
+        if (now - lastNavRef.current < 400) return
+        lastNavRef.current = now
+        navigate({ to: '/library/title/$id', params: { id: String(movie.id) }, search: { fromTrigger: from } })
+    }
+
     const { ref, focused } = useFocusable({
         onFocus: () => {
             onHoverMovie?.(movie)
+            queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
             if (carousel?.api && typeof index === 'number') {
                 carousel.api.scrollTo(index)
             }
         },
         onEnterPress: () => {
-            navigate({ to: '/library/title/$id', params: { id: String(movie.id) }, search: {fromTrigger : from} })
+            handleNavigate()
         },
     })
 
     useEffect(() => {
         if (focused && ref.current) {
             ref.current.scrollIntoView({
-                behavior: 'smooth',
+                behavior: isWebOS() ? 'instant' : 'smooth',
                 block: 'center',
                 inline: 'nearest',
             })
@@ -56,13 +70,20 @@ export function MovieItem({
             ref={ref}
             to="/library/title/$id"
             params={{ id: String(movie.id) }}
-            onMouseEnter={() => onHoverMovie?.(movie)}
+            search={{ fromTrigger: from }}
+            onClick={(e) => {
+                e.preventDefault()
+                handleNavigate()
+            }}
+            onMouseEnter={() => {
+                onHoverMovie?.(movie)
+                queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
+            }}
             className={cn(
                 "group block select-none focus:outline-none!",
                 "will-change-transform transition-transform duration-250 ease-out transform-gpu",
                 "focus:scale-104",
             )}
-            search={{fromTrigger : from}}
             preload={prefetch ? "intent" : prefetch}
         >
             {/* Poster Card Container */}
@@ -76,7 +97,7 @@ export function MovieItem({
             >
                 {posterUrl ? (
                     <motion.img
-                        layout
+                        layout={focused}
                         layoutId={`title-${from}-${movie.id}-bg`}
                         src={posterUrl}
                         alt={movie.title}

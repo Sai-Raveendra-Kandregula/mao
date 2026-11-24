@@ -177,7 +177,7 @@ function RouteComponent() {
   }
 
   const handleBack = () => {
-    navigate({ to: '..' })
+    navigate({ to: '..', search: s=>s })
   }
 
   const applySubtitleTrack = (video: HTMLVideoElement | null, trackId: number | undefined) => {
@@ -431,7 +431,7 @@ function RouteComponent() {
   const handleSelectSubtitle = (trackId?: number) => {
     navigate({
       search: (prev) => {
-        const next: PlaySearchParams = { ...prev, mediaId: selectedMediaId }
+        const next = { ...prev, mediaId: selectedMediaId }
         if (trackId !== undefined) {
           next.sub = trackId
         } else {

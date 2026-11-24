@@ -14,7 +14,6 @@ import { useSyncMovieById } from '../../../../api/generated/hooks/useSyncMovieBy
 import { LinkButton } from '#components/linkbutton'
 import { useTitleContext } from '../../../../context/title'
 import { isWebOS } from '#lib/platform'
-import { motion } from 'motion/react'
 
 export const Route = createFileRoute('/library/title/$id/')({
   component: RouteComponent,
@@ -67,10 +66,10 @@ function RouteComponent() {
   const mountTimeRef = useRef(Date.now())
 
   useEffect(() => {
-    // Delay focus to prevent click/Enter events from home screen propagating into Play
+    // Delay focus slightly to prevent click/Enter events from home screen propagating into Play
     const timer = setTimeout(() => {
       playButtonRef.current?.focus()
-    }, 200)
+    }, 40)
     return () => clearTimeout(timer)
   }, [])
 

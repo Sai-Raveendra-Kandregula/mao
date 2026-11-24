@@ -13,6 +13,7 @@ import {
   ROOT_FOCUS_KEY,
 } from '@noriginmedia/norigin-spatial-navigation'
 import { router } from '../router'
+import { isWebOS } from './platform'
 
 export {
   useFocusable,
@@ -80,37 +81,44 @@ export function initSpatialNavigation(): () => void {
         return
       }
 
-      if (keyCode === 461) {
-        e.preventDefault()
-        const currentPath = window.location.pathname.replace(/\/+$/, '')
+      e.preventDefault()
+      const currentPath = window.location.pathname.replace(/\/+$/, '')
 
-        // If at root '/' or empty, exit the webOS app
-        if (!currentPath || currentPath === '') {
+      // If at root '/' or empty, exit the webOS app (on 461)
+      if (!currentPath || currentPath === '') {
+        if (keyCode === 461) {
           const webos = (window as any).webOS
           if (webos && typeof webos.platformBack === 'function') {
             webos.platformBack()
           } else {
             window.close()
           }
-          return
-        }
-
-        // In webOS, always navigate to parent '..' instead of last opened browser history
-        if (currentPath.endsWith('/play')) {
-          const parent = currentPath.replace(/\/play$/, '')
-          router.navigate({ to: parent as any })
-        } else {
-          router.navigate({ to: '/' })
-          setTimeout(() => {
-            if (doesFocusableExist('HERO_SPOTLIGHT')) {
-              setFocus('HERO_SPOTLIGHT')
-            } else if (doesFocusableExist('NAV_HOME')) {
-              setFocus('NAV_HOME')
-            }
-          }, 60)
         }
         return
       }
+
+      // In webOS, navigate to parent for video player
+      if (currentPath.endsWith('/play')) {
+        const parent = currentPath.replace(/\/play$/, '')
+        router.navigate({ to: parent as any })
+        return
+      }
+
+      // Pop history back so previous page and scroll position are preserved smoothly
+      if (window.history.length > 1) {
+        router.history.back()
+      } else {
+        router.navigate({ to: '/' })
+      }
+
+      setTimeout(() => {
+        if (doesFocusableExist('HERO_SPOTLIGHT')) {
+          setFocus('HERO_SPOTLIGHT')
+        } else if (doesFocusableExist('NAV_HOME')) {
+          setFocus('NAV_HOME')
+        }
+      }, 50)
+      return
     }
 
     // Remote navigation fallback: If D-pad is pressed but no element is currently focused
@@ -149,18 +157,20 @@ export function initSpatialNavigation(): () => void {
     const target = e.target as HTMLElement | null
     if (!target || typeof target.scrollIntoView !== 'function') return
 
+    const scrollBehavior = isWebOS() ? 'instant' : 'smooth'
+
     if (target.closest('header')) {
       const scrollContainer = document.querySelector('[data-slot="scroll-area-viewport"]') || document.querySelector('main')?.parentElement
       if (scrollContainer && typeof scrollContainer.scrollTo === 'function') {
-        scrollContainer.scrollTo({ top: 0, behavior: 'smooth' })
+        scrollContainer.scrollTo({ top: 0, behavior: scrollBehavior })
       } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' })
+        window.scrollTo({ top: 0, behavior: scrollBehavior })
       }
       return
     }
 
     target.scrollIntoView({
-      behavior: 'smooth',
+      behavior: scrollBehavior,
       block: 'center',
       inline: 'nearest',
     })

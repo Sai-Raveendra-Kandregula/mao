@@ -1,9 +1,12 @@
 import { useFocusable } from "@noriginmedia/norigin-spatial-navigation"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { AnimatePresence, motion } from "motion/react"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
+import { useQueryClient } from "@tanstack/react-query"
+import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
+import { isWebOS } from "#lib/platform"
 
 export function HeroSpotlight({
     movie,
@@ -13,10 +16,23 @@ export function HeroSpotlight({
     backdropUrl: string
 }) {
     const navigate = useNavigate()
+    const queryClient = useQueryClient()
+    const lastNavRef = useRef(0)
+
+    const handleNavigate = () => {
+        const now = Date.now()
+        if (now - lastNavRef.current < 400) return
+        lastNavRef.current = now
+        navigate({ to: '/library/title/$id', params: { id: movie.id.toString() }, search: { fromTrigger: 'spotlight' } })
+    }
+
     const { ref, focused, focusSelf } = useFocusable({
         focusKey: 'HERO_SPOTLIGHT',
+        onFocus: () => {
+            queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
+        },
         onEnterPress: () => {
-            navigate({ to: '/library/title/$id', params: { id: movie.id.toString() }, search: { fromTrigger: 'spotlight' } })
+            handleNavigate()
         },
     })
 
@@ -27,7 +43,8 @@ export function HeroSpotlight({
     useEffect(() => {
         if (focused && ref.current) {
             ref.current.scrollIntoView({
-                behavior: 'smooth',
+                // behavior: isWebOS() ? 'instant' : 'smooth',
+                behavior: isWebOS() ? 'instant' : 'smooth',
                 block: 'center',
                 inline: 'nearest',
             })
@@ -44,6 +61,10 @@ export function HeroSpotlight({
                 to="/library/title/$id"
                 params={{ id: movie.id.toString() }}
                 search={{ fromTrigger: 'spotlight' }}
+                onClick={(e) => {
+                    e.preventDefault()
+                    handleNavigate()
+                }}
                 tabIndex={1}
                 className={cn(
                     'mb-4 box-border w-full min-h-[65vh] flex flex-col justify-end p-12 relative',
@@ -54,7 +75,7 @@ export function HeroSpotlight({
                 )}
             >
                 <motion.img
-                    layout
+                    layout={focused}
                     layoutId={`title-spotlight-${movie.id}-bg`}
                     src={backdropUrl}
                     decoding="async"
@@ -62,31 +83,29 @@ export function HeroSpotlight({
                     className="absolute -z-1 right-0 top-0 bottom-0 h-full w-3/4 object-cover"
                 />
 
-                <AnimatePresence mode="popLayout">
-                    {movie.images?.logo_url ? (
-                        <motion.img
-                            key={movie.title}
-                            src={movie.images.logo_url}
-                            alt={movie.title}
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.25, ease: 'easeOut' }}
-                            className="my-5 max-h-26 max-w-xs object-contain object-left drop-shadow-xl md:max-h-32 md:max-w-md"
-                        />
-                    ) : (
-                        <motion.h1
-                            key={movie.title}
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.25, ease: 'easeOut' }}
-                            className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl"
-                        >
-                            {movie.title}
-                        </motion.h1>
-                    )}
-                </AnimatePresence>
+                {movie.images?.logo_url ? (
+                    <motion.img
+                        key={movie.title}
+                        src={movie.images.logo_url}
+                        alt={movie.title}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.25, ease: 'easeOut' }}
+                        className="my-5 max-h-26 max-w-xs object-contain object-left drop-shadow-xl md:max-h-32 md:max-w-md"
+                    />
+                ) : (
+                    <motion.h1
+                        key={movie.title}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.25, ease: 'easeOut' }}
+                        className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl"
+                    >
+                        {movie.title}
+                    </motion.h1>
+                )}
 
                 <p className="relative z-1 mt-4 line-clamp-3 max-w-2xl leading-relaxed text-zinc-300/90 text-sm md:text-base">
                     {movie.overview}
