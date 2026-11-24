@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,10 @@ type Session struct {
 	ID              string
 	ClientKey       string
 	MediaFileID     int
+	MovieID         int
+	ProfileID       int
+	AudioTrackID    *int
+	SubtitleTrackID *int
 	FilePath        string
 	AudioIndex      int
 	StartSeconds    float64
@@ -32,17 +37,27 @@ type Session struct {
 	Cmd             *exec.Cmd
 	Cancel          context.CancelFunc
 	LastAccess      time.Time
+	LastProgress    time.Time
 	Ready           chan struct{}
 	Err             error
 	mu              sync.Mutex
 	done            bool
 }
 
+type ProgressCallback func(ctx context.Context, profileID, movieID, mediaFileID int, audioTrackID, subTrackID *int, positionSeconds, durationSeconds int)
+
 // Manager manages active HLS streaming sessions and subtitle extractions.
 type Manager struct {
-	sessions map[string]*Session
-	mu       sync.Mutex
-	baseDir  string
+	sessions   map[string]*Session
+	mu         sync.Mutex
+	baseDir    string
+	progressCb ProgressCallback
+}
+
+func (m *Manager) SetProgressCallback(cb ProgressCallback) {
+	m.mu.Lock()
+	m.progressCb = cb
+	m.mu.Unlock()
 }
 
 // NewManager creates a new stream manager and starts the background cleanup task.
@@ -66,7 +81,19 @@ func hashKey(s string) string {
 
 // GetOrCreateSession gets or creates an HLS remuxing session for the given client, media file, and audio track.
 // Enforces a single active session policy per Client (IP + User-Agent).
-func (m *Manager) GetOrCreateSession(clientKey string, mediaFileID int, filePath string, audioIndex int, startSeconds float64, durationSeconds float64, videoCodec string) (*Session, error) {
+func (m *Manager) GetOrCreateSession(
+	clientKey string,
+	mediaFileID int,
+	movieID int,
+	profileID int,
+	audioTrackID *int,
+	subTrackID *int,
+	filePath string,
+	audioIndex int,
+	startSeconds float64,
+	durationSeconds float64,
+	videoCodec string,
+) (*Session, error) {
 	clientHash := hashKey(clientKey)
 	sessionID := fmt.Sprintf("c%s_m%d_a%d_s%d", clientHash, mediaFileID, audioIndex, int(startSeconds))
 
@@ -113,6 +140,10 @@ func (m *Manager) GetOrCreateSession(clientKey string, mediaFileID int, filePath
 		ID:              sessionID,
 		ClientKey:       clientKey,
 		MediaFileID:     mediaFileID,
+		MovieID:         movieID,
+		ProfileID:       profileID,
+		AudioTrackID:    audioTrackID,
+		SubtitleTrackID: subTrackID,
 		FilePath:        filePath,
 		AudioIndex:      audioIndex,
 		StartSeconds:    startSeconds,
@@ -121,6 +152,7 @@ func (m *Manager) GetOrCreateSession(clientKey string, mediaFileID int, filePath
 		Dir:             sessionDir,
 		Cancel:          cancel,
 		LastAccess:      time.Now(),
+		LastProgress:    time.Now(),
 		Ready:           make(chan struct{}),
 	}
 	m.sessions[sessionID] = session
@@ -194,6 +226,7 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		"-avoid_negative_ts", "make_zero",
 		"-f", "hls",
 		"-hls_time", "4",
+		"-hls_playlist_type", "event",
 		"-hls_list_size", "0",
 		"-hls_flags", "independent_segments+temp_file",
 		"-hls_segment_type", "fmp4",
@@ -218,14 +251,16 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		return
 	}
 
-	// Poll for init.mp4
+	// Poll for init.mp4 and stream.m3u8
 	go func() {
 		initPath := filepath.Join(s.Dir, "init.mp4")
+		m3u8Path := filepath.Join(s.Dir, "stream.m3u8")
 
 		for i := 0; i < 50; i++ {
-			if fileExists(initPath) {
-				// Ensure init.mp4 has non-zero size
-				if fi, err := os.Stat(initPath); err == nil && fi.Size() > 0 {
+			if fileExists(initPath) && fileExists(m3u8Path) {
+				fi1, err1 := os.Stat(initPath)
+				fi2, err2 := os.Stat(m3u8Path)
+				if err1 == nil && fi1.Size() > 0 && err2 == nil && fi2.Size() > 0 {
 					select {
 					case <-s.Ready:
 					default:
@@ -255,6 +290,36 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 	}
 }
 
+func (s *Session) calculateSegmentPosition(segIndex int) int {
+	content, err := os.ReadFile(filepath.Join(s.Dir, "stream.m3u8"))
+	if err != nil {
+		return int(s.StartSeconds) + segIndex*4
+	}
+	lines := strings.Split(string(content), "\n")
+	var total float64
+	var currDur float64
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#EXTINF:") {
+			parts := strings.Split(strings.TrimPrefix(line, "#EXTINF:"), ",")
+			if len(parts) > 0 {
+				if d, err := strconv.ParseFloat(parts[0], 64); err == nil {
+					currDur = d
+				}
+			}
+		} else if strings.HasSuffix(line, ".m4s") {
+			var idx int
+			if n, _ := fmt.Sscanf(line, "segment_%04d.m4s", &idx); n == 1 {
+				if idx == segIndex {
+					return int(s.StartSeconds + total)
+				}
+			}
+			total += currDur
+		}
+	}
+	return int(s.StartSeconds + total)
+}
+
 // ServeSessionFile serves a stream playlist, init segment, or media segment file.
 func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 	m.mu.Lock()
@@ -273,74 +338,102 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 	cleanName := filepath.Base(fileName)
 	targetPath := filepath.Join(session.Dir, cleanName)
 
+	if m.progressCb != nil && session.ProfileID > 0 && session.MovieID > 0 {
+		var segIndex int
+		if n, _ := fmt.Sscanf(cleanName, "segment_%04d.m4s", &segIndex); n == 1 {
+			now := time.Now()
+			session.mu.Lock()
+			shouldUpdate := now.Sub(session.LastProgress) >= 8*time.Second
+			if shouldUpdate {
+				session.LastProgress = now
+			}
+			session.mu.Unlock()
+
+			if shouldUpdate {
+				pos := session.calculateSegmentPosition(segIndex)
+				dur := int(session.DurationSeconds)
+				profID := session.ProfileID
+				movID := session.MovieID
+				mfID := session.MediaFileID
+				aID := session.AudioTrackID
+				sID := session.SubtitleTrackID
+				go m.progressCb(context.Background(), profID, movID, mfID, aID, sID, pos, dur)
+			}
+		}
+	}
+
 	if strings.HasSuffix(cleanName, ".m3u8") {
 		c.Header("Content-Type", "application/vnd.apple.mpegurl")
 		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
 		c.Header("Access-Control-Allow-Origin", "*")
 
 		remaining := session.DurationSeconds - session.StartSeconds
-		if remaining <= 0 {
-			// Fallback to FFmpeg's generated m3u8 if duration is unknown
-			if !fileExists(targetPath) {
-				for i := 0; i < 100; i++ {
-					session.mu.Lock()
-					isRunning := !session.done
-					session.mu.Unlock()
-					if !isRunning {
-						break
-					}
-					select {
-					case <-c.Request.Context().Done():
-						return
-					case <-time.After(100 * time.Millisecond):
-					}
-					if fileExists(targetPath) {
-						break
-					}
-				}
-			}
-			content, err := os.ReadFile(targetPath)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read playlist"})
-				return
-			}
-			manifest := string(content)
-			manifest = strings.ReplaceAll(manifest, "TIME_OFFSET", "TIME-OFFSET")
+		if remaining > 0 {
+			const segDuration = 4.0
+			var sb strings.Builder
+			sb.WriteString("#EXTM3U\n")
+			sb.WriteString("#EXT-X-VERSION:7\n")
+			sb.WriteString("#EXT-X-TARGETDURATION:12\n")
+			sb.WriteString("#EXT-X-MEDIA-SEQUENCE:0\n")
+			sb.WriteString("#EXT-X-PLAYLIST-TYPE:VOD\n")
+			sb.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")
+			sb.WriteString("#EXT-X-MAP:URI=\"init.mp4\"\n")
 
-			session.mu.Lock()
-			isDone := session.done
-			session.mu.Unlock()
+			numFull := int(remaining / segDuration)
+			remainder := remaining - float64(numFull)*segDuration
 
-			if isDone && !strings.Contains(manifest, "#EXT-X-ENDLIST") {
-				manifest += "\n#EXT-X-ENDLIST\n"
+			for i := 0; i < numFull; i++ {
+				sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", segDuration, i))
 			}
+			if remainder > 0.05 {
+				sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", remainder, numFull))
+			}
+			sb.WriteString("#EXT-X-ENDLIST\n")
 
-			c.String(http.StatusOK, manifest)
+			c.String(http.StatusOK, sb.String())
 			return
 		}
 
-		const segDuration = 4.0
-		var sb strings.Builder
-		sb.WriteString("#EXTM3U\n")
-		sb.WriteString("#EXT-X-VERSION:7\n")
-		sb.WriteString("#EXT-X-TARGETDURATION:5\n")
-		sb.WriteString("#EXT-X-MEDIA-SEQUENCE:0\n")
-		sb.WriteString("#EXT-X-PLAYLIST-TYPE:VOD\n")
-		sb.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")
-		sb.WriteString("#EXT-X-MAP:URI=\"init.mp4\"\n")
-
-		numFull := int(remaining / segDuration)
-		remainder := remaining - float64(numFull)*segDuration
-
-		for i := 0; i < numFull; i++ {
-			sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", segDuration, i))
+		if !fileExists(targetPath) {
+			for i := 0; i < 100; i++ {
+				session.mu.Lock()
+				isRunning := !session.done
+				session.mu.Unlock()
+				if !isRunning {
+					break
+				}
+				select {
+				case <-c.Request.Context().Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
+				if fileExists(targetPath) {
+					break
+				}
+			}
 		}
-		if remainder > 0.05 {
-			sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", remainder, numFull))
-		}
-		sb.WriteString("#EXT-X-ENDLIST\n")
 
-		c.String(http.StatusOK, sb.String())
+		content, err := os.ReadFile(targetPath)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read playlist"})
+			return
+		}
+		manifest := string(content)
+		manifest = strings.ReplaceAll(manifest, "TIME_OFFSET", "TIME-OFFSET")
+
+		if !strings.Contains(manifest, "#EXT-X-START") {
+			manifest = strings.Replace(manifest, "#EXT-X-VERSION:7\n", "#EXT-X-VERSION:7\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n", 1)
+		}
+
+		session.mu.Lock()
+		isDone := session.done
+		session.mu.Unlock()
+
+		if isDone && !strings.Contains(manifest, "#EXT-X-ENDLIST") {
+			manifest += "\n#EXT-X-ENDLIST\n"
+		}
+
+		c.String(http.StatusOK, manifest)
 		return
 	}
 

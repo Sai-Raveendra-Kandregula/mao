@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useHeaderContext } from '../../../../context/header'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useTitleContext } from '../../../../context/title'
+import { useAuth } from '../../../../context/auth'
 import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
 import { useGetWatchProgress } from '../../../../api/generated/hooks/useGetWatchProgress'
 import { Button } from '#components/ui/button'
@@ -476,17 +477,27 @@ function RouteComponent() {
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
   const showTopRightBuffering = isPlaybackRunning && (isBuffering || isBackgroundBuffering)
 
-  const { data: watchProgressList } = useGetWatchProgress({
+  const { token } = useAuth()
+  const { data: watchProgressList, isLoading: isWatchProgressLoading } = useGetWatchProgress({
     query: { limit: 50 },
   })
   const savedProgress = watchProgressList?.find((p) => p.movie_id === Number(params.id))
 
-  // If entering without explicit timestamp param, automatically resume from saved profile progress
+  // Apply initial resume timestamp strictly ONCE on mount, NEVER mid-stream
+  const hasInitializedStartTimeRef = useRef(false)
   useEffect(() => {
-    if (search.t === undefined && savedProgress && !savedProgress.completed && savedProgress.position_seconds > 0 && streamStartTime === 0) {
-      setStreamStartTime(savedProgress.position_seconds)
+    if (hasInitializedStartTimeRef.current) return
+    if (search.t !== undefined) {
+      hasInitializedStartTimeRef.current = true
+      return
     }
-  }, [search.t, savedProgress, streamStartTime])
+    if (savedProgress !== undefined || !isWatchProgressLoading) {
+      hasInitializedStartTimeRef.current = true
+      if (savedProgress && !savedProgress.completed && savedProgress.position_seconds > 0) {
+        setStreamStartTime(savedProgress.position_seconds)
+      }
+    }
+  }, [search.t, savedProgress, isWatchProgressLoading])
 
   const [audioDialogOpen, setAudioDialogOpen] = useState(false)
   const [subtitleDialogOpen, setSubtitleDialogOpen] = useState(false)
@@ -505,9 +516,11 @@ function RouteComponent() {
 
   const selectedAudioTrackId = search.audio !== undefined
     ? search.audio
-    : activeMediaFile?.audio_codec?.[0]?.id
+    : (savedProgress?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id)
 
-  const selectedSubTrackId = search.sub
+  const selectedSubTrackId = search.sub !== undefined
+    ? search.sub
+    : (savedProgress?.subtitle_track_id ?? undefined)
 
   const selectedAudioTrackIdRef = useRef(selectedAudioTrackId)
   selectedAudioTrackIdRef.current = selectedAudioTrackId
@@ -539,45 +552,31 @@ function RouteComponent() {
       const audioToReport = audioId !== undefined ? audioId : selectedAudioTrackIdRef.current
       const subToReport = subId !== undefined ? subId : selectedSubTrackIdRef.current
 
-      updateProgressMutation.mutate(
-        {
-          body: {
-            movie_id: Number(params.id),
-            media_file_id: selectedMediaId,
-            position_seconds: posInt,
-            duration_seconds: Math.floor(effectiveDuration),
-            audio_track_id: audioToReport ?? null,
-            subtitle_track_id: subToReport ?? null,
-          },
+      updateProgressMutation.mutate({
+        body: {
+          movie_id: Number(params.id),
+          media_file_id: selectedMediaId,
+          position_seconds: posInt,
+          duration_seconds: Math.floor(effectiveDuration),
+          audio_track_id: audioToReport ?? null,
+          subtitle_track_id: subToReport ?? null,
         },
-        {
-          onSuccess: () => {
-            queryClient.invalidateQueries({
-              queryKey: [{ url: '/api/user/progress' }],
-            })
-          },
-        }
-      )
+      })
     },
-    [selectedMediaId, effectiveDuration, params.id, updateProgressMutation, queryClient]
+    [selectedMediaId, effectiveDuration, params.id, updateProgressMutation]
   )
   reportProgressRef.current = reportProgress
-
-  useEffect(() => {
-    if (!isPlaying) return
-    const interval = setInterval(() => {
-      reportProgressRef.current?.(currentMovieTimeRef.current)
-    }, 5000)
-    return () => clearInterval(interval)
-  }, [isPlaying])
 
   useEffect(() => {
     return () => {
       if (currentMovieTimeRef.current > 0) {
         reportProgressRef.current?.(currentMovieTimeRef.current, true)
       }
+      queryClient.invalidateQueries({
+        queryKey: [{ url: '/api/user/progress' }],
+      })
     }
-  }, [])
+  }, [queryClient])
 
   const selectedAudio = activeMediaFile?.audio_codec?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_codec?.[0]
   const selectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
@@ -827,14 +826,22 @@ function RouteComponent() {
     }
   }, [selectedSubTrackId, activeMediaFile])
 
-  // Construct HLS stream URL with selected audio track and start offset
+  // Construct HLS stream URL with selected audio track, subtitle, start offset, and token
+  const isReadyToPlay = search.t !== undefined || hasInitializedStartTimeRef.current || !isWatchProgressLoading
   const hlsUrl = (() => {
+    if (!isReadyToPlay) return undefined
     const params = new URLSearchParams()
     if (selectedAudioTrackId !== undefined) {
       params.set('audio', selectedAudioTrackId.toString())
     }
+    if (selectedSubTrackId !== undefined) {
+      params.set('sub', selectedSubTrackId.toString())
+    }
     if (streamStartTime > 0) {
       params.set('start', Math.floor(streamStartTime).toString())
+    }
+    if (token) {
+      params.set('token', token)
     }
     const query = params.toString() ? `?${params.toString()}` : ''
 
@@ -883,6 +890,11 @@ function RouteComponent() {
         maxBufferHole: 0.5,
         nudgeOffset: 0.1,
         nudgeMaxRetry: 10,
+        liveSyncDurationCount: 0,
+        liveSyncDuration: 0,
+        liveMaxLatencyDurationCount: 100000,
+        liveMaxLatencyDuration: 86400,
+        maxLiveSyncPlaybackRate: 1,
       })
       hlsRef.current = hls
 

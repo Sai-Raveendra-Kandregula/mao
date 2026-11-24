@@ -649,7 +649,12 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
       navigate({
         to: '/library/title/$id/play',
         params: { id: String(item.movie_id) },
-        search: { mediaId: item.media_file_id ?? undefined, t: item.position_seconds },
+        search: {
+          mediaId: item.media_file_id ?? undefined,
+          t: item.position_seconds,
+          audio: item.audio_track_id ?? undefined,
+          sub: item.subtitle_track_id ?? undefined,
+        },
       })
     },
   })
@@ -679,7 +684,12 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
           navigate({
             to: '/library/title/$id/play',
             params: { id: String(item.movie_id) },
-            search: { mediaId: item.media_file_id ?? undefined, t: item.position_seconds },
+            search: {
+              mediaId: item.media_file_id ?? undefined,
+              t: item.position_seconds,
+              audio: item.audio_track_id ?? undefined,
+              sub: item.subtitle_track_id ?? undefined,
+            },
           })
         }}
         className={cn(

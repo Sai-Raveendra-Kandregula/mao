@@ -37,11 +37,23 @@ type Server struct {
 }
 
 func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Client) *Server {
+	mgr := stream.NewManager()
+	mgr.SetProgressCallback(func(ctx context.Context, profileID, movieID, mediaFileID int, audioTrackID, subTrackID *int, positionSeconds, durationSeconds int) {
+		completed := false
+		if durationSeconds > 0 && float64(positionSeconds)/float64(durationSeconds) >= 0.90 {
+			completed = true
+		}
+		var mfIDPtr *int
+		if mediaFileID > 0 {
+			mfIDPtr = &mediaFileID
+		}
+		_ = database.SaveWatchProgress(ctx, profileID, movieID, mfIDPtr, audioTrackID, subTrackID, positionSeconds, durationSeconds, completed)
+	})
 	return &Server{
 		db:         database,
 		mediaStore: mediaStore,
 		tmdbClient: tmdbClient,
-		streamMgr:  stream.NewManager(),
+		streamMgr:  mgr,
 	}
 }
 
@@ -1209,7 +1221,26 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 			}
 		}
 	}
-	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec)
+	var movieID int
+	if mf.MovieID != nil {
+		movieID = *mf.MovieID
+	}
+	var profileID int
+	if prof := GetCurrentProfile(c); prof != nil {
+		profileID = prof.ID
+	}
+	var audioTrackIDPtr *int
+	if audioTrackID >= 0 {
+		audioTrackIDPtr = &audioTrackID
+	}
+	var subTrackIDPtr *int
+	if sStr := c.Query("sub"); sStr != "" {
+		if parsed, err := strconv.Atoi(sStr); err == nil && parsed >= 0 {
+			subTrackIDPtr = &parsed
+		}
+	}
+
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
@@ -1264,7 +1295,23 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 			}
 		}
 	}
-	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec)
+	movieID := id
+	var profileID int
+	if prof := GetCurrentProfile(c); prof != nil {
+		profileID = prof.ID
+	}
+	var audioTrackIDPtr *int
+	if audioTrackID >= 0 {
+		audioTrackIDPtr = &audioTrackID
+	}
+	var subTrackIDPtr *int
+	if sStr := c.Query("sub"); sStr != "" {
+		if parsed, err := strconv.Atoi(sStr); err == nil && parsed >= 0 {
+			subTrackIDPtr = &parsed
+		}
+	}
+
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return

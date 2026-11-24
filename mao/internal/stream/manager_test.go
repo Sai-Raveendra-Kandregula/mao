@@ -133,7 +133,7 @@ func TestServeSessionFileSyntheticVod(t *testing.T) {
 		MediaFileID:     1,
 		AudioIndex:      0,
 		StartSeconds:    10.0,
-		DurationSeconds: 22.0, // remaining = 12.0s -> 3 full segments (4s each)
+		DurationSeconds: 22.0, // remaining = 12.0s -> 3 segments
 		Dir:             filepath.Join(mgr.baseDir, sID),
 		Cancel:          func() {},
 		LastAccess:      time.Now(),
@@ -161,6 +161,9 @@ func TestServeSessionFileSyntheticVod(t *testing.T) {
 	if !strings.Contains(body, "#EXT-X-PLAYLIST-TYPE:VOD") {
 		t.Errorf("expected playlist to have VOD type, got:\n%s", body)
 	}
+	if !strings.Contains(body, "#EXT-X-TARGETDURATION:12") {
+		t.Errorf("expected playlist to have TARGETDURATION:12, got:\n%s", body)
+	}
 	if !strings.Contains(body, "#EXT-X-ENDLIST") {
 		t.Errorf("expected playlist to have ENDLIST, got:\n%s", body)
 	}
@@ -169,5 +172,65 @@ func TestServeSessionFileSyntheticVod(t *testing.T) {
 	}
 	if !strings.Contains(body, "segment_0000.m4s") || !strings.Contains(body, "segment_0001.m4s") || !strings.Contains(body, "segment_0002.m4s") {
 		t.Errorf("expected playlist to have 3 segments, got:\n%s", body)
+	}
+}
+
+func TestServeSessionFileFallbackPlaylist(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	mgr := NewManager()
+
+	client := "192.168.1.50|TestBrowser"
+	sID := "test_session_fallback"
+	s := &Session{
+		ID:              sID,
+		ClientKey:       client,
+		MediaFileID:     1,
+		AudioIndex:      0,
+		StartSeconds:    0,
+		DurationSeconds: 0, // duration unknown -> fallback to FFmpeg's stream.m3u8
+		Dir:             filepath.Join(mgr.baseDir, sID),
+		Cancel:          func() {},
+		LastAccess:      time.Now(),
+		Ready:           make(chan struct{}),
+		done:            true,
+	}
+	_ = os.MkdirAll(s.Dir, 0755)
+	defer os.RemoveAll(s.Dir)
+
+	mockPlaylist := `#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:5
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-PLAYLIST-TYPE:EVENT
+#EXT-X-INDEPENDENT-SEGMENTS
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:4.120000,
+segment_0000.m4s
+#EXTINF:3.980000,
+segment_0001.m4s
+`
+	_ = os.WriteFile(filepath.Join(s.Dir, "stream.m3u8"), []byte(mockPlaylist), 0644)
+
+	mgr.mu.Lock()
+	mgr.sessions[sID] = s
+	mgr.mu.Unlock()
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req, _ := http.NewRequest(http.MethodGet, "/api/hls/test_session_fallback/stream.m3u8", nil)
+	c.Request = req
+
+	mgr.ServeSessionFile(c, sID, "stream.m3u8")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", w.Code)
+	}
+
+	body := w.Body.String()
+	if !strings.Contains(body, "#EXT-X-START:TIME-OFFSET=0,PRECISE=YES") {
+		t.Errorf("expected fallback playlist to have START tag, got:\n%s", body)
+	}
+	if !strings.Contains(body, "#EXT-X-ENDLIST") {
+		t.Errorf("expected fallback playlist to have ENDLIST appended when done, got:\n%s", body)
 	}
 }
