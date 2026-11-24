@@ -82,6 +82,7 @@ export function initSpatialNavigation(): () => void {
       }
 
       e.preventDefault()
+      e.stopPropagation()
       const currentPath = window.location.pathname.replace(/\/+$/, '')
 
       // If at root '/' or empty, exit the webOS app (on 461)
@@ -110,14 +111,6 @@ export function initSpatialNavigation(): () => void {
       } else {
         router.navigate({ to: '/' })
       }
-
-      setTimeout(() => {
-        if (doesFocusableExist('HERO_SPOTLIGHT')) {
-          setFocus('HERO_SPOTLIGHT')
-        } else if (doesFocusableExist('NAV_HOME')) {
-          setFocus('NAV_HOME')
-        }
-      }, 50)
       return
     }
 

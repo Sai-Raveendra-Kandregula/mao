@@ -99,6 +99,7 @@ export function MovieItem({
                     <motion.img
                         layout={focused}
                         layoutId={`title-${from}-${movie.id}-bg`}
+                        transition={{ type: 'tween', duration: 0.75, ease: 'easeOut' }}
                         src={posterUrl}
                         alt={movie.title}
                         decoding="async"

@@ -7,7 +7,7 @@ export const queryClient = new QueryClient()
 export const router = createRouter({ 
   routeTree,
   defaultPreload: false,
-  scrollRestoration: true,
+  scrollRestoration: false,
   context: {
     queryClient
   }

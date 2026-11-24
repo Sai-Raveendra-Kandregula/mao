@@ -1,6 +1,6 @@
 import { useFocusable } from "@noriginmedia/norigin-spatial-navigation"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { AnimatePresence, motion } from "motion/react"
+import { motion } from "motion/react"
 import { useEffect, useRef } from "react"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
@@ -77,6 +77,7 @@ export function HeroSpotlight({
                 <motion.img
                     layout={focused}
                     layoutId={`title-spotlight-${movie.id}-bg`}
+                    transition={{ type: 'tween', duration: 0.75, ease: 'easeOut' }}
                     src={backdropUrl}
                     decoding="async"
                     loading="lazy"
