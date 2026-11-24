@@ -52,6 +52,8 @@ type WatchProgressRow struct {
 	ProfileID       int       `json:"profile_id"`
 	MovieID         int       `json:"movie_id"`
 	MediaFileID     *int      `json:"media_file_id,omitempty"`
+	AudioTrackID    *int      `json:"audio_track_id,omitempty"`
+	SubtitleTrackID *int      `json:"subtitle_track_id,omitempty"`
 	PositionSeconds int       `json:"position_seconds"`
 	DurationSeconds int       `json:"duration_seconds"`
 	Completed       bool      `json:"completed"`
@@ -605,43 +607,57 @@ func (d *DB) SaveWatchProgress(
 	profileID int,
 	movieID int,
 	mediaFileID *int,
+	audioTrackID *int,
+	subtitleTrackID *int,
 	positionSeconds int,
 	durationSeconds int,
 	completed bool,
 ) error {
 	query := `
-	INSERT INTO watch_progress (profile_id, movie_id, media_file_id, position_seconds, duration_seconds, completed, updated_at)
-	VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+	INSERT INTO watch_progress (profile_id, movie_id, media_file_id, audio_track_id, subtitle_track_id, position_seconds, duration_seconds, completed, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 	ON CONFLICT(profile_id, movie_id) DO UPDATE SET
 		media_file_id = coalesce(excluded.media_file_id, watch_progress.media_file_id),
+		audio_track_id = coalesce(excluded.audio_track_id, watch_progress.audio_track_id),
+		subtitle_track_id = excluded.subtitle_track_id,
 		position_seconds = excluded.position_seconds,
 		duration_seconds = excluded.duration_seconds,
 		completed = excluded.completed,
 		updated_at = CURRENT_TIMESTAMP;
 	`
-	_, err := d.conn.ExecContext(ctx, query, profileID, movieID, mediaFileID, positionSeconds, durationSeconds, completed)
+	_, err := d.conn.ExecContext(ctx, query, profileID, movieID, mediaFileID, audioTrackID, subtitleTrackID, positionSeconds, durationSeconds, completed)
 	return err
 }
 
 // GetWatchProgress fetches current playback progress for a profile and movie.
 func (d *DB) GetWatchProgress(ctx context.Context, profileID, movieID int) (*WatchProgressRow, error) {
 	row := d.conn.QueryRowContext(ctx, `
-		SELECT profile_id, movie_id, media_file_id, position_seconds, duration_seconds, completed, updated_at
+		SELECT profile_id, movie_id, media_file_id, audio_track_id, subtitle_track_id, position_seconds, duration_seconds, completed, updated_at
 		FROM watch_progress
 		WHERE profile_id = ? AND movie_id = ?
 	`, profileID, movieID)
 
 	var w WatchProgressRow
 	var updatedAt string
-	err := row.Scan(&w.ProfileID, &w.MovieID, &w.MediaFileID, &w.PositionSeconds, &w.DurationSeconds, &w.Completed, &updatedAt)
+	err := row.Scan(&w.ProfileID, &w.MovieID, &w.MediaFileID, &w.AudioTrackID, &w.SubtitleTrackID, &w.PositionSeconds, &w.DurationSeconds, &w.Completed, &updatedAt)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	w.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
+	w.UpdatedAt = parseSQLiteTime(updatedAt)
 	return &w, nil
+}
+
+func parseSQLiteTime(s string) time.Time {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t
+	}
+	if t, err := time.Parse("2006-01-02 15:04:05", s); err == nil {
+		return t
+	}
+	return time.Time{}
 }
 
 // ListProfileWatchProgress returns recent in-progress titles for Continue Watching.
@@ -651,13 +667,13 @@ func (d *DB) ListProfileWatchProgress(ctx context.Context, profileID, limit int)
 	}
 
 	query := `
-	SELECT wp.profile_id, wp.movie_id, wp.media_file_id, wp.position_seconds, wp.duration_seconds, wp.completed, wp.updated_at,
-	       m.title,
-	       (SELECT url FROM json_each(m.data, '$.images.posters') LIMIT 1) AS poster_url,
-	       m.release_date
+	SELECT wp.profile_id, wp.movie_id, wp.media_file_id, wp.audio_track_id, wp.subtitle_track_id, wp.position_seconds, wp.duration_seconds, wp.completed, wp.updated_at,
+	       COALESCE(m.title, '') AS title,
+	       COALESCE(m.data->'images'->>'poster_thumb_url', m.data->'images'->>'poster_url', m.data->>'poster_path') AS poster_url,
+	       COALESCE(m.release_date, '') AS release_date
 	FROM watch_progress wp
 	JOIN movies m ON wp.movie_id = m.id
-	WHERE wp.profile_id = ? AND wp.completed = 0 AND wp.position_seconds > 10
+	WHERE wp.profile_id = ? AND wp.completed = 0 AND wp.position_seconds > 0
 	ORDER BY wp.updated_at DESC
 	LIMIT ?
 	`
@@ -672,12 +688,12 @@ func (d *DB) ListProfileWatchProgress(ctx context.Context, profileID, limit int)
 		var w WatchProgressRow
 		var updatedAt string
 		if err := rows.Scan(
-			&w.ProfileID, &w.MovieID, &w.MediaFileID, &w.PositionSeconds, &w.DurationSeconds, &w.Completed, &updatedAt,
+			&w.ProfileID, &w.MovieID, &w.MediaFileID, &w.AudioTrackID, &w.SubtitleTrackID, &w.PositionSeconds, &w.DurationSeconds, &w.Completed, &updatedAt,
 			&w.Title, &w.PosterPath, &w.ReleaseDate,
 		); err != nil {
 			return nil, err
 		}
-		w.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
+		w.UpdatedAt = parseSQLiteTime(updatedAt)
 		results = append(results, w)
 	}
 	return results, rows.Err()

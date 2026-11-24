@@ -790,6 +790,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 
 	videoTracks, audioTracks, subtitleTracks := extractTracksFromMediaFile(mf)
 	streamURL := fmt.Sprintf("/api/media/%d/stream", mf.ID)
+	fileTags := mediainfo.DeriveVideoTags(mf)
 
 	return MediaFileItem{
 		Id:              mf.ID,
@@ -813,6 +814,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 		ResolutionLabel: ptrOrNil(mf.ResolutionLabel),
 		HdrFormat:       ptrOrNil(mf.HDRFormat),
 		AudioChannels:   ptrOrNil(mf.AudioChannels),
+		Tags:            &fileTags,
 		DurationSeconds: ptrOrNilInt(mf.DurationSeconds),
 		CreatedAt:       createdAtStr,
 		UpdatedAt:       updatedAtStr,
@@ -935,10 +937,11 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 					}
 
 					var lang *string
-					if l, ok := track["Language"].(string); ok && l != "" {
+					if l := mediainfo.ExtractTrackLanguage(track); l != "" {
 						lang = &l
 					}
 
+					audioTags := mediainfo.DeriveAudioTrackTags(track)
 					audioTracks = append(audioTracks, AudioTrackInfo{
 						Id:        id,
 						Codec:     codec,
@@ -947,6 +950,7 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 						Title:     trackName,
 						Channels:  channels,
 						Language:  lang,
+						Tags:      &audioTags,
 					})
 
 				case "Text", "Subtitle":
@@ -970,7 +974,7 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 					}
 
 					var lang *string
-					if l, ok := track["Language"].(string); ok && l != "" {
+					if l := mediainfo.ExtractTrackLanguage(track); l != "" {
 						lang = &l
 					}
 
@@ -996,6 +1000,7 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 						isSDH = &sdh
 					}
 
+					subTags := mediainfo.DeriveSubtitleTrackTags(track)
 					subtitleTracks = append(subtitleTracks, SubtitleTrackInfo{
 						Id:        id,
 						Format:    format,
@@ -1006,6 +1011,7 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 						IsDefault: isDefault,
 						IsForced:  isForced,
 						IsSdh:     isSDH,
+						Tags:      &subTags,
 					})
 				}
 			}
@@ -1022,10 +1028,22 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 		})
 	}
 	if len(audioTracks) == 0 && mf.AudioCodec != "" {
+		codecTag := mediainfo.ResolveCodecString(mf.AudioCodec)
+		if codecTag == "" {
+			codecTag = mf.AudioCodec
+		}
+		var fallbackTags []string
+		if codecTag != "" {
+			fallbackTags = append(fallbackTags, codecTag)
+		}
+		if mf.AudioChannels == "7.1" || mf.AudioChannels == "5.1" {
+			fallbackTags = append(fallbackTags, mf.AudioChannels)
+		}
 		audioTracks = append(audioTracks, AudioTrackInfo{
 			Id:       2,
-			Codec:    mf.AudioCodec,
+			Codec:    codecTag,
 			Channels: ptrOrNil(mf.AudioChannels),
+			Tags:     &fallbackTags,
 		})
 	}
 

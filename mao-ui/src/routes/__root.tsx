@@ -92,6 +92,10 @@ function ExitConfirmDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  if (!isWebOS()) {
+    return null
+  }
+
   const [activeBtn, setActiveBtn] = useState<'cancel' | 'exit'>('cancel')
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null)
   const exitButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -361,7 +365,9 @@ const RootLayout = () => {
 
   useEffect(() => {
     const handleRequestExit = () => {
-      setExitDialogOpen(true)
+      if (isWebOS()) {
+        setExitDialogOpen(true)
+      }
     }
     window.addEventListener('mao:request-exit', handleRequestExit)
     return () => window.removeEventListener('mao:request-exit', handleRequestExit)
@@ -458,7 +464,7 @@ const RootLayout = () => {
         )}
       />
       <Outlet />
-      <ExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />
+      {isWebOS() && <ExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />}
     </>
   )
 }

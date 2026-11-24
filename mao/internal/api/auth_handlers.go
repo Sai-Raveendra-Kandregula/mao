@@ -249,6 +249,12 @@ func (s *Server) UpdateUser(c *gin.Context, id int) {
 		return
 	}
 
+	currentUser := GetCurrentUser(c)
+	if currentUser != nil && currentUser.ID == id && req.IsAdmin != nil && !*req.IsAdmin {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "You cannot demote yourself from the administrator role"})
+		return
+	}
+
 	var passHash *string
 	if req.Password != nil && *req.Password != "" {
 		h, err := auth.HashPassword(*req.Password)
@@ -281,6 +287,12 @@ func (s *Server) UpdateUser(c *gin.Context, id int) {
 // DeleteUser deletes a user account (Admin only).
 // (DELETE /api/users/{id})
 func (s *Server) DeleteUser(c *gin.Context, id int) {
+	currentUser := GetCurrentUser(c)
+	if currentUser != nil && currentUser.ID == id {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "You cannot delete your own administrator account"})
+		return
+	}
+
 	err := s.db.DeleteUser(c.Request.Context(), id)
 	if err != nil {
 		if errors.Is(err, db.ErrCannotDeleteLastAdmin) {
@@ -525,6 +537,8 @@ func (s *Server) GetWatchProgress(c *gin.Context, params GetWatchProgressParams)
 		items[i] = WatchProgressItem{
 			MovieId:         r.MovieID,
 			MediaFileId:     r.MediaFileID,
+			AudioTrackId:    r.AudioTrackID,
+			SubtitleTrackId: r.SubtitleTrackID,
 			PositionSeconds: r.PositionSeconds,
 			DurationSeconds: r.DurationSeconds,
 			Completed:       r.Completed,
@@ -563,6 +577,8 @@ func (s *Server) UpdateWatchProgress(c *gin.Context) {
 		profile.ID,
 		req.MovieId,
 		req.MediaFileId,
+		req.AudioTrackId,
+		req.SubtitleTrackId,
 		req.PositionSeconds,
 		req.DurationSeconds,
 		completed,
@@ -575,6 +591,8 @@ func (s *Server) UpdateWatchProgress(c *gin.Context) {
 	c.JSON(http.StatusOK, WatchProgressItem{
 		MovieId:         req.MovieId,
 		MediaFileId:     req.MediaFileId,
+		AudioTrackId:    req.AudioTrackId,
+		SubtitleTrackId: req.SubtitleTrackId,
 		PositionSeconds: req.PositionSeconds,
 		DurationSeconds: req.DurationSeconds,
 		Completed:       completed,

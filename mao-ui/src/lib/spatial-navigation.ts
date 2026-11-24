@@ -13,6 +13,7 @@ import {
   ROOT_FOCUS_KEY,
 } from '@noriginmedia/norigin-spatial-navigation'
 import { router } from '../router'
+import { isWebOS } from './platform'
 
 export {
   useFocusable,
@@ -49,7 +50,7 @@ function initNavigationTracking() {
 
   // Seed with initial route (ignore /play so initial stack isn't poisoned)
   const loc = router.state.location
-  const initialPath = (loc?.pathname || window.location.pathname).replace(/\/+$/, '') || '/'
+  const initialPath = (window.location.pathname || loc?.pathname || '/').replace(/\/+$/, '') || '/'
   if (!initialPath.endsWith('/play')) {
     navStack.push({
       pathname: initialPath,
@@ -178,13 +179,17 @@ export function initSpatialNavigation(): () => void {
       e.stopImmediatePropagation()
       lastBackTime = now
 
-      const currentPath = (router.state.location?.pathname || window.location.pathname).replace(/\/+$/, '') || '/'
+      const currentPath = (window.location.pathname || router.state.location?.pathname || '/').replace(/\/+$/, '') || '/'
 
       // In video player (/play), navigate back to parent title details page preserving fromTrigger
       if (currentPath.endsWith('/play')) {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {})
+          return
+        }
         const parent = currentPath.replace(/\/play$/, '')
         isNavigatingBack = true
-        if (window.history.length > 1) {
+        if (navStack.length > 0 && window.history.length > 1) {
           window.history.back()
         } else {
           router.navigate({
@@ -221,9 +226,11 @@ export function initSpatialNavigation(): () => void {
         return
       }
 
-      // If at root '/' or empty, prompt before exiting
+      // If at root '/' or empty, prompt before exiting (webOS TV only)
       if (currentPath === '/') {
-        window.dispatchEvent(new CustomEvent('mao:request-exit'))
+        if (isWebOS()) {
+          window.dispatchEvent(new CustomEvent('mao:request-exit'))
+        }
         return
       }
 
@@ -296,7 +303,7 @@ export function initSpatialNavigation(): () => void {
     }
 
     // Never center-scroll elements on the title details page (hero is 100vh snap-start)
-    const currentPath = (router.state.location?.pathname || window.location.pathname)
+    const currentPath = (window.location.pathname || router.state.location?.pathname || '/')
     if (currentPath.includes('/library/title/')) {
       return
     }

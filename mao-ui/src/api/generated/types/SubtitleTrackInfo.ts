@@ -58,4 +58,9 @@ export type SubtitleTrackInfo = {
    * @type boolean | undefined
    */
   is_sdh?: boolean | null;
+  /**
+   * @description Display tags for this subtitle track (e.g. SDH, CC)
+   * @type array | undefined
+   */
+  tags?: string[] | null;
 };

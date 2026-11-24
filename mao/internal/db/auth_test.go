@@ -114,14 +114,24 @@ func TestAuthAndProfiles(t *testing.T) {
 
 	// 6. Watch progress
 	_ = database.SaveMovie(ctx, 100, map[string]interface{}{"title": "Inception"})
-	if err := database.SaveWatchProgress(ctx, adminProfile.ID, 100, nil, 3600, 7200, false); err != nil {
+	audioID := 2
+	subID := 1
+	if err := database.SaveWatchProgress(ctx, adminProfile.ID, 100, nil, &audioID, &subID, 3600, 7200, false); err != nil {
 		t.Fatalf("SaveWatchProgress failed: %v", err)
 	}
 	wp, err := database.GetWatchProgress(ctx, adminProfile.ID, 100)
 	if err != nil {
 		t.Fatalf("GetWatchProgress failed: %v", err)
 	}
-	if wp.PositionSeconds != 3600 || wp.Completed {
+	if wp.PositionSeconds != 3600 || wp.Completed || wp.AudioTrackID == nil || *wp.AudioTrackID != 2 || wp.SubtitleTrackID == nil || *wp.SubtitleTrackID != 1 {
 		t.Fatalf("WatchProgress mismatch: %+v", wp)
+	}
+
+	wpList, err := database.ListProfileWatchProgress(ctx, adminProfile.ID, 10)
+	if err != nil {
+		t.Fatalf("ListProfileWatchProgress failed: %v", err)
+	}
+	if len(wpList) != 1 {
+		t.Fatalf("Expected 1 watch progress item, got %d", len(wpList))
 	}
 }

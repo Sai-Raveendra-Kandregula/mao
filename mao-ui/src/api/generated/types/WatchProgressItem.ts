@@ -6,6 +6,16 @@
 export type WatchProgressItem = {
   movie_id: number;
   media_file_id?: number | null;
+  /**
+   * @description Last active audio track ID for replay
+   * @type integer | undefined
+   */
+  audio_track_id?: number | null;
+  /**
+   * @description Last active subtitle track ID for replay
+   * @type integer | undefined
+   */
+  subtitle_track_id?: number | null;
   position_seconds: number;
   duration_seconds: number;
   completed: boolean;

@@ -1,11 +1,12 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { useHeaderContext } from '../../../../context/header'
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useTitleContext } from '../../../../context/title'
 import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
 import { useGetWatchProgress } from '../../../../api/generated/hooks/useGetWatchProgress'
 import { Button } from '#components/ui/button'
-import { ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { LinkButton } from '#components/linkbutton'
 import { cn } from 'cn'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
@@ -42,6 +43,16 @@ function formatTime(seconds: number): string {
   return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }
 
+function formatLanguageName(lang?: string | null): string {
+  if (!lang) return ''
+  try {
+    const dn = new Intl.DisplayNames(['en'], { type: 'language' })
+    return dn.of(lang) || lang
+  } catch {
+    return lang
+  }
+}
+
 function AudioTrackDialog({
   open,
   onOpenChange,
@@ -53,7 +64,7 @@ function AudioTrackDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   containerRef: React.RefObject<HTMLDivElement | null>
-  audioTracks?: Array<{ id: number; codec?: string | null; channels?: string | null }>
+  audioTracks?: Array<{ id: number; codec?: string | null; channels?: string | null; track_name?: string | null; language?: string | null }>
   selectedAudioTrackId?: number
   onSelect: (id: number) => void
 }) {
@@ -140,6 +151,8 @@ function AudioTrackDialog({
             {tracks.map((a, idx) => {
               const isSelected = selectedAudioTrackId === a.id
               const isFocused = activeIndex === idx
+              const lang = formatLanguageName(a.language)
+              const label = a.track_name || [lang, a.codec, a.channels].filter(Boolean).join(' ') || `Track ${a.id}`
               return (
                 <Button
                   key={a.id}
@@ -152,7 +165,7 @@ function AudioTrackDialog({
                     isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
                   )}
                 >
-                  {isSelected && <Check className="mr-2" />} {a.codec} {a.channels}
+                  {isSelected && <Check className="mr-2" />} {label}
                 </Button>
               )
             })}
@@ -277,6 +290,8 @@ function SubtitleTrackDialog({
               const itemIndex = idx + 1
               const isSelected = selectedSubTrackId === s.id
               const isFocused = activeIndex === itemIndex
+              const lang = formatLanguageName(s.language)
+              const label = s.track_name || [lang, s.format].filter(Boolean).join(' ') || `Track ${s.id}`
               return (
                 <Button
                   key={s.id}
@@ -289,7 +304,7 @@ function SubtitleTrackDialog({
                     isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
                   )}
                 >
-                  {isSelected && <Check className="mr-2" />} {s.track_name || s.language || s.format} {s.is_sdh ? '(SDH)' : ''}
+                  {isSelected && <Check className="mr-2" />} {label} {s.is_sdh ? '(SDH)' : ''}
                 </Button>
               )
             })}
@@ -454,9 +469,10 @@ function RouteComponent() {
   const [isBuffering, setIsBuffering] = useState(true)
   const [isPlaybackRunning, setIsPlaybackRunning] = useState(false)
   const [isBackgroundBuffering, setIsBackgroundBuffering] = useState(false)
+  const [playbackError, setPlaybackError] = useState<{ title: string; message: string; details?: string } | null>(null)
   const progressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current
+  const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current && !playbackError
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
   const showTopRightBuffering = isPlaybackRunning && (isBuffering || isBackgroundBuffering)
 
@@ -487,6 +503,17 @@ function RouteComponent() {
   const activeMediaFile = (search.mediaId ? mediaFiles.find((m) => m.id === search.mediaId) : undefined) || mediaFiles[0]
   const selectedMediaId = activeMediaFile?.id
 
+  const selectedAudioTrackId = search.audio !== undefined
+    ? search.audio
+    : activeMediaFile?.audio_codec?.[0]?.id
+
+  const selectedSubTrackId = search.sub
+
+  const selectedAudioTrackIdRef = useRef(selectedAudioTrackId)
+  selectedAudioTrackIdRef.current = selectedAudioTrackId
+  const selectedSubTrackIdRef = useRef(selectedSubTrackId)
+  selectedSubTrackIdRef.current = selectedSubTrackId
+
   // Duration handling: prefer media_file duration_seconds, fallback to movie runtime in seconds
   const fallbackDuration = (activeMediaFile as any)?.duration_seconds || ((movieInfo.data?.runtime || 0) * 60) || 0
   const [duration, setDuration] = useState<number>(fallbackDuration)
@@ -495,72 +522,128 @@ function RouteComponent() {
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
 
+  const queryClient = useQueryClient()
   const updateProgressMutation = useUpdateWatchProgress()
   const lastReportedTimeRef = useRef(0)
   const currentMovieTimeRef = useRef(currentMovieTime)
   currentMovieTimeRef.current = currentMovieTime
+  const reportProgressRef = useRef<((pos: number, force?: boolean, audioId?: number | null, subId?: number | null) => void) | null>(null)
 
   const reportProgress = useCallback(
-    (pos: number) => {
+    (pos: number, force = false, audioId?: number | null, subId?: number | null) => {
       if (!selectedMediaId || effectiveDuration <= 0) return
       const posInt = Math.floor(pos)
-      if (Math.abs(posInt - lastReportedTimeRef.current) < 3 && posInt > 0) return
+      if (!force && Math.abs(posInt - lastReportedTimeRef.current) < 3 && posInt > 0) return
       lastReportedTimeRef.current = posInt
-      updateProgressMutation.mutate({
-        body: {
-          movie_id: Number(params.id),
-          media_file_id: selectedMediaId,
-          position_seconds: posInt,
-          duration_seconds: Math.floor(effectiveDuration),
+
+      const audioToReport = audioId !== undefined ? audioId : selectedAudioTrackIdRef.current
+      const subToReport = subId !== undefined ? subId : selectedSubTrackIdRef.current
+
+      updateProgressMutation.mutate(
+        {
+          body: {
+            movie_id: Number(params.id),
+            media_file_id: selectedMediaId,
+            position_seconds: posInt,
+            duration_seconds: Math.floor(effectiveDuration),
+            audio_track_id: audioToReport ?? null,
+            subtitle_track_id: subToReport ?? null,
+          },
         },
-      })
+        {
+          onSuccess: () => {
+            queryClient.invalidateQueries({
+              queryKey: [{ url: '/api/user/progress' }],
+            })
+          },
+        }
+      )
     },
-    [selectedMediaId, effectiveDuration, params.id, updateProgressMutation]
+    [selectedMediaId, effectiveDuration, params.id, updateProgressMutation, queryClient]
   )
+  reportProgressRef.current = reportProgress
 
   useEffect(() => {
     if (!isPlaying) return
     const interval = setInterval(() => {
-      reportProgress(currentMovieTimeRef.current)
+      reportProgressRef.current?.(currentMovieTimeRef.current)
     }, 5000)
     return () => clearInterval(interval)
-  }, [isPlaying, reportProgress])
+  }, [isPlaying])
 
   useEffect(() => {
     return () => {
-      if (currentMovieTimeRef.current > 5) {
-        reportProgress(currentMovieTimeRef.current)
+      if (currentMovieTimeRef.current > 0) {
+        reportProgressRef.current?.(currentMovieTimeRef.current, true)
       }
     }
-  }, [reportProgress])
-
-  const selectedAudioTrackId = search.audio !== undefined
-    ? search.audio
-    : activeMediaFile?.audio_codec?.[0]?.id
-
-  const selectedSubTrackId = search.sub
+  }, [])
 
   const selectedAudio = activeMediaFile?.audio_codec?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_codec?.[0]
   const selectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
 
-  // Sync initial mediaId and audio into URL params if missing
+  // Stream tags for currently selected tracks
+  const streamTags = useMemo(() => {
+    const tags: string[] = []
+
+    // 1. Video resolution and HDR tags from the active media file
+    if (activeMediaFile?.tags && activeMediaFile.tags.length > 0) {
+      tags.push(...activeMediaFile.tags)
+    }
+
+    // 2. Audio tags from the SELECTED audio track (codec, channels, language)
+    if (selectedAudio?.tags && selectedAudio.tags.length > 0) {
+      tags.push(...selectedAudio.tags)
+    } else if (selectedAudio) {
+      if (selectedAudio.codec) tags.push(selectedAudio.codec)
+      if (selectedAudio.channels === '7.1' || selectedAudio.channels === '5.1') tags.push(selectedAudio.channels)
+      if (selectedAudio.language) tags.push(selectedAudio.language.toUpperCase().slice(0, 3))
+    }
+
+    // 3. Subtitle tags from the SELECTED subtitle track (language, SDH, CC)
+    if (selectedSubTrackId !== undefined && selectedSubtitle) {
+      if (selectedSubtitle.tags && selectedSubtitle.tags.length > 0) {
+        tags.push(...selectedSubtitle.tags)
+      } else {
+        const subLang = selectedSubtitle.language ? selectedSubtitle.language.toUpperCase().slice(0, 3) : ''
+        if (subLang) tags.push(`SUB: ${subLang}`)
+        if (selectedSubtitle.is_sdh) tags.push('SDH')
+      }
+    }
+
+    return tags
+  }, [activeMediaFile?.tags, selectedAudio, selectedSubtitle, selectedSubTrackId])
+
+  // Sync initial mediaId, audio, and sub into URL params if missing, restoring from savedProgress when available
+  const hasRestoredSavedTracksRef = useRef(false)
   useEffect(() => {
     if (!activeMediaFile) return
-    const defaultAudioId = activeMediaFile.audio_codec?.[0]?.id
+    const defaultAudioId = (savedProgress?.audio_track_id !== null && savedProgress?.audio_track_id !== undefined)
+      ? savedProgress.audio_track_id
+      : activeMediaFile.audio_codec?.[0]?.id
+    const defaultSubId = (savedProgress?.subtitle_track_id !== null && savedProgress?.subtitle_track_id !== undefined)
+      ? savedProgress.subtitle_track_id
+      : undefined
+
     const needsMediaId = search.mediaId === undefined && activeMediaFile.id !== undefined
     const needsAudio = search.audio === undefined && defaultAudioId !== undefined
+    const needsSub = search.sub === undefined && defaultSubId !== undefined
 
-    if (needsMediaId || needsAudio) {
-      navigate({
-        search: (prev) => ({
-          ...prev,
-          mediaId: prev.mediaId ?? activeMediaFile.id,
-          audio: prev.audio ?? defaultAudioId,
-        }),
-        replace: true,
-      })
+    if (!hasRestoredSavedTracksRef.current || needsMediaId || needsAudio) {
+      hasRestoredSavedTracksRef.current = true
+      if (needsMediaId || needsAudio || (needsSub && defaultSubId !== undefined)) {
+        navigate({
+          search: (prev) => ({
+            ...prev,
+            mediaId: prev.mediaId ?? activeMediaFile.id,
+            audio: prev.audio ?? defaultAudioId,
+            sub: prev.sub ?? defaultSubId,
+          }),
+          replace: true,
+        })
+      }
     }
-  }, [activeMediaFile, search.mediaId, search.audio, navigate])
+  }, [activeMediaFile, search.mediaId, search.audio, search.sub, savedProgress, navigate])
 
   useEffect(() => {
     if (fallbackDuration > 0 && (!duration || !isFinite(duration) || duration === 0)) {
@@ -585,6 +668,9 @@ function RouteComponent() {
 
   const handleBack = useCallback(() => {
     markNavigatingBack()
+    if (currentMovieTimeRef.current > 0) {
+      reportProgressRef.current?.(currentMovieTimeRef.current, true)
+    }
     if (window.history.length > 1) {
       window.history.back()
     } else {
@@ -671,7 +757,7 @@ function RouteComponent() {
       }
       pauseTimeoutRef.current = setTimeout(() => {
         if (currentMovieTimeRef.current > 0) {
-          reportProgress(currentMovieTimeRef.current)
+          reportProgressRef.current?.(currentMovieTimeRef.current, true)
         }
         handleBack()
       }, (2 * 60 + 45) * 1000)
@@ -698,7 +784,7 @@ function RouteComponent() {
       window.removeEventListener('focusin', onPauseActivity)
       window.removeEventListener('pointerdown', onPauseActivity)
     }
-  }, [isPlaying, reportProgress, handleBack])
+  }, [isPlaying, handleBack])
 
   const applySubtitleTrack = (video: HTMLVideoElement | null, trackId: number | undefined) => {
     if (!video) return
@@ -801,6 +887,19 @@ function RouteComponent() {
       hlsRef.current = hls
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (
+          data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
+          data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR ||
+          data.details === Hls.ErrorDetails.BUFFER_APPENDING_ERROR
+        ) {
+          setPlaybackError({
+            title: 'Unsupported Media Format',
+            message: 'The audio or video codec in this media stream is not supported by your browser or device.',
+            details: data.details,
+          })
+          return
+        }
+
         if (data.fatal) {
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR:
@@ -810,6 +909,11 @@ function RouteComponent() {
               hls.recoverMediaError()
               break
             default:
+              setPlaybackError({
+                title: 'Playback Failed',
+                message: 'An unrecoverable error occurred while streaming this media.',
+                details: data.details,
+              })
               if (isSeekingRef.current) {
                 isSeekingRef.current = false
                 setIsSeeking(false)
@@ -1163,6 +1267,52 @@ function RouteComponent() {
     },
   })
 
+  const errorVersionButtonRef = useRef<HTMLButtonElement | null>(null)
+  const errorBackButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const { ref: errorVersionRef, focused: errorVersionFocused } = useFocusable({
+    focusKey: 'PLAYER_ERROR_VERSION',
+    focusable: !!playbackError && mediaFiles.length > 1,
+    onEnterPress: () => setVersionDialogOpen(true),
+    onArrowPress: (direction) => {
+      if (direction === 'right') {
+        setFocus('PLAYER_ERROR_BACK')
+        errorBackButtonRef.current?.focus()
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: errorBackRef, focused: errorBackFocused } = useFocusable({
+    focusKey: 'PLAYER_ERROR_BACK',
+    focusable: !!playbackError,
+    onEnterPress: handleBack,
+    onArrowPress: (direction) => {
+      if (direction === 'left' && mediaFiles.length > 1) {
+        setFocus('PLAYER_ERROR_VERSION')
+        errorVersionButtonRef.current?.focus()
+        return false
+      }
+      return true
+    },
+  })
+
+  useEffect(() => {
+    if (playbackError) {
+      const timer = setTimeout(() => {
+        if (mediaFiles.length > 1) {
+          setFocus('PLAYER_ERROR_VERSION')
+          errorVersionButtonRef.current?.focus()
+        } else {
+          setFocus('PLAYER_ERROR_BACK')
+          errorBackButtonRef.current?.focus()
+        }
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [playbackError, mediaFiles.length])
+
   // Revert focus to Play/Pause when overlay closes due to timeout,
   // and focus Play/Pause when overlay opens
   const prevMouseMovedRef = useRef(false)
@@ -1174,7 +1324,7 @@ function RouteComponent() {
     }
 
     // 2. When overlay becomes visible again:
-    if (!prevMouseMovedRef.current && mouseMoved && !isDialogOpen) {
+    if (!prevMouseMovedRef.current && mouseMoved && !isDialogOpen && !playbackError) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_PLAY_PAUSE')
         playButtonRef.current?.focus()
@@ -1182,7 +1332,7 @@ function RouteComponent() {
       return () => clearTimeout(timer)
     }
     prevMouseMovedRef.current = mouseMoved
-  }, [mouseMoved, isDialogOpen])
+  }, [mouseMoved, isDialogOpen, playbackError])
 
   // Focus Play/Pause on initial mount
   useEffect(() => {
@@ -1223,13 +1373,18 @@ function RouteComponent() {
   useEffect(() => {
     if (prevVersionOpenRef.current && !versionDialogOpen) {
       const timer = setTimeout(() => {
-        setFocus('PLAYER_VERSION')
-        versionButtonRef.current?.focus()
+        if (playbackError) {
+          setFocus('PLAYER_ERROR_VERSION')
+          errorVersionButtonRef.current?.focus()
+        } else {
+          setFocus('PLAYER_VERSION')
+          versionButtonRef.current?.focus()
+        }
       }, 50)
       return () => clearTimeout(timer)
     }
     prevVersionOpenRef.current = versionDialogOpen
-  }, [versionDialogOpen])
+  }, [versionDialogOpen, playbackError])
 
   // Dismiss open dialogs on mao:close-dialog (e.g. TV remote Back button)
   useEffect(() => {
@@ -1273,6 +1428,7 @@ function RouteComponent() {
     const currentPos = Math.floor(currentMovieTime)
     setStreamStartTime(currentPos)
     setCurrentTime(0)
+    reportProgress(currentPos, true, trackId, selectedSubTrackIdRef.current)
     navigate({
       search: (prev) => ({
         ...prev,
@@ -1285,6 +1441,8 @@ function RouteComponent() {
   }
 
   const handleSelectSubtitle = (trackId?: number) => {
+    const currentPos = Math.floor(currentMovieTime)
+    reportProgress(currentPos, true, selectedAudioTrackIdRef.current, trackId ?? null)
     navigate({
       search: (prev) => {
         const next = { ...prev, mediaId: selectedMediaId }
@@ -1304,15 +1462,17 @@ function RouteComponent() {
   const handleSelectMediaFile = (fileId: number) => {
     const file = mediaFiles.find((m) => m.id === fileId)
     const currentPos = Math.floor(currentMovieTime)
+    const defaultAudio = file?.audio_codec?.[0]?.id
     wasPlayingBeforeSeekRef.current = isPlayingRef.current
     setStreamStartTime(currentPos)
     setCurrentTime(0)
-    reportProgress(currentPos)
+    setPlaybackError(null)
+    reportProgress(currentPos, true, defaultAudio, null)
     navigate({
       search: (prev) => ({
         ...prev,
         mediaId: fileId,
-        audio: file?.audio_codec?.[0]?.id,
+        audio: defaultAudio,
         sub: undefined,
         t: currentPos,
       }),
@@ -1324,6 +1484,15 @@ function RouteComponent() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const keyCode = e.keyCode
+
+      if (playbackError) {
+        if (keyCode === 461 || e.key === 'Escape' || e.key === 'Back') {
+          e.preventDefault()
+          e.stopPropagation()
+          handleBack()
+          return
+        }
+      }
 
       if (isDialogOpen) {
         if (keyCode === 461 || e.key === 'Escape') {
@@ -1478,6 +1647,25 @@ function RouteComponent() {
         autoPlay
         playsInline
         onClick={togglePlay}
+        onError={(e) => {
+          const video = e.currentTarget
+          const err = video.error
+          if (err) {
+            let message = 'An error occurred during playback.'
+            if (err.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+              message = 'The audio or video format / codec of this stream is not supported by your device or browser.'
+            } else if (err.code === MediaError.MEDIA_ERR_DECODE) {
+              message = 'A media decoding error occurred while playing this stream.'
+            } else if (err.code === MediaError.MEDIA_ERR_NETWORK) {
+              message = 'A network error caused the media download to fail.'
+            }
+            setPlaybackError({
+              title: 'Playback Error',
+              message,
+              details: `Error Code ${err.code}: ${err.message || 'Format not supported'}`,
+            })
+          }
+        }}
         onPlay={() => setIsPlaying(true)}
         onPause={() => {
           setIsPlaying(false)
@@ -1645,20 +1833,35 @@ function RouteComponent() {
                       </div>
                     </div>
 
-                    {/* Top Right Buffering Indicator: shown when playback is running */}
-                    <AnimatePresence>
-                      {showTopRightBuffering && (
-                        <motion.div
-                          initial={{ opacity: 0, scale: 0.8 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.8 }}
-                          transition={{ duration: 0.15 }}
-                          className="flex items-center justify-center pointer-events-none select-none"
-                        >
-                          <Loader2 className="size-6 animate-spin text-muted-foreground" />
-                        </motion.div>
+                    <div className="flex items-center gap-3">
+                      {streamTags.length > 0 && (
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          {streamTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="border border-white/20 bg-black/60 text-white/90 text-xs px-2.5 py-0.5 rounded-sm font-semibold tracking-wide shadow-sm uppercase select-none"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
                       )}
-                    </AnimatePresence>
+
+                      {/* Top Right Buffering Indicator: shown when playback is running */}
+                      <AnimatePresence>
+                        {showTopRightBuffering && (
+                          <motion.div
+                            initial={{ opacity: 0, scale: 0.8 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.8 }}
+                            transition={{ duration: 0.15 }}
+                            className="flex items-center justify-center pointer-events-none select-none"
+                          >
+                            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
                   </div>
                 </div>
 
@@ -1777,7 +1980,7 @@ function RouteComponent() {
                           audioFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                         )}
                       >
-                        Audio: {selectedAudio?.codec ? `${selectedAudio.codec} ${selectedAudio.channels || ''}`.trim() : 'No Audio Available'}
+                        Audio: {selectedAudio ? (selectedAudio.track_name || [formatLanguageName(selectedAudio.language), selectedAudio.codec, selectedAudio.channels].filter(Boolean).join(' ')) : 'No Audio Available'}
                       </Button>
                       <AudioTrackDialog
                         open={audioDialogOpen}
@@ -1799,7 +2002,7 @@ function RouteComponent() {
                           subFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                         )}
                       >
-                        Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || selectedSubtitle.language || selectedSubtitle.format}`.trim() : 'Off'}
+                        Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || [formatLanguageName(selectedSubtitle.language), selectedSubtitle.format].filter(Boolean).join(' ') || 'Track ' + selectedSubtitle.id}${selectedSubtitle.is_sdh ? ' (SDH)' : ''}`.trim() : 'Off'}
                       </Button>
                       <SubtitleTrackDialog
                         open={subtitleDialogOpen}
@@ -1833,6 +2036,67 @@ function RouteComponent() {
             </FocusContext.Provider>
           </motion.div>
         }
+      </AnimatePresence>
+
+      {/* Unsupported Format / Playback Error Dialog */}
+      <AnimatePresence>
+        {playbackError && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            className="absolute inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-6 pointer-events-auto"
+          >
+            <div className="bg-zinc-900 border border-zinc-700/80 rounded-xl p-8 max-w-lg w-full shadow-2xl flex flex-col items-center text-center space-y-5">
+              <div className="size-16 rounded-full bg-destructive/10 flex items-center justify-center text-destructive">
+                <AlertCircle className="size-8" />
+              </div>
+              <div className="space-y-2">
+                <h2 className="text-2xl font-bold text-white tracking-tight">{playbackError.title}</h2>
+                <p className="text-zinc-300 text-sm leading-relaxed">{playbackError.message}</p>
+                {/* {!isWebOS() && playbackError.details && (
+                  <p className="text-xs font-mono text-zinc-500 bg-zinc-950/60 px-3 py-1.5 rounded border border-zinc-800 break-all">
+                    {playbackError.details}
+                  </p>
+                )} */}
+              </div>
+              <div className="flex items-center gap-4 pt-2 w-full justify-center">
+                {mediaFiles.length > 1 && (
+                  <Button
+                    ref={(el) => {
+                      errorVersionRef.current = el
+                      errorVersionButtonRef.current = el
+                    }}
+                    variant="secondary"
+                    size="lg"
+                    onClick={() => setVersionDialogOpen(true)}
+                    className={cn(
+                      'cursor-pointer transition-all',
+                      errorVersionFocused && 'ring-2 ring-white scale-105 bg-white text-black font-semibold'
+                    )}
+                  >
+                    Switch Version
+                  </Button>
+                )}
+                <Button
+                  ref={(el) => {
+                    errorBackRef.current = el
+                    errorBackButtonRef.current = el
+                  }}
+                  variant="default"
+                  size="lg"
+                  onClick={handleBack}
+                  className={cn(
+                    'cursor-pointer transition-all',
+                    errorBackFocused && 'ring-2 ring-white scale-105 bg-white text-black font-semibold'
+                  )}
+                >
+                  Go Back
+                </Button>
+              </div>
+            </div>
+          </motion.div>
+        )}
       </AnimatePresence>
     </div>
   )

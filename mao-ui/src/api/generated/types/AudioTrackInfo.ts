@@ -46,4 +46,9 @@ export type AudioTrackInfo = {
    * @type string | undefined
    */
   language?: string | null;
+  /**
+   * @description Display tags for this audio track (e.g. TrueHD Atmos, 7.1)
+   * @type array | undefined
+   */
+  tags?: string[] | null;
 };

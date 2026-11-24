@@ -170,8 +170,28 @@ function ManagePage() {
       },
     },
   })
-  const updateUserMutation = useUpdateUser({ mutation: { onSuccess: () => refetchUsers() } })
-  const deleteUserMutation = useDeleteUser({ mutation: { onSuccess: () => refetchUsers() } })
+  const updateUserMutation = useUpdateUser({
+    mutation: {
+      onSuccess: () => {
+        refetchUsers()
+        setUserError(null)
+      },
+      onError: (err: any) => {
+        setUserError(err?.data?.error || err.message || 'Failed to update user')
+      },
+    },
+  })
+  const deleteUserMutation = useDeleteUser({
+    mutation: {
+      onSuccess: () => {
+        refetchUsers()
+        setUserError(null)
+      },
+      onError: (err: any) => {
+        setUserError(err?.data?.error || err.message || 'Failed to delete user')
+      },
+    },
+  })
   const [newUsername, setNewUsername] = useState('')
   const [newUserPassword, setNewUserPassword] = useState('')
   const [newUserIsAdmin, setNewUserIsAdmin] = useState(false)
@@ -569,6 +589,12 @@ function ManagePage() {
               Existing User Accounts
             </h2>
 
+            {userError && (
+              <div className="rounded-lg bg-red-500/10 border border-red-500/30 px-4 py-2.5 text-xs text-red-400">
+                {userError}
+              </div>
+            )}
+
             <div className="space-y-3">
               {users.map((u) => (
                 <div
@@ -603,6 +629,8 @@ function ManagePage() {
                       size="sm"
                       variant="outline"
                       className="cursor-pointer text-xs"
+                      disabled={user?.id === u.id && u.is_admin}
+                      title={user?.id === u.id && u.is_admin ? 'You cannot demote your own administrator account' : undefined}
                       onClick={() =>
                         updateUserMutation.mutate({
                           path: { id: u.id },
@@ -616,8 +644,9 @@ function ManagePage() {
                       size="icon-sm"
                       variant="ghost"
                       className="cursor-pointer text-zinc-500 hover:text-red-400"
+                      disabled={user?.id === u.id}
+                      title={user?.id === u.id ? 'You cannot delete your own account' : 'Delete account'}
                       onClick={() => deleteUserMutation.mutate({ path: { id: u.id } })}
-                      title="Delete account"
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>

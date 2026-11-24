@@ -13,8 +13,6 @@ import {
   Carousel,
   CarouselContent,
   CarouselItem,
-  CarouselNext,
-  CarouselPrevious,
 } from '#components/ui/carousel'
 import { useGetMovies } from '../api/generated/hooks/useGetMovies'
 import { useGetGenres } from '../api/generated/hooks/useGetGenres'
@@ -89,9 +87,10 @@ function Index() {
     },
   })
 
-  const { data: watchProgress = [] } = useGetWatchProgress({
-    query: { limit: 10 },
-  })
+  const { data: watchProgress = [] } = useGetWatchProgress(
+    { query: { limit: 10 } },
+    { query: { refetchOnMount: 'always' } }
+  )
   const inProgressList = watchProgress.filter(
     (item) => !item.completed && item.position_seconds > 0
   )
@@ -534,12 +533,6 @@ function HomeMovieSection({
                   />
                 )}
               </CarouselContent>
-              {!isWebOS() && (
-                <>
-                  <CarouselPrevious className="-left-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
-                  <CarouselNext className="-right-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
-                </>
-              )}
             </Carousel>
           </div>
         )}
@@ -559,20 +552,20 @@ function ContinueWatchingSection({ items }: { items: WatchProgressItem[] }) {
     <FocusContext.Provider value={focusKey}>
       <section ref={sectionRef} className="pt-2 min-w-0 overflow-x-visible *:px-8 lg:*:px-16">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-4 px-8 lg:px-16">
-          <div className="inline-flex items-center gap-2.5 text-white pr-2 py-0.5">
-            <Play className="h-5 w-5 text-amber-400 fill-amber-400" />
-            <h2 className="text-xl font-bold tracking-tight md:text-2xl">
+          <div className="flex items-center gap-3">
+            <Play className="h-5 w-5 text-amber-400" />
+            <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
               Continue Watching
             </h2>
           </div>
         </div>
 
-        <div className="relative">
+        <div className="relative w-full px-0!">
           <Carousel
             opts={{
               align: 'start',
-              containScroll: 'trimSnaps',
-              dragFree: false,
+              dragFree: true,
+              watchFocus: false,
             }}
             className="w-full max-w-screen"
           >
@@ -581,12 +574,6 @@ function ContinueWatchingSection({ items }: { items: WatchProgressItem[] }) {
                 <ContinueWatchingItem key={`${item.movie_id}-${item.media_file_id}`} item={item} />
               ))}
             </CarouselContent>
-            {!isWebOS() && (
-              <>
-                <CarouselPrevious className="-left-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
-                <CarouselNext className="-right-6 hidden border-zinc-700 bg-zinc-900/90 text-white shadow-lg hover:bg-zinc-800 md:flex" />
-              </>
-            )}
           </Carousel>
         </div>
       </section>
@@ -594,9 +581,22 @@ function ContinueWatchingSection({ items }: { items: WatchProgressItem[] }) {
   )
 }
 
+function formatTimeRemaining(remainingSeconds: number) {
+  if (remainingSeconds <= 0) return '0m left'
+  const totalMins = Math.ceil(remainingSeconds / 60)
+  const hrs = Math.floor(totalMins / 60)
+  const mins = totalMins % 60
+  if (hrs > 0) {
+    return mins > 0 ? `${hrs}h ${mins}m left` : `${hrs}h left`
+  }
+  return `${mins}m left`
+}
+
 function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
   const navigate = useNavigate()
   const percent = Math.min(100, Math.round((item.position_seconds / (item.duration_seconds || 1)) * 100))
+  const remainingSeconds = Math.max(0, (item.duration_seconds || 0) - (item.position_seconds || 0))
+  const timeLeft = formatTimeRemaining(remainingSeconds)
 
   const { ref, focused } = useFocusable({
     focusKey: `CONTINUE_WATCHING_${item.movie_id}`,
@@ -613,7 +613,7 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
     if (focused && ref.current) {
       ref.current.scrollIntoView({
         behavior: 'smooth',
-        block: 'nearest',
+        block: 'center',
         inline: 'start',
       })
     }
@@ -638,28 +638,33 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
           })
         }}
         className={cn(
-          "group block select-none outline-none! focus:outline-none cursor-pointer"
+          "group block select-none focus:outline-none! cursor-pointer",
+          "scroll-ml-8 lg:scroll-ml-16 scroll-mr-8 lg:scroll-mr-16",
+          "will-change-transform transition-transform duration-250 ease-out transform-gpu",
+          "focus:scale-104"
         )}
       >
         <div
           className={cn(
-            'relative aspect-2/3 w-full overflow-hidden rounded-2xl bg-zinc-900 shadow-md',
-            'transition-colors duration-150',
-            focused && 'ring-4 ring-white ring-offset-4 ring-offset-zinc-950 scale-102',
-            'group-focus:ring-4 group-focus:ring-white group-focus:ring-offset-4 group-focus:ring-offset-zinc-950',
-            'group-hover:ring-4 group-hover:ring-white group-hover:ring-offset-4 group-hover:ring-offset-zinc-950',
+            'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
+            focused && 'border-4 border-white',
+            'group-hover:border-4 group-hover:border-white',
+            'group-focus:border-4 group-focus:border-white'
           )}
         >
           {item.poster_path ? (
             <img
-              src={`/images${item.poster_path}`}
+              src={item.poster_path.startsWith('/images') ? item.poster_path : `/images${item.poster_path}`}
               alt={item.title || 'Movie'}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              className="h-full w-full object-cover"
               loading="lazy"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-muted text-foreground">
-              <Film className="h-10 w-10 text-muted-foreground" />
+            <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center">
+              <Film className="h-10 w-10 text-zinc-600" />
+              <span className="mt-2 text-xs font-medium text-zinc-400">
+                {item.title}
+              </span>
             </div>
           )}
 
@@ -674,7 +679,7 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
           </div>
 
           {/* Progress bar at bottom */}
-          <div className="absolute bottom-0 left-0 right-0 h-2 bg-black/70 overflow-hidden">
+          <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/70 overflow-hidden">
             <div
               className="h-full bg-amber-400 transition-all"
               style={{ width: `${percent}%` }}
@@ -682,13 +687,15 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
           </div>
         </div>
 
-        <div className="mt-2.5">
-          <h3 className="line-clamp-1 text-sm font-semibold text-white group-hover:text-amber-400 transition-colors">
+        {/* Movie Metadata Label below Poster */}
+        <div className="mt-3 px-1">
+          {/* <h3 className="truncate text-sm font-semibold text-zinc-100 transition-colors group-hover:text-amber-400">
             {item.title}
-          </h3>
-          <p className="mt-0.5 text-xs text-zinc-400 font-mono">
-            {percent}% watched
-          </p>
+          </h3> */}
+          <div className="mt-0.5 flex items-center justify-between text-xs text-zinc-400">
+            <span>{timeLeft}</span>
+            {/* {item.release_date && <span>{item.release_date.split('-')[0]}</span>} */}
+          </div>
         </div>
       </div>
     </CarouselItem>

@@ -43,6 +43,12 @@ export type MediaFileItem = {
   resolution_label?: string | null;
   hdr_format?: string | null;
   audio_channels?: string | null;
+  /**
+   * @description Display tags derived for this specific media file
+   * @example ["4K UHD","Dolby Vision","HDR10","TrueHD Atmos","Atmos","5.1"]
+   * @type array | undefined
+   */
+  tags?: string[] | null;
   duration_seconds?: number | null;
   created_at?: string;
   updated_at?: string;

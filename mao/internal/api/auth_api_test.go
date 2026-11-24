@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -239,6 +241,88 @@ func TestAuthAndUserProfileAPI(t *testing.T) {
 		router.ServeHTTP(wAdmin, reqAdmin)
 		if wAdmin.Code != http.StatusOK {
 			t.Fatalf("expected 200 for admin patching config, got %d: %s", wAdmin.Code, wAdmin.Body.String())
+		}
+	}
+
+	// 12. Admin cannot demote themselves to member role
+	{
+		// First get admin user id
+		wMe := httptest.NewRecorder()
+		reqMe, _ := http.NewRequest("GET", "/api/auth/me", nil)
+		reqMe.Header.Set("Authorization", "Bearer "+adminToken)
+		router.ServeHTTP(wMe, reqMe)
+		var meRes AuthMeResponse
+		_ = json.Unmarshal(wMe.Body.Bytes(), &meRes)
+
+		// Attempt to demote self -> 400
+		isAdm := false
+		updatePayload := UpdateUserRequest{IsAdmin: &isAdm}
+		b, _ := json.Marshal(updatePayload)
+		wDemote := httptest.NewRecorder()
+		reqDemote, _ := http.NewRequest("PATCH", fmt.Sprintf("/api/users/%d", meRes.User.Id), bytes.NewReader(b))
+		reqDemote.Header.Set("Content-Type", "application/json")
+		reqDemote.Header.Set("Authorization", "Bearer "+adminToken)
+		router.ServeHTTP(wDemote, reqDemote)
+		if wDemote.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 when admin tries to demote self, got %d: %s", wDemote.Code, wDemote.Body.String())
+		}
+	}
+
+	// 13. Watch progress recording and retrieval (Continue Watching)
+	{
+		_ = database.SaveMovie(context.Background(), 100, map[string]interface{}{
+			"title":        "Interstellar",
+			"release_date": "2014-11-07",
+			"images": map[string]interface{}{
+				"poster_url":       "/images/100/poster.jpg",
+				"poster_thumb_url": "/images/100/poster_thumb.jpg",
+			},
+		})
+
+		// Post progress
+		audioTrk := 2
+		subTrk := 1
+		progPayload := UpdateWatchProgressRequest{
+			MovieId:         100,
+			AudioTrackId:    &audioTrk,
+			SubtitleTrackId: &subTrk,
+			PositionSeconds: 120,
+			DurationSeconds: 6000,
+		}
+		b, _ := json.Marshal(progPayload)
+		wProg := httptest.NewRecorder()
+		reqProg, _ := http.NewRequest("POST", "/api/user/progress", bytes.NewReader(b))
+		reqProg.Header.Set("Content-Type", "application/json")
+		reqProg.Header.Set("Authorization", "Bearer "+adminToken)
+		router.ServeHTTP(wProg, reqProg)
+		if wProg.Code != http.StatusOK {
+			t.Fatalf("expected 200 when updating watch progress, got %d: %s", wProg.Code, wProg.Body.String())
+		}
+
+		// Get watch progress
+		wGet := httptest.NewRecorder()
+		reqGet, _ := http.NewRequest("GET", "/api/user/progress", nil)
+		reqGet.Header.Set("Authorization", "Bearer "+adminToken)
+		router.ServeHTTP(wGet, reqGet)
+		if wGet.Code != http.StatusOK {
+			t.Fatalf("expected 200 when getting watch progress, got %d: %s", wGet.Code, wGet.Body.String())
+		}
+
+		var items []WatchProgressItem
+		if err := json.Unmarshal(wGet.Body.Bytes(), &items); err != nil {
+			t.Fatalf("failed to unmarshal watch progress items: %v", err)
+		}
+		if len(items) != 1 {
+			t.Fatalf("expected 1 watch progress item, got %d: %s", len(items), wGet.Body.String())
+		}
+		if items[0].MovieId != 100 || items[0].PositionSeconds != 120 || *items[0].Title != "Interstellar" {
+			t.Fatalf("watch progress item data mismatch: %+v", items[0])
+		}
+		if items[0].AudioTrackId == nil || *items[0].AudioTrackId != 2 || items[0].SubtitleTrackId == nil || *items[0].SubtitleTrackId != 1 {
+			t.Fatalf("expected audio track 2 and sub track 1, got %+v", items[0])
+		}
+		if items[0].PosterPath == nil || *items[0].PosterPath != "/images/100/poster_thumb.jpg" {
+			t.Fatalf("expected poster path /images/100/poster_thumb.jpg, got %+v", items[0].PosterPath)
 		}
 	}
 

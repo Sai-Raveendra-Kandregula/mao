@@ -156,6 +156,8 @@ func migrate(db *sql.DB) error {
 		profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
 		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
 		media_file_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+		audio_track_id INTEGER NULL,
+		subtitle_track_id INTEGER NULL,
 		position_seconds INTEGER NOT NULL DEFAULT 0,
 		duration_seconds INTEGER NOT NULL DEFAULT 0,
 		completed BOOLEAN NOT NULL DEFAULT 0,
@@ -165,7 +167,12 @@ func migrate(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_watch_progress_profile ON watch_progress(profile_id, updated_at DESC);
 	`
 	_, err := db.Exec(schema)
-	return err
+	if err != nil {
+		return err
+	}
+	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN audio_track_id INTEGER NULL;")
+	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN subtitle_track_id INTEGER NULL;")
+	return nil
 }
 
 func (d *DB) SaveMovie(ctx context.Context, id int, rawData map[string]interface{}) error {

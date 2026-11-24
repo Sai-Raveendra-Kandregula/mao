@@ -45,6 +45,149 @@ var orderedTagPriority = []string{
 	"SDH",
 }
 
+// DeriveVideoTags extracts resolution and HDR display tags for a single media file.
+func DeriveVideoTags(file db.MediaFile) []string {
+	foundTags := make(map[string]bool)
+
+	// 1. Resolution
+	switch file.ResolutionLabel {
+	case "4K UHD":
+		foundTags["4K UHD"] = true
+	case "1080p":
+		foundTags["1080p"] = true
+	case "720p":
+		foundTags["720p"] = true
+	}
+
+	// 2. HDR Formats
+	hdrLower := strings.ToLower(file.HDRFormat)
+	if strings.Contains(hdrLower, "dolby vision") || strings.Contains(hdrLower, "dovi") {
+		foundTags["Dolby Vision"] = true
+	}
+	if strings.Contains(hdrLower, "hdr10+") || strings.Contains(hdrLower, "smpte st 2094") {
+		foundTags["HDR10+"] = true
+	}
+	hdrWithoutPlus := strings.ReplaceAll(hdrLower, "hdr10+", "")
+	if strings.Contains(hdrWithoutPlus, "hdr10") || strings.Contains(hdrLower, "smpte st 2086") {
+		foundTags["HDR10"] = true
+	} else if strings.Contains(hdrLower, "hdr") && !foundTags["HDR10"] && !foundTags["HDR10+"] {
+		foundTags["HDR"] = true
+	}
+
+	var result []string
+	for _, tag := range orderedTagPriority {
+		if foundTags[tag] {
+			result = append(result, tag)
+		}
+	}
+	return result
+}
+
+// FormatLanguageTag formats a language code or name into a clean, short uppercase tag (e.g. "EN", "JA", "ES").
+func FormatLanguageTag(lang string) string {
+	l := strings.TrimSpace(lang)
+	if l == "" {
+		return ""
+	}
+	if len(l) <= 3 {
+		return strings.ToUpper(l)
+	}
+	switch strings.ToLower(l) {
+	case "english":
+		return "EN"
+	case "spanish":
+		return "ES"
+	case "japanese":
+		return "JA"
+	case "french":
+		return "FR"
+	case "german":
+		return "DE"
+	case "italian":
+		return "IT"
+	case "korean":
+		return "KO"
+	case "chinese":
+		return "ZH"
+	case "hindi":
+		return "HI"
+	case "portuguese":
+		return "PT"
+	case "russian":
+		return "RU"
+	case "arabic":
+		return "AR"
+	default:
+		return strings.ToUpper(l[:3])
+	}
+}
+
+// DeriveAudioTrackTags extracts display tags for a single audio track (e.g. ["TrueHD Atmos", "7.1", "EN"]).
+func DeriveAudioTrackTags(track map[string]interface{}) []string {
+	var result []string
+
+	// 1. Codec
+	codecTag := ResolveAudioTrackCodec(track)
+	if codecTag != "" {
+		result = append(result, codecTag)
+	}
+
+	// 2. Channels
+	channels, _ := track["Channels"].(string)
+	if channels == "8" {
+		result = append(result, "7.1")
+	} else if channels == "6" {
+		result = append(result, "5.1")
+	}
+
+	// 3. Language
+	lang := ExtractTrackLanguage(track)
+	if lang != "" {
+		langTag := FormatLanguageTag(lang)
+		if langTag != "" {
+			result = append(result, langTag)
+		}
+	}
+
+	return result
+}
+
+// DeriveSubtitleTrackTags extracts display tags for a single subtitle track (e.g. ["SUB: EN", "SDH"]).
+func DeriveSubtitleTrackTags(track map[string]interface{}) []string {
+	var result []string
+
+	lang := ExtractTrackLanguage(track)
+	langTag := FormatLanguageTag(lang)
+	if langTag != "" {
+		result = append(result, "SUB: "+langTag)
+	} else {
+		result = append(result, "SUB")
+	}
+
+	title, _ := track["Title"].(string)
+	titleLower := strings.ToLower(title)
+	if strings.Contains(titleLower, "sdh") || strings.Contains(titleLower, "hearing") {
+		result = append(result, "SDH")
+	} else if strings.Contains(titleLower, "(cc)") || strings.Contains(titleLower, "[cc]") {
+		result = append(result, "CC")
+	}
+
+	return result
+}
+
+// ExtractTrackLanguage extracts language string from various MediaInfo track keys.
+func ExtractTrackLanguage(track map[string]interface{}) string {
+	for _, key := range []string{"Language", "Language_String", "Language_String1", "Language/String"} {
+		if l, ok := track[key].(string); ok && l != "" {
+			trimmed := strings.TrimSpace(l)
+			if trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
 // DeriveDisplayTags inspects matched media files and extracts a clean, ordered, deduplicated list of displayable tags.
 // Each audio track contributes at most ONE codec tag (its highest, most specific representation).
 func DeriveDisplayTags(files []db.MediaFile) []string {
@@ -86,7 +229,7 @@ func DeriveDisplayTags(files []db.MediaFile) []string {
 			inspectSubtitleTracksFromJSON(file.MediaInfoJSON, foundTags)
 		} else {
 			// Fallback if raw JSON is absent
-			codecTag := resolveCodecString(file.AudioCodec)
+			codecTag := ResolveCodecString(file.AudioCodec)
 			if codecTag != "" {
 				foundTags[codecTag] = true
 			}
@@ -237,7 +380,7 @@ func ResolveAudioTrackCodec(track map[string]interface{}) string {
 	return ""
 }
 
-func resolveCodecString(audioCodec string) string {
+func ResolveCodecString(audioCodec string) string {
 	combined := strings.ToLower(audioCodec)
 
 	if strings.Contains(combined, "atmos") {

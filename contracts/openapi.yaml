@@ -1269,6 +1269,12 @@ components:
           nullable: true
           description: Track language code (e.g. en, es, ja)
           example: "en"
+        tags:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: Display tags for this audio track (e.g. TrueHD Atmos, 7.1)
 
     SubtitleTrackInfo:
       type: object
@@ -1318,6 +1324,12 @@ components:
           nullable: true
           description: Whether this subtitle track is for the deaf and hard of hearing (SDH)
           example: false
+        tags:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: Display tags for this subtitle track (e.g. SDH, CC)
 
     MediaFileItem:
       type: object
@@ -1397,6 +1409,13 @@ components:
         audio_channels:
           type: string
           nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: Display tags derived for this specific media file
+          example: ["4K UHD", "Dolby Vision", "HDR10", "TrueHD Atmos", "Atmos", "5.1"]
         duration_seconds:
           type: integer
           nullable: true
@@ -1698,6 +1717,14 @@ components:
         media_file_id:
           type: integer
           nullable: true
+        audio_track_id:
+          type: integer
+          nullable: true
+          description: Last active audio track ID for replay
+        subtitle_track_id:
+          type: integer
+          nullable: true
+          description: Last active subtitle track ID for replay
         position_seconds:
           type: integer
         duration_seconds:
@@ -1728,6 +1755,14 @@ components:
         media_file_id:
           type: integer
           nullable: true
+        audio_track_id:
+          type: integer
+          nullable: true
+          description: Last active audio track ID for replay
+        subtitle_track_id:
+          type: integer
+          nullable: true
+          description: Last active subtitle track ID for replay
         position_seconds:
           type: integer
         duration_seconds:
