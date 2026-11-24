@@ -5,6 +5,7 @@ import { Film, Star } from "lucide-react"
 import { useFocusable } from "#lib/spatial-navigation"
 import { useOptionalCarousel } from "#components/ui/carousel"
 import { useEffect } from "react"
+import { motion } from "motion/react"
 
 export function MovieItem({
     movie,
@@ -14,6 +15,7 @@ export function MovieItem({
     showYear = true,
     showRating = false,
     prefetch = false,
+    from,
 }: {
     movie: MovieSummary
     index?: number
@@ -22,6 +24,7 @@ export function MovieItem({
     showYear?: boolean
     showRating?: boolean
     prefetch?: boolean
+    from : string
 }) {
     const navigate = useNavigate()
     const carousel = useOptionalCarousel()
@@ -33,7 +36,7 @@ export function MovieItem({
             }
         },
         onEnterPress: () => {
-            navigate({ to: '/library/title/$id', params: { id: String(movie.id) } })
+            navigate({ to: '/library/title/$id', params: { id: String(movie.id) }, search: {fromTrigger : from} })
         },
     })
 
@@ -59,6 +62,7 @@ export function MovieItem({
                 "will-change-transform transition-transform duration-250 ease-out transform-gpu",
                 "focus:scale-104",
             )}
+            search={{fromTrigger : from}}
             preload={prefetch ? "intent" : prefetch}
         >
             {/* Poster Card Container */}
@@ -71,7 +75,9 @@ export function MovieItem({
                 )}
             >
                 {posterUrl ? (
-                    <img
+                    <motion.img
+                        layout
+                        layoutId={`title-${from}-${movie.id}-bg`}
                         src={posterUrl}
                         alt={movie.title}
                         decoding="async"

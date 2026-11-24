@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
@@ -9,15 +9,9 @@ import { useHeaderContext } from '../../context/header'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import { cn } from 'cn'
-import { useFocusable } from '#lib/spatial-navigation'
 import {
   Film,
-  Star,
-  Play,
-  Info,
   RefreshCw,
-  LayoutGrid,
-  List,
   Search,
   X,
   PlusCircle,
@@ -62,11 +56,7 @@ export const Route = createFileRoute('/library/')({
       ? search.q.trim()
       : undefined
 
-    const view = search.view === 'list' || search.view === 'grid'
-      ? (search.view as 'grid' | 'list')
-      : undefined
-
-    return { sort, genre, q, view }
+    return { sort, genre, q }
   },
   component: LibraryRoute,
 })
@@ -81,7 +71,6 @@ function LibraryRoute() {
 
   const activeSort = search.sort || 'recently_added'
   const activeGenres = useMemo(() => search.genre || [], [search.genre])
-  const viewMode = search.view || 'grid'
 
   const parentRef = useRef<HTMLDivElement>(null)
   const [searchTerm, setSearchTerm] = useState(search.q || '')
@@ -166,7 +155,6 @@ function LibraryRoute() {
 
   // Calculate dynamic column count based on available width
   const columns = useMemo(() => {
-    if (viewMode === 'list') return 1
     // Padding and margin considerations (px-6 md:px-12)
     const contentWidth = Math.max(300, containerWidth - 64)
     if (contentWidth < 680) return 2
@@ -174,25 +162,22 @@ function LibraryRoute() {
     if (contentWidth < 1280) return 4
     if (contentWidth < 1600) return 5
     return 5
-  }, [containerWidth, viewMode])
+  }, [containerWidth])
 
   // Group movies into rows based on column count
   const rows = useMemo<MovieSummary[][]>(() => {
-    if (viewMode === 'list') {
-      return allMovies.map((m) => [m])
-    }
     const result: MovieSummary[][] = []
     for (let i = 0; i < allMovies.length; i += columns) {
       result.push(allMovies.slice(i, i + columns))
     }
     return result
-  }, [allMovies, columns, viewMode])
+  }, [allMovies, columns])
 
   // Virtualizer setup
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => (viewMode === 'list' ? 120 : 360),
+    estimateSize: () => (360),
     overscan: 4,
   })
 
@@ -280,36 +265,6 @@ function LibraryRoute() {
                 <option value="title_asc" className="bg-zinc-900 text-white">Title (A–Z)</option>
                 <option value="title_desc" className="bg-zinc-900 text-white">Title (Z–A)</option>
               </select>
-            </div>
-
-            {/* View Mode Switcher */}
-            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900/80 p-0.5">
-              <Button
-                variant={viewMode === 'grid' ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => updateSearch((prev) => ({ ...prev, view: 'grid' }))}
-                className={cn(
-                  'h-8 px-2.5 text-xs',
-                  viewMode === 'grid' && 'bg-zinc-800 text-white shadow-xs'
-                )}
-                title="Grid view"
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span className="ml-1.5 hidden sm:inline">Grid</span>
-              </Button>
-              <Button
-                variant={viewMode === 'list' ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => updateSearch((prev) => ({ ...prev, view: 'list' }))}
-                className={cn(
-                  'h-8 px-2.5 text-xs',
-                  viewMode === 'list' && 'bg-zinc-800 text-white shadow-xs'
-                )}
-                title="List view"
-              >
-                <List className="h-3.5 w-3.5" />
-                <span className="ml-1.5 hidden sm:inline">List</span>
-              </Button>
             </div>
           </div>
         </div>
@@ -436,9 +391,7 @@ function LibraryRoute() {
           <div
             className={cn(
               'grid gap-8',
-              viewMode === 'grid'
-                ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
-                : 'grid-cols-1'
+              'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
             )}
           >
             {[...Array(12)].map((_, i) => (
@@ -446,7 +399,7 @@ function LibraryRoute() {
                 key={i}
                 className={cn(
                   'animate-pulse rounded-2xl border border-zinc-800/80 bg-zinc-900/50',
-                  viewMode === 'grid' ? 'aspect-2/3 w-full' : 'h-24 w-full'
+                  'aspect-2/3 w-full'
                 )}
               />
             ))}
@@ -538,27 +491,15 @@ function LibraryRoute() {
                     left: 0,
                     width: '100%',
                     transform: `translateY(${virtualRow.start}px)`,
-                    ...(viewMode === 'grid'
-                      ? {
-                          display: 'grid',
-                          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                          gap: '2.5rem',
-                        }
-                      : {
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '1.5rem',
-                        }),
+
+                    display: 'grid',
+                    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                    gap: '2.5rem',
                   }}
                   className="pb-5"
                 >
                   {rowMovies.map((movie) =>
-                    viewMode === 'grid' ? (
-                      // <MovieGridCard key={movie.id} movie={movie} />
-                      <MovieItem key={movie.id} movie={movie} />
-                    ) : (
-                      <MovieListRow key={movie.id} movie={movie} />
-                    )
+                    <MovieItem key={movie.id} movie={movie} from='library' />
                   )}
                 </div>
               )
@@ -583,102 +524,6 @@ function LibraryRoute() {
           </div>
         )}
       </main>
-    </div>
-  )
-}
-
-function MovieListRow({ movie }: { movie: MovieSummary }) {
-  const navigate = useNavigate()
-  const { ref, focused } = useFocusable({
-    onEnterPress: () => {
-      navigate({ to: '/library/title/$id', params: { id: String(movie.id) } })
-    },
-  })
-
-  useEffect(() => {
-    if (focused && ref.current) {
-      ref.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'nearest',
-      })
-    }
-  }, [focused, ref])
-
-  const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
-
-  return (
-    <div
-      ref={ref}
-      className={cn(
-        'group flex items-center justify-between gap-4 rounded-xl border p-3 transition-all',
-        focused
-          ? 'border-4 border-white bg-zinc-900 ring-2 ring-white'
-          : 'border-zinc-800/80 bg-zinc-900/60 hover:border-white/60 hover:bg-zinc-900/90'
-      )}
-    >
-      <Link
-        to="/library/title/$id"
-        params={{ id: String(movie.id) }}
-        className="flex min-w-0 flex-1 items-center gap-4 select-none focus:outline-none"
-      >
-        <div className="relative aspect-2/3 h-20 shrink-0 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
-          {posterUrl ? (
-            <img
-              src={posterUrl}
-              alt={movie.title}
-              decoding="async"
-              className="h-full w-full object-cover"
-              loading="lazy"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-zinc-900">
-              <Film className="h-6 w-6 text-zinc-600" />
-            </div>
-          )}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-sm font-semibold text-zinc-100 transition-colors group-hover:text-amber-400 md:text-base">
-              {movie.title}
-            </h3>
-            {movie.vote_average !== undefined && movie.vote_average > 0 && (
-              <span className="flex shrink-0 items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-xs font-semibold text-amber-400">
-                <Star className="h-3 w-3 fill-amber-400" />
-                {movie.vote_average.toFixed(1)}
-              </span>
-            )}
-          </div>
-
-          {movie.overview && (
-            <p className="mt-1 line-clamp-1 text-xs leading-relaxed text-zinc-400/90 md:line-clamp-2">
-              {movie.overview}
-            </p>
-          )}
-        </div>
-      </Link>
-
-      <div className="flex shrink-0 items-center gap-2">
-        <LinkButton
-          to="/library/title/$id/play"
-          params={{ id: String(movie.id) }}
-          size="sm"
-          className="cursor-pointer"
-        >
-          <Play className="mr-1 h-3.5 w-3.5 fill-current" />
-          Play
-        </LinkButton>
-        <LinkButton
-          to="/library/title/$id"
-          params={{ id: String(movie.id) }}
-          size="sm"
-          variant="outline"
-          className="cursor-pointer bg-zinc-900/60"
-        >
-          <Info className="h-3.5 w-3.5" />
-        </LinkButton>
-      </div>
     </div>
   )
 }

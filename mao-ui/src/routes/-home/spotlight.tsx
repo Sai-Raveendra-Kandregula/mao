@@ -1,0 +1,97 @@
+import { useFocusable } from "@noriginmedia/norigin-spatial-navigation"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { AnimatePresence, motion } from "motion/react"
+import { useEffect } from "react"
+import type { MovieSummary } from "../../api/generated/types/MovieSummary"
+import { cn } from "cn"
+
+export function HeroSpotlight({
+    movie,
+    backdropUrl,
+}: {
+    movie: MovieSummary
+    backdropUrl: string
+}) {
+    const navigate = useNavigate()
+    const { ref, focused, focusSelf } = useFocusable({
+        focusKey: 'HERO_SPOTLIGHT',
+        onEnterPress: () => {
+            navigate({ to: '/library/title/$id', params: { id: movie.id.toString() }, search: { fromTrigger: 'spotlight' } })
+        },
+    })
+
+    useEffect(() => {
+        focusSelf()
+    }, [focusSelf])
+
+    useEffect(() => {
+        if (focused && ref.current) {
+            ref.current.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center',
+                inline: 'nearest',
+            })
+        }
+    }, [focused, ref])
+
+    return (
+        <div
+            className="w-full px-12"
+        >
+            <Link
+                ref={ref}
+                id={`hero-section-${movie.id}`}
+                to="/library/title/$id"
+                params={{ id: movie.id.toString() }}
+                search={{ fromTrigger: 'spotlight' }}
+                tabIndex={1}
+                className={cn(
+                    'mb-4 box-border w-full min-h-[65vh] flex flex-col justify-end p-12 relative',
+                    'rounded-xl overflow-hidden transition-all duration-200 outline-none',
+                    'bg-linear-to-r from-25% from-black via-50% via-black/50 to-65% to-transparent',
+                    focused ? 'ring-4 ring-white' : '',
+                    'hover:ring-4 ring-white',
+                )}
+            >
+                <motion.img
+                    layout
+                    layoutId={`title-spotlight-${movie.id}-bg`}
+                    src={backdropUrl}
+                    decoding="async"
+                    loading="lazy"
+                    className="absolute -z-1 right-0 top-0 bottom-0 h-full w-3/4 object-cover"
+                />
+
+                <AnimatePresence mode="popLayout">
+                    {movie.images?.logo_url ? (
+                        <motion.img
+                            key={movie.title}
+                            src={movie.images.logo_url}
+                            alt={movie.title}
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.25, ease: 'easeOut' }}
+                            className="my-5 max-h-26 max-w-xs object-contain object-left drop-shadow-xl md:max-h-32 md:max-w-md"
+                        />
+                    ) : (
+                        <motion.h1
+                            key={movie.title}
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.25, ease: 'easeOut' }}
+                            className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl"
+                        >
+                            {movie.title}
+                        </motion.h1>
+                    )}
+                </AnimatePresence>
+
+                <p className="relative z-1 mt-4 line-clamp-3 max-w-2xl leading-relaxed text-zinc-300/90 text-sm md:text-base">
+                    {movie.overview}
+                </p>
+            </Link>
+        </div>
+    )
+}

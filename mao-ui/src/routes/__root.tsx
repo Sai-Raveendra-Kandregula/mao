@@ -1,4 +1,4 @@
-import { createRootRoute, Outlet, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
+import { createRootRoute, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
 // import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { PawPrintIcon } from 'lucide-react'
 import { useEffect } from 'react'
@@ -14,6 +14,8 @@ import {
   setFocus,
   doesFocusableExist,
 } from '../lib/spatial-navigation'
+import { FrozenOutlet } from '#components/animated-outlet'
+import { AnimatePresence } from 'motion/react'
 
 function HeaderNavButton({
   to,
@@ -157,7 +159,9 @@ const RootLayout = () => {
           'bg-linear-to-b from-violet-800/20 to-transparent -z-2'
         )}
       />
-      <Outlet />
+      <AnimatePresence mode='popLayout'>
+        <FrozenOutlet />
+      </AnimatePresence>
       {/* <TanStackRouterDevtools /> */}
     </>
   )

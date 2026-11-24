@@ -14,6 +14,7 @@ import { useSyncMovieById } from '../../../../api/generated/hooks/useSyncMovieBy
 import { LinkButton } from '#components/linkbutton'
 import { useTitleContext } from '../../../../context/title'
 import { isWebOS } from '#lib/platform'
+import { motion } from 'motion/react'
 
 export const Route = createFileRoute('/library/title/$id/')({
   component: RouteComponent,
@@ -43,6 +44,7 @@ function formatDuration(seconds?: number | null) {
 
 function RouteComponent() {
   const { id } = Route.useLoaderData()
+  const { fromTrigger } = Route.useSearch()
   const { setType: setHeaderType } = useHeaderContext()
 
   const { movieInfo: { data: title_info, isLoading, isError, error, refetch } } = useTitleContext()
@@ -239,6 +241,7 @@ function RouteComponent() {
                     size={'lg'}
                     to='/library/title/$id/play'
                     params={{ id: title_info.id.toString() }}
+                    search={{fromTrigger : fromTrigger}}
                     onClick={(e) => {
                       // Prevent click event propagation from home screen "More Info" button
                       if (Date.now() - mountTimeRef.current < 400) {

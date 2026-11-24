@@ -1,18 +1,26 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { useGetMovieById } from '../../../../api/generated/hooks/useGetMovieById'
 import { TitleContext, useTitleContext } from '../../../../context/title'
+import { motion } from 'motion/react'
+import { z } from 'zod'
 
 export { useTitleContext }
+
+const validateSearch = z.object({
+  fromTrigger : z.string()
+})
 
 export const Route = createFileRoute('/library/title/$id')({
   component: RouteComponent,
   loader: ({ params: { id } }) => {
     return { id: parseInt(id, 10) }
   },
+  validateSearch,
 })
 
 function RouteComponent() {
   const { id } = Route.useLoaderData()
+  const { fromTrigger } = Route.useSearch()
   
   const movieInfo = useGetMovieById(
       { path: { id } },
@@ -29,8 +37,13 @@ function RouteComponent() {
   const backdropUrl = movieInfo.data?.images.backdrop_url
   return <div className='relative w-screen h-screen'>
     {backdropUrl && (
-        <div
-          className="fixed top-0 left-0 -z-2 h-screen w-screen transition-all duration-700 ease-in-out"
+        <motion.div
+          layout
+          layoutId={`title-${fromTrigger}-${movieInfo.data?.id}-bg`}
+          initial={{opacity : 0}}
+          animate={{opacity : 1}}
+          exit={{opacity : 0}}
+          className="fixed top-0 left-0 -z-2 h-screen w-screen"
           style={{
             backgroundImage: `url(${backdropUrl})`,
             backgroundSize: 'cover',
