@@ -47,17 +47,24 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      // Check the libraries or movies API
-      const res = await fetch(url + '/api/libraries', {
+      // Check auth status endpoint or any server response
+      const res = await fetch(url + '/api/auth/status', {
         method: 'GET',
         mode: 'cors',
         signal: controller.signal
       });
       clearTimeout(timer);
-      return res.ok || res.status === 404;
+      // Any HTTP response (200, 401, 403, 404, etc.) proves the server is online and reachable
+      return res.status > 0;
     } catch (err) {
       clearTimeout(timer);
-      return false;
+      // Fallback: try /api/libraries in case running on older server endpoint
+      try {
+        const res2 = await fetch(url + '/api/libraries', { method: 'GET', mode: 'cors' });
+        return res2.status > 0;
+      } catch (_) {
+        return false;
+      }
     }
   }
 

@@ -190,6 +190,7 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 	}
 
 	args = append(args,
+		"-strict", "unofficial",
 		"-avoid_negative_ts", "make_zero",
 		"-f", "hls",
 		"-hls_time", "4",

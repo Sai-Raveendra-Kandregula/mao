@@ -1,4 +1,4 @@
-import { useFocusable } from "@noriginmedia/norigin-spatial-navigation"
+import { useFocusable, setFocus } from "#lib/spatial-navigation"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { motion } from "motion/react"
 import { useEffect, useRef } from "react"
@@ -33,6 +33,13 @@ export function HeroSpotlight({
         onEnterPress: () => {
             handleNavigate()
         },
+        onArrowPress: (direction) => {
+            if (direction === 'up') {
+                setFocus('NAV_HOME')
+                return false
+            }
+            return true
+        },
     })
 
     useEffect(() => {
@@ -56,6 +63,7 @@ export function HeroSpotlight({
             <Link
                 ref={ref}
                 id={`hero-section-${movie.id}`}
+                data-hero="true"
                 to="/library/title/$id"
                 params={{ id: movie.id.toString() }}
                 search={{ fromTrigger: 'spotlight' }}
@@ -69,7 +77,7 @@ export function HeroSpotlight({
                     'rounded-xl overflow-hidden transition-all duration-200 outline-none',
                     'bg-linear-to-r from-25% from-black via-50% via-black/50 to-65% to-transparent',
                     focused ? 'ring-4 ring-white' : '',
-                    'hover:ring-4 ring-white',
+                    'ring-2 ring-muted hover:ring-4 hover:ring-white',
                 )}
             >
                 <motion.img

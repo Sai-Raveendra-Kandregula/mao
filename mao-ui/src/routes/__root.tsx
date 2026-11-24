@@ -50,6 +50,16 @@ function HeaderNavButton({
       }
       navigate({ to: to })
     },
+    onArrowPress: (direction) => {
+      if (direction === 'down') {
+        const cleanPath = (window.location.pathname || '').replace(/\/+$/, '') || '/'
+        if (cleanPath === '/' && doesFocusableExist('HERO_SPOTLIGHT')) {
+          setFocus('HERO_SPOTLIGHT')
+          return false
+        }
+      }
+      return true
+    },
   })
 
   useEffect(() => {
@@ -287,9 +297,10 @@ const RootLayout = () => {
   const { user, activeProfile, isSetup, isCheckingSetup, token } = useAuth()
   const showManage = !isWebOS() && Boolean(user?.is_admin)
 
-  const { data: unmatchedData } = useGetUnmatchedMedia({
-    query: { limit: 1 },
-  })
+  const { data: unmatchedData } = useGetUnmatchedMedia(
+    { query: { limit: 1 } },
+    { query: { enabled: showManage } }
+  )
   const totalUnmatched = unmatchedData?.total || 0
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
 
@@ -399,6 +410,12 @@ const RootLayout = () => {
     return () => clearTimeout(timer)
   }, [exitDialogOpen, pathname])
 
+  useEffect(() => {
+    if(isWebOS()){
+      document.getElementsByTagName('html')[0].style.fontSize = "calc(2px + 1vmax)"
+    }
+  }, [])
+
   return (
     <>
       <header
@@ -420,7 +437,7 @@ const RootLayout = () => {
           <div
             className="h-full pl-6 flex items-center gap-2.5 *:cursor-pointer bg-transparent transition-transform scale-90 hover:scale-100 focus-within:scale-100"
           >
-            <HeaderNavButton to="/" focusKey="NAV_HOME" forceFocus={cleanPath === '/'}>
+            <HeaderNavButton to="/" focusKey="NAV_HOME">
               Home
             </HeaderNavButton>
             <HeaderNavButton to="/library" focusKey="NAV_LIBRARY">

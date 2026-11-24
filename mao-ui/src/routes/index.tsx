@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useState, useEffect, useRef, useLayoutEffect } from 'react'
+import { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react'
 import {
   Clock,
   Calendar,
@@ -168,9 +168,54 @@ function Index() {
   // Active movie for hero backdrop: either currently hovered card or first movie in library
   const backdropUrl = featuredMovie?.images?.backdrop_url || ''
 
+  const sectionKeys = useMemo(() => {
+    const keys: string[] = ['HERO_SPOTLIGHT']
+    if (inProgressList.length > 0) {
+      keys.push('SECTION_CONTINUE_WATCHING')
+    }
+    if (recentlyAdded.length > 0) {
+      keys.push('SECTION_RECENTLY_ADDED')
+    }
+    if (recentlyReleased.length > 0) {
+      keys.push('SECTION_RECENTLY_RELEASED')
+    }
+    if (topRated.length > 0) {
+      keys.push('SECTION_TOP_RATED')
+    }
+    if (genreMovies.length > 0 || genres.length > 0) {
+      keys.push('SECTION_DISCOVER_BY_GENRE')
+    }
+    return keys
+  }, [inProgressList.length, recentlyAdded.length, recentlyReleased.length, topRated.length, genreMovies.length, genres.length])
+
+  const { ref: homeFocusRef, focusKey: homeFocusKey } = useFocusable({
+    focusKey: 'HOME_PAGE',
+    isFocusBoundary: true,
+    focusBoundaryDirections: ['up'],
+    saveLastFocusedChild: true,
+    trackChildren: true,
+    nextFocusResolver: (direction, currentFocusKey, siblings) => {
+      const currentIndex = sectionKeys.indexOf(currentFocusKey)
+      if (currentIndex === -1) return null
+
+      if (direction === 'down') {
+        const nextKey = sectionKeys[currentIndex + 1]
+        if (nextKey) {
+          return siblings.find((s) => s.focusKey === nextKey) || null
+        }
+      } else if (direction === 'up') {
+        const prevKey = sectionKeys[currentIndex - 1]
+        if (prevKey) {
+          return siblings.find((s) => s.focusKey === prevKey) || null
+        }
+      }
+      return null
+    },
+  })
+
   const content = (
-    <>
-      <main className="relative z-10 grid grid-cols-1 gap-10 pt-24 pb-20">
+    <FocusContext.Provider value={homeFocusKey}>
+      <main ref={homeFocusRef} className="relative z-10 grid grid-cols-1 gap-10 pt-24 pb-20">
         {/* Hero Spotlight Section */}
         {isReady && featuredMovie ? (
           <HeroSpotlight movie={featuredMovie} backdropUrl={backdropUrl} />
@@ -266,7 +311,7 @@ function Index() {
           )}
         </div>
       </main>
-    </>
+    </FocusContext.Provider>
   )
 
   if (isTV) {
