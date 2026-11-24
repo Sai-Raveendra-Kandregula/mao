@@ -5,7 +5,7 @@ import { useTitleContext } from '../../../../context/title'
 import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
 import { useGetWatchProgress } from '../../../../api/generated/hooks/useGetWatchProgress'
 import { Button } from '#components/ui/button'
-import { ArrowLeft, Check, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { LinkButton } from '#components/linkbutton'
 import { cn } from 'cn'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
@@ -442,7 +442,6 @@ function RouteComponent() {
   const seekSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [mouseMoved, setMouseMoved] = useState(true)
-  const [mouseMoveCounter, setMouseMoveCounter] = useState(0)
 
   const [isPlaying, setIsPlaying] = useState(false)
   const [streamStartTime, setStreamStartTime] = useState<number>(search.t || 0)
@@ -451,6 +450,15 @@ function RouteComponent() {
   const [seekValue, setSeekValue] = useState(0)
   const [isMuted, setIsMuted] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const hasUserPausedRef = useRef(false)
+  const [isBuffering, setIsBuffering] = useState(true)
+  const [isPlaybackRunning, setIsPlaybackRunning] = useState(false)
+  const [isBackgroundBuffering, setIsBackgroundBuffering] = useState(false)
+  const progressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current
+  const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
+  const showTopRightBuffering = isPlaybackRunning && (isBuffering || isBackgroundBuffering)
 
   const { data: watchProgressList } = useGetWatchProgress({
     query: { limit: 50 },
@@ -575,19 +583,14 @@ function RouteComponent() {
     }
   }, [setType])
 
-  useEffect(() => {
-    if (!isPlaying || isDialogOpen) {
-      setMouseMoved(true)
-      return
+  const handleBack = useCallback(() => {
+    markNavigatingBack()
+    if (window.history.length > 1) {
+      window.history.back()
+    } else {
+      navigate({ to: '..', replace: true, search: (s: any) => s })
     }
-    const timerId = setTimeout(() => {
-      setMouseMoved(false)
-    }, 4000)
-
-    return () => {
-      clearTimeout(timerId)
-    }
-  }, [mouseMoved, mouseMoveCounter, isPlaying, isDialogOpen])
+  }, [navigate])
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return
@@ -604,14 +607,98 @@ function RouteComponent() {
     setIsMuted(videoRef.current.muted)
   }
 
-  const handleBack = () => {
-    markNavigatingBack()
-    if (window.history.length > 1) {
-      window.history.back()
-    } else {
-      navigate({ to: '..', replace: true, search: (s: any) => s })
+  const overlayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause)
+  useEffect(() => {
+    if (!isPlaying || isDialogOpen || isSeeking) {
+      setMouseMoved(true)
+      if (overlayTimeoutRef.current) {
+        clearTimeout(overlayTimeoutRef.current)
+        overlayTimeoutRef.current = null
+      }
+      return
     }
-  }
+
+    const scheduleOverlayHide = () => {
+      if (overlayTimeoutRef.current) {
+        clearTimeout(overlayTimeoutRef.current)
+      }
+      overlayTimeoutRef.current = setTimeout(() => {
+        setMouseMoved(false)
+      }, 4000)
+    }
+
+    scheduleOverlayHide()
+
+    // Any mouse movement, focus shift, or key interaction restarts the inactivity countdown
+    const onUserActivity = () => {
+      setMouseMoved(true)
+      scheduleOverlayHide()
+    }
+
+    window.addEventListener('mousemove', onUserActivity, { passive: true })
+    window.addEventListener('keydown', onUserActivity, { passive: true })
+    window.addEventListener('focusin', onUserActivity, { passive: true })
+    window.addEventListener('pointerdown', onUserActivity, { passive: true })
+
+    return () => {
+      if (overlayTimeoutRef.current) {
+        clearTimeout(overlayTimeoutRef.current)
+        overlayTimeoutRef.current = null
+      }
+      window.removeEventListener('mousemove', onUserActivity)
+      window.removeEventListener('keydown', onUserActivity)
+      window.removeEventListener('focusin', onUserActivity)
+      window.removeEventListener('pointerdown', onUserActivity)
+    }
+  }, [isPlaying, isDialogOpen, isSeeking])
+
+  // Auto-close player after long pause (2:45 idle) before server HLS session reaps (at 3:00)
+  useEffect(() => {
+    if (isPlaying) {
+      if (pauseTimeoutRef.current) {
+        clearTimeout(pauseTimeoutRef.current)
+        pauseTimeoutRef.current = null
+      }
+      return
+    }
+
+    const schedulePauseTimeout = () => {
+      if (pauseTimeoutRef.current) {
+        clearTimeout(pauseTimeoutRef.current)
+      }
+      pauseTimeoutRef.current = setTimeout(() => {
+        if (currentMovieTimeRef.current > 0) {
+          reportProgress(currentMovieTimeRef.current)
+        }
+        handleBack()
+      }, (2 * 60 + 45) * 1000)
+    }
+
+    schedulePauseTimeout()
+
+    const onPauseActivity = () => {
+      schedulePauseTimeout()
+    }
+
+    window.addEventListener('mousemove', onPauseActivity, { passive: true })
+    window.addEventListener('keydown', onPauseActivity, { passive: true })
+    window.addEventListener('focusin', onPauseActivity, { passive: true })
+    window.addEventListener('pointerdown', onPauseActivity, { passive: true })
+
+    return () => {
+      if (pauseTimeoutRef.current) {
+        clearTimeout(pauseTimeoutRef.current)
+        pauseTimeoutRef.current = null
+      }
+      window.removeEventListener('mousemove', onPauseActivity)
+      window.removeEventListener('keydown', onPauseActivity)
+      window.removeEventListener('focusin', onPauseActivity)
+      window.removeEventListener('pointerdown', onPauseActivity)
+    }
+  }, [isPlaying, reportProgress, handleBack])
 
   const applySubtitleTrack = (video: HTMLVideoElement | null, trackId: number | undefined) => {
     if (!video) return
@@ -681,7 +768,10 @@ function RouteComponent() {
 
     const isInitial = isInitialLoadRef.current
     isInitialLoadRef.current = false
-    const shouldPlay = isInitial || wasPlayingBeforeSeekRef.current || isPlayingRef.current
+    const shouldPlay = isInitial || wasPlayingBeforeSeekRef.current || isPlayingRef.current || !hasUserPausedRef.current
+
+    setIsBuffering(true)
+    setIsPlaybackRunning(false)
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // Native HLS: webOS TV, Safari
@@ -733,6 +823,13 @@ function RouteComponent() {
 
       hls.loadSource(hlsUrl)
       hls.attachMedia(video)
+
+      hls.on(Hls.Events.FRAG_LOADING, () => {
+        setIsBackgroundBuffering(true)
+      })
+      hls.on(Hls.Events.FRAG_LOADED, () => {
+        setIsBackgroundBuffering(false)
+      })
 
       hls.once(Hls.Events.MANIFEST_PARSED, () => {
         video.currentTime = 0
@@ -822,7 +919,6 @@ function RouteComponent() {
 
   const seekRelative = (delta: number) => {
     setMouseMoved(true)
-    setMouseMoveCounter((v) => v + 1)
     if (!isSeekingRef.current) {
       const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
       wasPlayingBeforeSeekRef.current = wasPlaying
@@ -850,12 +946,15 @@ function RouteComponent() {
     if (!videoRef.current) return
     if (isSeekingRef.current) {
       seekTo(seekValue)
+      hasUserPausedRef.current = false
       videoRef.current.play().catch(() => { })
       return
     }
     if (videoRef.current.paused) {
+      hasUserPausedRef.current = false
       videoRef.current.play().catch(() => { })
     } else {
+      hasUserPausedRef.current = true
       videoRef.current.pause()
     }
   }
@@ -874,6 +973,7 @@ function RouteComponent() {
     isFocusBoundary: true,
     saveLastFocusedChild: false,
     trackChildren: true,
+    preferredChildFocusKey: 'PLAYER_PLAY_PAUSE',
   })
 
   const { ref: playFocusRef, focused: playFocused } = useFocusable({
@@ -1063,9 +1163,17 @@ function RouteComponent() {
     },
   })
 
-  // Only focus Play/Pause button when overlay goes from HIDDEN (false) -> SHOWN (true)
+  // Revert focus to Play/Pause when overlay closes due to timeout,
+  // and focus Play/Pause when overlay opens
   const prevMouseMovedRef = useRef(false)
   useEffect(() => {
+    // 1. When overlay closes due to timeout:
+    if (prevMouseMovedRef.current && !mouseMoved) {
+      setFocus('PLAYER_PLAY_PAUSE')
+      playButtonRef.current?.focus()
+    }
+
+    // 2. When overlay becomes visible again:
     if (!prevMouseMovedRef.current && mouseMoved && !isDialogOpen) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_PLAY_PAUSE')
@@ -1141,6 +1249,15 @@ function RouteComponent() {
       }
       if (seekSafetyTimeoutRef.current) {
         clearTimeout(seekSafetyTimeoutRef.current)
+      }
+      if (overlayTimeoutRef.current) {
+        clearTimeout(overlayTimeoutRef.current)
+      }
+      if (pauseTimeoutRef.current) {
+        clearTimeout(pauseTimeoutRef.current)
+      }
+      if (progressTimeoutRef.current) {
+        clearTimeout(progressTimeoutRef.current)
       }
       if (hlsRef.current) {
         hlsRef.current.destroy()
@@ -1223,7 +1340,6 @@ function RouteComponent() {
       // If overlay is hidden: any key press should show overlay and focus play/pause button
       if (!mouseMoved) {
         setMouseMoved(true)
-        setMouseMoveCounter((c) => c + 1)
         setTimeout(() => {
           setFocus('PLAYER_PLAY_PAUSE')
           playButtonRef.current?.focus()
@@ -1305,11 +1421,13 @@ function RouteComponent() {
       } else if (e.key === 'MediaPlay' || keyCode === 415) {
         e.preventDefault()
         if (videoRef.current && videoRef.current.paused) {
+          hasUserPausedRef.current = false
           videoRef.current.play().catch(() => { })
         }
       } else if (e.key === 'MediaPause' || keyCode === 19) {
         e.preventDefault()
         if (videoRef.current && !videoRef.current.paused) {
+          hasUserPausedRef.current = true
           videoRef.current.pause()
         }
       } else if (e.key === 'MediaStop' || keyCode === 413) {
@@ -1350,7 +1468,6 @@ function RouteComponent() {
         !mouseMoved && isPlaying && !isDialogOpen ? 'cursor-none' : 'cursor-default'
       )}
       onMouseMove={() => {
-        setMouseMoveCounter((v) => v + 1)
         setMouseMoved(true)
       }}
     >
@@ -1362,16 +1479,50 @@ function RouteComponent() {
         playsInline
         onClick={togglePlay}
         onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
+        onPause={() => {
+          setIsPlaying(false)
+          setIsPlaybackRunning(false)
+        }}
+        onWaiting={() => {
+          setIsBuffering(true)
+          setIsPlaybackRunning(false)
+        }}
+        onStalled={() => {
+          setIsBuffering(true)
+        }}
+        onLoadStart={() => {
+          setIsBuffering(true)
+        }}
+        onSeeking={() => {
+          setIsBuffering(true)
+          setIsPlaybackRunning(false)
+        }}
+        onProgress={() => {
+          if (isPlaybackRunning) {
+            setIsBackgroundBuffering(true)
+            if (progressTimeoutRef.current) {
+              clearTimeout(progressTimeoutRef.current)
+            }
+            progressTimeoutRef.current = setTimeout(() => {
+              setIsBackgroundBuffering(false)
+            }, 600)
+          }
+        }}
         onCanPlay={() => {
+          setIsBuffering(false)
           if (isSeekingRef.current && !wasPlayingBeforeSeekRef.current) {
             isSeekingRef.current = false
             setIsSeeking(false)
             pendingSeekTargetRef.current = null
           }
         }}
+        onLoadedData={() => {
+          setIsBuffering(false)
+        }}
         onPlaying={() => {
           setIsPlaying(true)
+          setIsBuffering(false)
+          setIsPlaybackRunning(true)
           if (isSeekingRef.current) {
             isSeekingRef.current = false
             setIsSeeking(false)
@@ -1393,6 +1544,10 @@ function RouteComponent() {
         onTimeUpdate={() => {
           if (!isSeekingRef.current && videoRef.current) {
             setCurrentTime(videoRef.current.currentTime)
+            if (!videoRef.current.paused) {
+              setIsPlaybackRunning(true)
+              setIsBuffering(false)
+            }
           }
         }}
         onLoadedMetadata={() => {
@@ -1423,6 +1578,21 @@ function RouteComponent() {
           />
         ))}
       </video>
+
+      {/* Center Buffering Indicator: shown when there is no playback and waiting on data */}
+      <AnimatePresence>
+        {showCenterBuffering && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.8 }}
+            transition={{ duration: 0.15 }}
+            className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
+          >
+            <Loader2 className="size-12 animate-spin text-muted-foreground" />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {
@@ -1474,6 +1644,21 @@ function RouteComponent() {
                         )}
                       </div>
                     </div>
+
+                    {/* Top Right Buffering Indicator: shown when playback is running */}
+                    <AnimatePresence>
+                      {showTopRightBuffering && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.8 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.8 }}
+                          transition={{ duration: 0.15 }}
+                          className="flex items-center justify-center pointer-events-none select-none"
+                        >
+                          <Loader2 className="size-6 animate-spin text-muted-foreground" />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
 
