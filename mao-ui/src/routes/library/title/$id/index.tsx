@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Button } from '#components/ui/button'
 import { ChevronsDown, InfoIcon, PlayIcon, PlusIcon, RefreshCw, User } from 'lucide-react'
 import { cn } from 'cn'
@@ -14,6 +14,7 @@ import { useSyncMovieById } from '../../../../api/generated/hooks/useSyncMovieBy
 import { LinkButton } from '#components/linkbutton'
 import { useTitleContext } from '../../../../context/title'
 import { isWebOS } from '#lib/platform'
+import { useFocusable, FocusContext, setFocus } from '#lib/spatial-navigation'
 
 export const Route = createFileRoute('/library/title/$id/')({
   component: RouteComponent,
@@ -47,6 +48,142 @@ function RouteComponent() {
   const { setType: setHeaderType } = useHeaderContext()
 
   const { movieInfo: { data: title_info, isLoading, isError, error, refetch } } = useTitleContext()
+
+  const navigate = useNavigate()
+  const [infoOpen, setInfoOpen] = useState(false)
+  const prevInfoOpenRef = useRef(false)
+
+  // Norigin Spatial Navigation for Action Buttons
+  const { ref: actionsRef, focusKey: actionsFocusKey } = useFocusable({
+    focusKey: 'TITLE_ACTIONS',
+    trackChildren: true,
+    saveLastFocusedChild: true,
+  })
+
+  const { ref: playFocusRef, focused: playFocused } = useFocusable({
+    focusKey: 'TITLE_ACTION_PLAY',
+    onEnterPress: () => {
+      if (Date.now() - mountTimeRef.current < 400) return
+      navigate({
+        to: '/library/title/$id/play',
+        params: { id: title_info?.id?.toString() || String(id) },
+        search: { fromTrigger },
+      })
+    },
+    onFocus: () => {
+      const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
+      if (viewport && viewport.scrollTop > 50) {
+        heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+    },
+  })
+
+  const { ref: plusFocusRef, focused: plusFocused } = useFocusable({
+    focusKey: 'TITLE_ACTION_PLUS',
+    onEnterPress: () => {
+      // Future favorite / watchlist action
+    },
+  })
+
+  const { ref: syncFocusRef, focused: syncFocused } = useFocusable({
+    focusKey: 'TITLE_ACTION_SYNC',
+    focusable: !isWebOS(),
+    onEnterPress: () => {
+      handleSync()
+    },
+  })
+
+  const { ref: infoFocusRef, focused: infoFocused } = useFocusable({
+    focusKey: 'TITLE_ACTION_INFO',
+    onEnterPress: () => {
+      setInfoOpen(true)
+    },
+  })
+
+  const dialogViewportRef = useRef<HTMLDivElement | null>(null)
+
+  // Norigin Spatial Navigation for Info Dialog Content
+  const { ref: dialogContentRef } = useFocusable({
+    focusKey: 'TITLE_INFO_CONTENT',
+    isFocusBoundary: true,
+    focusable: infoOpen,
+    onArrowPress: (direction) => {
+      const viewport = dialogViewportRef.current
+      if (viewport) {
+        if (direction === 'down') {
+          viewport.scrollBy({ top: 160, behavior: 'smooth' })
+          return false
+        }
+        if (direction === 'up') {
+          viewport.scrollBy({ top: -160, behavior: 'smooth' })
+          return false
+        }
+      }
+      return false
+    },
+  })
+
+  // When Info dialog opens, immediately focus the dialog content
+  useEffect(() => {
+    if (infoOpen) {
+      const timer = setTimeout(() => {
+        setFocus('TITLE_INFO_CONTENT')
+        dialogViewportRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [infoOpen])
+
+  // Dedicated keyboard/remote handler while Info dialog is open
+  useEffect(() => {
+    if (!infoOpen) return
+
+    const handleDialogKeyDown = (e: KeyboardEvent) => {
+      const keyCode = e.keyCode
+
+      // WebOS Back button (461) or remote Escape (27)
+      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
+        e.preventDefault()
+        e.stopPropagation()
+        setInfoOpen(false)
+        return
+      }
+
+      // Remote ArrowUp / ArrowDown scrolling
+      const viewport = dialogViewportRef.current
+      if (viewport) {
+        if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
+          e.preventDefault()
+          viewport.scrollBy({ top: 160, behavior: 'smooth' })
+        } else if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
+          e.preventDefault()
+          viewport.scrollBy({ top: -160, behavior: 'smooth' })
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleDialogKeyDown, true)
+    return () => window.removeEventListener('keydown', handleDialogKeyDown, true)
+  }, [infoOpen])
+
+  // Restore focus to Info button when Info dialog closes
+  useEffect(() => {
+    if (prevInfoOpenRef.current && !infoOpen) {
+      setFocus('TITLE_ACTION_INFO')
+    }
+    prevInfoOpenRef.current = infoOpen
+  }, [infoOpen])
+
+  // Listen for mao:close-dialog event (e.g. Back button pressed while dialog open)
+  useEffect(() => {
+    const handleClose = () => {
+      if (infoOpen) {
+        setInfoOpen(false)
+      }
+    }
+    window.addEventListener('mao:close-dialog', handleClose)
+    return () => window.removeEventListener('mao:close-dialog', handleClose)
+  }, [infoOpen])
 
   // Use Kubb auto-generated TanStack Query hook
 
@@ -88,6 +225,7 @@ function RouteComponent() {
     if (isReady) {
       // Delay focus until fade-in finishes and DOM layout has fully settled
       const timer = setTimeout(() => {
+        setFocus('TITLE_ACTION_PLAY')
         playButtonRef.current?.focus({ preventScroll: true })
       }, 400)
       return () => clearTimeout(timer)
@@ -262,131 +400,161 @@ function RouteComponent() {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center justify-start gap-4 *:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105">
-                  <LinkButton
-                    ref={playButtonRef}
-                    className={'text-lg'}
-                    size={'lg'}
-                    to='/library/title/$id/play'
-                    params={{ id: title_info.id.toString() }}
-                    search={{fromTrigger : fromTrigger}}
-                    onClick={(e) => {
-                      // Prevent click event propagation from home screen "More Info" button
-                      if (Date.now() - mountTimeRef.current < 400) {
-                        e.preventDefault()
-                        e.stopPropagation()
-                      }
-                    }}
-                    onFocus={() => {
-                      const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
-                      if (viewport && viewport.scrollTop > 50) {
-                        heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                      }
-                    }}
+                <FocusContext.Provider value={actionsFocusKey}>
+                  <div
+                    ref={actionsRef}
+                    className="flex items-center justify-start gap-4 *:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105"
                   >
-                    <PlayIcon className='fill-current' /> Play
-                  </LinkButton>
-                  <Button size={'icon-lg'} variant={'outline'}>
-                    <PlusIcon />
-                  </Button>
-                  <Button
-                    size={'icon-lg'}
-                    variant={'outline'}
-                    title="Re-sync metadata and images from TMDB"
-                    disabled={syncMutation.isPending}
-                    onClick={handleSync}
-                  >
-                    <RefreshCw className={cn(syncMutation.isPending && 'animate-spin text-amber-400')} />
-                  </Button>
-                  <Dialog>
-                    <DialogTrigger
-                      render={
-                        <Button size={'icon-lg'} variant={'outline'}>
-                          <InfoIcon />
-                        </Button>
-                      }
-                    />
-                    <DialogContent className={'grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw]'}>
-                      <DialogHeader className="shrink min-h-0 p-6">
-                        <DialogTitle className={'text-2xl font-bold'}>
-                          {title_info.title}
-                        </DialogTitle>
-                        <DialogDescription>
-                          {(title_info.genres || []).map((g) => g.name).join(' • ')}
-                        </DialogDescription>
-                      </DialogHeader>
-                      <ScrollArea className="h-full flex-1 overflow-y-auto px-6 pb-6 text-base">
-                        <p>{title_info.overview}</p>
-                        {title_info.release_date && (
-                          <div className="mt-2 flex items-center gap-1 text-muted-foreground">
-                            {new Date(title_info.release_date).toLocaleDateString('en-US', {
-                              month: 'short',
-                              day: '2-digit',
-                              year: 'numeric',
-                            })}
-                          </div>
-                        )}
-                        <div className="mt-4">
-                          <b className="text-lg scale-105">Information</b>
-                          <FieldGroup className="mt-3">
-                            <Field>
-                              <Label className="text-base">Release Date</Label>
-                              <FieldDescription className="text-base">
-                                {title_info.release_date
-                                  ? new Date(title_info.release_date).toLocaleDateString('en-US', {
-                                    month: 'short',
-                                    day: '2-digit',
-                                    year: 'numeric',
-                                  })
-                                  : 'N/A'}
-                              </FieldDescription>
-                            </Field>
-                            <Field>
-                              <Label className="text-base">Runtime</Label>
-                              <FieldDescription className="text-base">
-                                {title_info.runtime} mins
-                              </FieldDescription>
-                            </Field>
-                          </FieldGroup>
-                        </div>
-
-                        {/* Cast subsection in Information dialog */}
-                        {(title_info.cast || []).length > 0 && (
-                          <div className="mt-6">
-                            <b className="text-lg">Cast Members</b>
-                            <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-1">
-                              {title_info.cast.slice(0, 16).map((c) => (
-                                <div
-                                  key={c.id}
-                                  className="flex items-center gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 p-2"
-                                >
-                                  {c.profile_url ? (
-                                    <img
-                                      src={c.profile_url}
-                                      alt={c.name}
-                                      className="h-10 w-10 shrink-0 rounded-full object-cover"
-                                      loading="lazy"
-                                    />
-                                  ) : (
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-500">
-                                      <User className="h-5 w-5" />
-                                    </div>
-                                  )}
-                                  <div className="min-w-0 flex-1">
-                                    <p className="truncate text-xs font-medium text-zinc-200">
-                                      {c.name}
-                                    </p>
-                                    <p className="truncate text-xs text-zinc-400">{c.character}</p>
-                                  </div>
-                                </div>
-                              ))}
+                    <LinkButton
+                      ref={(el: HTMLButtonElement | null) => {
+                        playFocusRef.current = el
+                        playButtonRef.current = el
+                      }}
+                      className={cn('text-lg', playFocused && 'ring-2 ring-white scale-105')}
+                      size={'lg'}
+                      to='/library/title/$id/play'
+                      params={{ id: title_info.id.toString() }}
+                      search={{fromTrigger : fromTrigger}}
+                      onClick={(e) => {
+                        // Prevent click event propagation from home screen "More Info" button
+                        if (Date.now() - mountTimeRef.current < 400) {
+                          e.preventDefault()
+                          e.stopPropagation()
+                        }
+                      }}
+                      onFocus={() => {
+                        const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
+                        if (viewport && viewport.scrollTop > 50) {
+                          heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
+                      }}
+                    >
+                      <PlayIcon className='fill-current' /> Play
+                    </LinkButton>
+                    <Button
+                      ref={plusFocusRef}
+                      size={'icon-lg'}
+                      variant={'outline'}
+                      className={cn(plusFocused && 'ring-2 ring-white scale-105 bg-muted text-foreground')}
+                    >
+                      <PlusIcon />
+                    </Button>
+                    {
+                      !isWebOS() &&
+                      <Button
+                        ref={syncFocusRef}
+                        size={'icon-lg'}
+                        variant={'outline'}
+                        title="Re-sync metadata and images from TMDB"
+                        disabled={syncMutation.isPending}
+                        onClick={handleSync}
+                        className={cn(syncFocused && 'ring-2 ring-white scale-105 bg-muted text-foreground')}
+                      >
+                        <RefreshCw className={cn(syncMutation.isPending && 'animate-spin text-amber-400')} />
+                      </Button>
+                    }
+                    <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
+                      <DialogTrigger
+                        render={
+                          <Button
+                            ref={infoFocusRef}
+                            size={'icon-lg'}
+                            variant={'outline'}
+                            onClick={() => setInfoOpen(true)}
+                            className={cn(infoFocused && 'ring-2 ring-white scale-105 bg-muted text-foreground')}
+                          >
+                            <InfoIcon />
+                          </Button>
+                        }
+                      />
+                      <DialogContent showCloseButton={false} className={'grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted'}>
+                        <DialogHeader className="shrink min-h-0 p-6">
+                          <DialogTitle className={'text-2xl font-bold'}>
+                            {title_info.title}
+                          </DialogTitle>
+                          <DialogDescription>
+                            {(title_info.genres || []).map((g) => g.name).join(' • ')}
+                          </DialogDescription>
+                        </DialogHeader>
+                        <div
+                          ref={dialogContentRef}
+                          tabIndex={-1}
+                          className="h-full flex-1 min-h-0 overflow-hidden px-6 pb-6 outline-none"
+                        >
+                          <ScrollArea viewportRef={dialogViewportRef} className="h-full flex-1 overflow-y-auto pr-1 text-base">
+                            <p>{title_info.overview}</p>
+                            {title_info.release_date && (
+                              <div className="mt-2 flex items-center gap-1 text-muted-foreground">
+                                {new Date(title_info.release_date).toLocaleDateString('en-US', {
+                                  month: 'short',
+                                  day: '2-digit',
+                                  year: 'numeric',
+                                })}
+                              </div>
+                            )}
+                            <div className="mt-4">
+                              <b className="text-lg scale-105">Information</b>
+                              <FieldGroup className="mt-3">
+                                <Field>
+                                  <Label className="text-base">Release Date</Label>
+                                  <FieldDescription className="text-base">
+                                    {title_info.release_date
+                                      ? new Date(title_info.release_date).toLocaleDateString('en-US', {
+                                        month: 'short',
+                                        day: '2-digit',
+                                        year: 'numeric',
+                                      })
+                                      : 'N/A'}
+                                  </FieldDescription>
+                                </Field>
+                                <Field>
+                                  <Label className="text-base">Runtime</Label>
+                                  <FieldDescription className="text-base">
+                                    {title_info.runtime} mins
+                                  </FieldDescription>
+                                </Field>
+                              </FieldGroup>
                             </div>
-                          </div>
-                        )}
-                      </ScrollArea>
-                    </DialogContent>
-                  </Dialog>
-                </div>
+
+                            {/* Cast subsection in Information dialog */}
+                            {(title_info.cast || []).length > 0 && (
+                              <div className="mt-6">
+                                <b className="text-lg">Cast Members</b>
+                                <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-1">
+                                  {title_info.cast.slice(0, 16).map((c) => (
+                                    <div
+                                      key={c.id}
+                                      className="flex items-center gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 p-2"
+                                    >
+                                      {c.profile_url ? (
+                                        <img
+                                          src={c.profile_url}
+                                          alt={c.name}
+                                          className="h-10 w-10 shrink-0 rounded-full object-cover"
+                                          loading="lazy"
+                                        />
+                                      ) : (
+                                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-500">
+                                          <User className="h-5 w-5" />
+                                        </div>
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <p className="truncate text-xs font-medium text-zinc-200">
+                                          {c.name}
+                                        </p>
+                                        <p className="truncate text-xs text-zinc-400">{c.character}</p>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </ScrollArea>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                  </div>
+                </FocusContext.Provider>
                 <div className='text-sm w-full flex gap-1 items-center justify-center text-muted-foreground tracking-wider opacity-75 font-semibold'>
                   <ChevronsDown /> More
                 </div>

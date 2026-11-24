@@ -162,7 +162,7 @@ function Index() {
     <>
       <main className="relative z-10 grid grid-cols-1 gap-10 pt-24 pb-20">
         {/* Hero Spotlight Section */}
-        {!isInitialLoading && featuredMovie ? (
+        {isReady && featuredMovie ? (
           <HeroSpotlight movie={featuredMovie} backdropUrl={backdropUrl} />
         ) : !isInitialLoading && !hasAnyMovies ? (
           <div className="mb-10 max-w-xl min-h-[45vh] flex flex-col justify-end">

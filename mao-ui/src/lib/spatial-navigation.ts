@@ -13,7 +13,6 @@ import {
   ROOT_FOCUS_KEY,
 } from '@noriginmedia/norigin-spatial-navigation'
 import { router } from '../router'
-import { isWebOS } from './platform'
 
 export {
   useFocusable,
