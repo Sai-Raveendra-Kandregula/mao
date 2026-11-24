@@ -1,5 +1,10 @@
+import * as React from "react"
 import { Slider as SliderPrimitive } from "@base-ui/react/slider"
 import { cn } from "cn"
+
+interface SliderProps extends SliderPrimitive.Root.Props {
+  thumbContent?: ((value: number, index: number) => React.ReactNode) | React.ReactNode
+}
 
 function Slider({
   className,
@@ -7,8 +12,9 @@ function Slider({
   value,
   min = 0,
   max = 100,
+  thumbContent,
   ...props
-}: SliderPrimitive.Root.Props) {
+}: SliderProps) {
   const _values = Array.isArray(value)
     ? value
     : typeof value === "number"
@@ -46,7 +52,9 @@ function Slider({
             key={index}
             tabIndex={-1}
             className="relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
-          />
+          >
+            {typeof thumbContent === "function" ? thumbContent(_values[index], index) : thumbContent}
+          </SliderPrimitive.Thumb>
         ))}
       </SliderPrimitive.Control>
     </SliderPrimitive.Root>

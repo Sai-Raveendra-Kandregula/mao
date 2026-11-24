@@ -228,7 +228,7 @@ function ExitConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="max-w-md border border-zinc-800 bg-zinc-900/95 backdrop-blur-xl p-6 rounded-2xl shadow-2xl">
+      <DialogContent showCloseButton={false} className="max-w-md p-6 rounded-2xl shadow-2xl">
         <FocusContext.Provider value={dialogFocusKey}>
           <div ref={dialogRef} className="flex flex-col gap-4">
             <DialogHeader className="gap-2">

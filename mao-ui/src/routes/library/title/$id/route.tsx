@@ -7,7 +7,7 @@ import { z } from 'zod'
 export { useTitleContext }
 
 const validateSearch = z.object({
-  fromTrigger: z.string()
+  fromTrigger: z.string().optional(),
 })
 
 export const Route = createFileRoute('/library/title/$id')({

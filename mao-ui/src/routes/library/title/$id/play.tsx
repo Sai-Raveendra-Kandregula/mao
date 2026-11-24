@@ -6,11 +6,12 @@ import { Button } from '#components/ui/button'
 import { ArrowLeft, Check, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { LinkButton } from '#components/linkbutton'
 import { cn } from 'cn'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '#components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { Slider } from '#components/ui/slider'
 import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'motion/react'
 import { isWebOS } from '#lib/platform'
+import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack } from '#lib/spatial-navigation'
 
 type PlaySearchParams = {
   mediaId?: number
@@ -39,6 +40,386 @@ function formatTime(seconds: number): string {
   return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }
 
+function AudioTrackDialog({
+  open,
+  onOpenChange,
+  containerRef,
+  audioTracks,
+  selectedAudioTrackId,
+  onSelect,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  containerRef: React.RefObject<HTMLDivElement | null>
+  audioTracks?: Array<{ id: number; codec?: string | null; channels?: string | null }>
+  selectedAudioTrackId?: number
+  onSelect: (id: number) => void
+}) {
+  const tracks = audioTracks || []
+  const initialIndex = Math.max(0, tracks.findIndex((t) => t.id === selectedAudioTrackId))
+  const [activeIndex, setActiveIndex] = useState(initialIndex)
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  useEffect(() => {
+    if (open) {
+      const idx = Math.max(0, tracks.findIndex((t) => t.id === selectedAudioTrackId))
+      setActiveIndex(idx)
+      const timer = setTimeout(() => {
+        itemRefs.current[idx]?.focus()
+        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [open, selectedAudioTrackId, tracks.length])
+
+  useEffect(() => {
+    if (!open) return
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const keyCode = e.keyCode
+
+      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        onOpenChange(false)
+        return
+      }
+
+      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.min(tracks.length - 1, prev + 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.max(0, prev - 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        if (tracks[activeIndex]) {
+          onSelect(tracks[activeIndex].id)
+        }
+        return
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [open, activeIndex, tracks, onSelect, onOpenChange])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+        <DialogHeader>
+          <DialogTitle>Audio Tracks</DialogTitle>
+        </DialogHeader>
+        <div>
+          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+            {tracks.map((a, idx) => {
+              const isSelected = selectedAudioTrackId === a.id
+              const isFocused = activeIndex === idx
+              return (
+                <Button
+                  key={a.id}
+                  ref={(el) => { itemRefs.current[idx] = el }}
+                  variant="ghost"
+                  size="list-item"
+                  onClick={() => onSelect(a.id)}
+                  className={cn(
+                    'cursor-pointer transition-all justify-start',
+                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
+                  )}
+                >
+                  {isSelected && <Check className="mr-2" />} {a.codec} {a.channels}
+                </Button>
+              )
+            })}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function SubtitleTrackDialog({
+  open,
+  onOpenChange,
+  containerRef,
+  subtitleTracks,
+  selectedSubTrackId,
+  onSelect,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  containerRef: React.RefObject<HTMLDivElement | null>
+  subtitleTracks?: Array<{ id: number; track_name?: string | null; language?: string | null; format?: string | null; is_sdh?: boolean | null }>
+  selectedSubTrackId?: number
+  onSelect: (id?: number) => void
+}) {
+  const tracks = subtitleTracks || []
+  const totalCount = tracks.length + 1
+  const initialIndex = selectedSubTrackId === undefined ? 0 : Math.max(0, tracks.findIndex((t) => t.id === selectedSubTrackId) + 1)
+  const [activeIndex, setActiveIndex] = useState(initialIndex)
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  useEffect(() => {
+    if (open) {
+      const idx = selectedSubTrackId === undefined ? 0 : Math.max(0, tracks.findIndex((t) => t.id === selectedSubTrackId) + 1)
+      setActiveIndex(idx)
+      const timer = setTimeout(() => {
+        itemRefs.current[idx]?.focus()
+        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [open, selectedSubTrackId, tracks.length])
+
+  useEffect(() => {
+    if (!open) return
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const keyCode = e.keyCode
+
+      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        onOpenChange(false)
+        return
+      }
+
+      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.min(totalCount - 1, prev + 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.max(0, prev - 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        if (activeIndex === 0) {
+          onSelect(undefined)
+        } else if (tracks[activeIndex - 1]) {
+          onSelect(tracks[activeIndex - 1].id)
+        }
+        return
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [open, activeIndex, tracks, totalCount, onSelect, onOpenChange])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+        <DialogHeader>
+          <DialogTitle>Subtitle Tracks</DialogTitle>
+        </DialogHeader>
+        <div>
+          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+            <Button
+              ref={(el) => { itemRefs.current[0] = el }}
+              variant="ghost"
+              size="list-item"
+              onClick={() => onSelect(undefined)}
+              className={cn(
+                'cursor-pointer transition-all justify-start',
+                activeIndex === 0 && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
+              )}
+            >
+              {selectedSubTrackId === undefined && <Check className="mr-2" />} Off
+            </Button>
+            {tracks.map((s, idx) => {
+              const itemIndex = idx + 1
+              const isSelected = selectedSubTrackId === s.id
+              const isFocused = activeIndex === itemIndex
+              return (
+                <Button
+                  key={s.id}
+                  ref={(el) => { itemRefs.current[itemIndex] = el }}
+                  variant="ghost"
+                  size="list-item"
+                  onClick={() => onSelect(s.id)}
+                  className={cn(
+                    'cursor-pointer transition-all justify-start',
+                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
+                  )}
+                >
+                  {isSelected && <Check className="mr-2" />} {s.track_name || s.language || s.format} {s.is_sdh ? '(SDH)' : ''}
+                </Button>
+              )
+            })}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function VersionDialog({
+  open,
+  onOpenChange,
+  containerRef,
+  mediaFiles,
+  selectedMediaId,
+  onSelect,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  containerRef: React.RefObject<HTMLDivElement | null>
+  mediaFiles: Array<any>
+  selectedMediaId?: number
+  onSelect: (id: number) => void
+}) {
+  const initialIndex = Math.max(0, mediaFiles.findIndex((f) => f.id === selectedMediaId))
+  const [activeIndex, setActiveIndex] = useState(initialIndex)
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  useEffect(() => {
+    if (open) {
+      const idx = Math.max(0, mediaFiles.findIndex((f) => f.id === selectedMediaId))
+      setActiveIndex(idx)
+      const timer = setTimeout(() => {
+        itemRefs.current[idx]?.focus()
+        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [open, selectedMediaId, mediaFiles.length])
+
+  useEffect(() => {
+    if (!open) return
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const keyCode = e.keyCode
+
+      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        onOpenChange(false)
+        return
+      }
+
+      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.min(mediaFiles.length - 1, prev + 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.max(0, prev - 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        if (mediaFiles[activeIndex]) {
+          onSelect(mediaFiles[activeIndex].id)
+        }
+        return
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [open, activeIndex, mediaFiles, onSelect, onOpenChange])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+        <DialogHeader>
+          <DialogTitle>Media File Versions</DialogTitle>
+        </DialogHeader>
+        <div>
+          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+            {mediaFiles.map((f, idx) => {
+              const isSelected = selectedMediaId === f.id
+              const isFocused = activeIndex === idx
+              return (
+                <Button
+                  key={f.id}
+                  ref={(el) => { itemRefs.current[idx] = el }}
+                  variant="ghost"
+                  size="list-item"
+                  onClick={() => onSelect(f.id)}
+                  className={cn(
+                    'cursor-pointer transition-all justify-start truncate',
+                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
+                  )}
+                >
+                  <span className="max-w-full truncate inline-flex gap-1 items-center">
+                    {isSelected && <Check className="mr-2" />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
+                  </span>
+                </Button>
+              )
+            })}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function RouteComponent() {
   const { setType } = useHeaderContext()
   const { movieInfo } = useTitleContext()
@@ -50,6 +431,8 @@ function RouteComponent() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
   const isPlayingRef = useRef(false)
+  const isInitialLoadRef = useRef(true)
+  const wasPlayingBeforeSeekRef = useRef(false)
   const seekDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isSeekingRef = useRef(false)
   const pendingSeekTargetRef = useRef<number | null>(null)
@@ -152,15 +535,6 @@ function RouteComponent() {
     }
   }, [mouseMoved, mouseMoveCounter, isPlaying, isDialogOpen])
 
-  const togglePlay = () => {
-    if (!videoRef.current) return
-    if (videoRef.current.paused) {
-      videoRef.current.play().catch(() => { })
-    } else {
-      videoRef.current.pause()
-    }
-  }
-
   const toggleFullscreen = () => {
     if (!containerRef.current) return
     if (!document.fullscreenElement) {
@@ -177,7 +551,12 @@ function RouteComponent() {
   }
 
   const handleBack = () => {
-    navigate({ to: '..', search: s=>s })
+    markNavigatingBack()
+    if (window.history.length > 1) {
+      window.history.back()
+    } else {
+      navigate({ to: '..', replace: true, search: (s: any) => s })
+    }
   }
 
   const applySubtitleTrack = (video: HTMLVideoElement | null, trackId: number | undefined) => {
@@ -246,7 +625,9 @@ function RouteComponent() {
     const video = videoRef.current
     if (!video || !hlsUrl) return
 
-    const shouldPlay = isPlayingRef.current
+    const isInitial = isInitialLoadRef.current
+    isInitialLoadRef.current = false
+    const shouldPlay = isInitial || wasPlayingBeforeSeekRef.current || isPlayingRef.current
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // Native HLS: webOS TV, Safari
@@ -289,6 +670,7 @@ function RouteComponent() {
                 isSeekingRef.current = false
                 setIsSeeking(false)
                 pendingSeekTargetRef.current = null
+                wasPlayingBeforeSeekRef.current = false
               }
               break
           }
@@ -347,6 +729,7 @@ function RouteComponent() {
         isSeekingRef.current = false
         setIsSeeking(false)
         pendingSeekTargetRef.current = null
+        wasPlayingBeforeSeekRef.current = false
       }
     }, 10000)
 
@@ -363,14 +746,18 @@ function RouteComponent() {
       }
     }
 
-    if (isBuffered) {
+    const startSec = Math.floor(clampedTarget)
+    if (isBuffered || startSec === streamStartTime) {
       video.currentTime = localTarget
       setCurrentTime(localTarget)
       isSeekingRef.current = false
       setIsSeeking(false)
       pendingSeekTargetRef.current = null
+      if (wasPlayingBeforeSeekRef.current) {
+        video.play().catch(() => { })
+        wasPlayingBeforeSeekRef.current = false
+      }
     } else {
-      const startSec = Math.floor(clampedTarget)
       if (video) {
         video.currentTime = 0
       }
@@ -381,8 +768,18 @@ function RouteComponent() {
 
   const seekRelative = (delta: number) => {
     setMouseMoved(true)
+    setMouseMoveCounter((v) => v + 1)
+    if (!isSeekingRef.current) {
+      const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
+      wasPlayingBeforeSeekRef.current = wasPlaying
+      if (wasPlaying && videoRef.current) {
+        videoRef.current.pause()
+      }
+    }
     const currentPos = isSeekingRef.current ? seekValue : currentMovieTime
-    const nextPos = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, currentPos + delta))
+    // Ensure base position is aligned to 10s intervals
+    const basePos = Math.round(currentPos / 10) * 10
+    const nextPos = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, basePos + delta))
     setIsSeeking(true)
     isSeekingRef.current = true
     setSeekValue(nextPos)
@@ -394,6 +791,294 @@ function RouteComponent() {
       seekTo(nextPos)
     }, 350)
   }
+
+  const togglePlay = () => {
+    if (!videoRef.current) return
+    if (isSeekingRef.current) {
+      seekTo(seekValue)
+      videoRef.current.play().catch(() => { })
+      return
+    }
+    if (videoRef.current.paused) {
+      videoRef.current.play().catch(() => { })
+    } else {
+      videoRef.current.pause()
+    }
+  }
+
+  const playButtonRef = useRef<HTMLButtonElement | null>(null)
+  const backButtonRef = useRef<HTMLButtonElement | null>(null)
+  const muteButtonRef = useRef<HTMLButtonElement | null>(null)
+  const versionButtonRef = useRef<HTMLButtonElement | null>(null)
+  const audioButtonRef = useRef<HTMLButtonElement | null>(null)
+  const subButtonRef = useRef<HTMLButtonElement | null>(null)
+  const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  // Norigin Spatial Navigation setup for TV Mode
+  const { ref: playerFocusRef, focusKey: playerFocusKey } = useFocusable({
+    focusKey: 'PLAYER_ROOT',
+    isFocusBoundary: true,
+    saveLastFocusedChild: false,
+    trackChildren: true,
+  })
+
+  const { ref: playFocusRef, focused: playFocused } = useFocusable({
+    focusKey: 'PLAYER_PLAY_PAUSE',
+    onEnterPress: togglePlay,
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        seekRelative(-10)
+        return false
+      }
+      if (direction === 'right') {
+        seekRelative(10)
+        return false
+      }
+      if (direction === 'down') {
+        if (doesFocusableExist('PLAYER_AUDIO')) {
+          setFocus('PLAYER_AUDIO')
+        } else if (doesFocusableExist('PLAYER_MUTE')) {
+          setFocus('PLAYER_MUTE')
+        }
+        return false
+      }
+      if (direction === 'up') {
+        if (!isWebOS() && doesFocusableExist('PLAYER_BACK')) {
+          setFocus('PLAYER_BACK')
+          return false
+        }
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: backFocusRef, focused: backFocused } = useFocusable({
+    focusKey: 'PLAYER_BACK',
+    focusable: !isWebOS(),
+    onEnterPress: handleBack,
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        seekRelative(-10)
+        return false
+      }
+      if (direction === 'right') {
+        seekRelative(10)
+        return false
+      }
+      if (direction === 'down') {
+        setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: muteFocusRef, focused: muteFocused } = useFocusable({
+    focusKey: 'PLAYER_MUTE',
+    onEnterPress: toggleMute,
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        seekRelative(-10)
+        return false
+      }
+      if (direction === 'right') {
+        if (mediaFiles.length > 1 && doesFocusableExist('PLAYER_VERSION')) {
+          setFocus('PLAYER_VERSION')
+        } else if (doesFocusableExist('PLAYER_AUDIO')) {
+          setFocus('PLAYER_AUDIO')
+        } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
+          setFocus('PLAYER_SUBTITLES')
+        } else if (doesFocusableExist('PLAYER_FULLSCREEN')) {
+          setFocus('PLAYER_FULLSCREEN')
+        }
+        return false
+      }
+      if (direction === 'up') {
+        setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: versionFocusRef, focused: versionFocused } = useFocusable({
+    focusKey: 'PLAYER_VERSION',
+    focusable: mediaFiles.length > 1,
+    onEnterPress: () => setVersionDialogOpen(true),
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        setFocus('PLAYER_MUTE')
+        return false
+      }
+      if (direction === 'right') {
+        if (doesFocusableExist('PLAYER_AUDIO')) {
+          setFocus('PLAYER_AUDIO')
+        } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
+          setFocus('PLAYER_SUBTITLES')
+        } else {
+          setFocus('PLAYER_FULLSCREEN')
+        }
+        return false
+      }
+      if (direction === 'up') {
+        setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: audioFocusRef, focused: audioFocused } = useFocusable({
+    focusKey: 'PLAYER_AUDIO',
+    onEnterPress: () => setAudioDialogOpen(true),
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        if (mediaFiles.length > 1 && doesFocusableExist('PLAYER_VERSION')) {
+          setFocus('PLAYER_VERSION')
+        } else {
+          setFocus('PLAYER_MUTE')
+        }
+        return false
+      }
+      if (direction === 'right') {
+        if (doesFocusableExist('PLAYER_SUBTITLES')) {
+          setFocus('PLAYER_SUBTITLES')
+        } else {
+          setFocus('PLAYER_FULLSCREEN')
+        }
+        return false
+      }
+      if (direction === 'up') {
+        setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: subFocusRef, focused: subFocused } = useFocusable({
+    focusKey: 'PLAYER_SUBTITLES',
+    onEnterPress: () => setSubtitleDialogOpen(true),
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        if (doesFocusableExist('PLAYER_AUDIO')) {
+          setFocus('PLAYER_AUDIO')
+        } else if (mediaFiles.length > 1 && doesFocusableExist('PLAYER_VERSION')) {
+          setFocus('PLAYER_VERSION')
+        } else {
+          setFocus('PLAYER_MUTE')
+        }
+        return false
+      }
+      if (direction === 'right') {
+        setFocus('PLAYER_FULLSCREEN')
+        return false
+      }
+      if (direction === 'up') {
+        setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: fullscreenFocusRef, focused: fullscreenFocused } = useFocusable({
+    focusKey: 'PLAYER_FULLSCREEN',
+    onEnterPress: toggleFullscreen,
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        if (doesFocusableExist('PLAYER_SUBTITLES')) {
+          setFocus('PLAYER_SUBTITLES')
+        } else if (doesFocusableExist('PLAYER_AUDIO')) {
+          setFocus('PLAYER_AUDIO')
+        } else {
+          setFocus('PLAYER_MUTE')
+        }
+        return false
+      }
+      if (direction === 'right') {
+        seekRelative(10)
+        return false
+      }
+      if (direction === 'up') {
+        setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
+  // Only focus Play/Pause button when overlay goes from HIDDEN (false) -> SHOWN (true)
+  const prevMouseMovedRef = useRef(false)
+  useEffect(() => {
+    if (!prevMouseMovedRef.current && mouseMoved && !isDialogOpen) {
+      const timer = setTimeout(() => {
+        setFocus('PLAYER_PLAY_PAUSE')
+        playButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevMouseMovedRef.current = mouseMoved
+  }, [mouseMoved, isDialogOpen])
+
+  // Focus Play/Pause on initial mount
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setFocus('PLAYER_PLAY_PAUSE')
+      playButtonRef.current?.focus()
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [])
+
+  // Restore focus to respective trigger button when dialogs close
+  const prevAudioOpenRef = useRef(false)
+  const prevSubOpenRef = useRef(false)
+  const prevVersionOpenRef = useRef(false)
+
+  useEffect(() => {
+    if (prevAudioOpenRef.current && !audioDialogOpen) {
+      const timer = setTimeout(() => {
+        setFocus('PLAYER_AUDIO')
+        audioButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevAudioOpenRef.current = audioDialogOpen
+  }, [audioDialogOpen])
+
+  useEffect(() => {
+    if (prevSubOpenRef.current && !subtitleDialogOpen) {
+      const timer = setTimeout(() => {
+        setFocus('PLAYER_SUBTITLES')
+        subButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevSubOpenRef.current = subtitleDialogOpen
+  }, [subtitleDialogOpen])
+
+  useEffect(() => {
+    if (prevVersionOpenRef.current && !versionDialogOpen) {
+      const timer = setTimeout(() => {
+        setFocus('PLAYER_VERSION')
+        versionButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevVersionOpenRef.current = versionDialogOpen
+  }, [versionDialogOpen])
+
+  // Dismiss open dialogs on mao:close-dialog (e.g. TV remote Back button)
+  useEffect(() => {
+    const handleClose = () => {
+      if (audioDialogOpen) setAudioDialogOpen(false)
+      if (subtitleDialogOpen) setSubtitleDialogOpen(false)
+      if (versionDialogOpen) setVersionDialogOpen(false)
+    }
+    window.addEventListener('mao:close-dialog', handleClose)
+    return () => window.removeEventListener('mao:close-dialog', handleClose)
+  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen])
 
   useEffect(() => {
     return () => {
@@ -464,11 +1149,72 @@ function RouteComponent() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isDialogOpen) return
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-
       const keyCode = e.keyCode
 
+      if (isDialogOpen) {
+        if (keyCode === 461 || e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (audioDialogOpen) setAudioDialogOpen(false)
+          if (subtitleDialogOpen) setSubtitleDialogOpen(false)
+          if (versionDialogOpen) setVersionDialogOpen(false)
+        }
+        return
+      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+
+      // If overlay is hidden: any key press should show overlay and focus play/pause button
+      if (!mouseMoved) {
+        setMouseMoved(true)
+        setMouseMoveCounter((c) => c + 1)
+        setTimeout(() => {
+          setFocus('PLAYER_PLAY_PAUSE')
+          playButtonRef.current?.focus()
+        }, 50)
+
+        // WebOS Back button (461) or Escape: exit player and go back
+        if (keyCode === 461 || e.key === 'Escape') {
+          e.preventDefault()
+          handleBack()
+          return
+        }
+
+        // Left / Right: seek 10 seconds
+        if (e.key === 'ArrowLeft' || keyCode === 37) {
+          e.preventDefault()
+          seekRelative(-10)
+          return
+        }
+        if (e.key === 'ArrowRight' || keyCode === 39) {
+          e.preventDefault()
+          seekRelative(10)
+          return
+        }
+
+        // Space, 'k', MediaPlayPause, or Enter: toggle play
+        if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause' || keyCode === 179 || e.key === 'Enter' || keyCode === 13) {
+          e.preventDefault()
+          togglePlay()
+          return
+        }
+
+        if (e.key === 'MediaRewind' || keyCode === 412) {
+          e.preventDefault()
+          seekRelative(-10)
+          return
+        }
+        if (e.key === 'MediaFastForward' || keyCode === 417) {
+          e.preventDefault()
+          seekRelative(10)
+          return
+        }
+
+        // For any other key, overlay is shown and play/pause is focused
+        e.preventDefault()
+        return
+      }
+
+      // Overlay is visible:
       // WebOS Back button (461) or Escape: exit player and go back
       if (keyCode === 461 || e.key === 'Escape') {
         e.preventDefault()
@@ -513,25 +1259,18 @@ function RouteComponent() {
         e.preventDefault()
         handleBack()
       } else if (e.key === 'ArrowLeft' || keyCode === 37) {
-        const active = document.activeElement
-        const isButton = active && active.tagName === 'BUTTON'
-        if (!mouseMoved || !isButton) {
+        const activeKey = getCurrentFocusKey()
+        // If not on an element that shifts focus to left (e.g. on Play, Mute, Back, or unfocused)
+        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE' || activeKey === 'PLAYER_MUTE' || activeKey === 'PLAYER_BACK') {
           e.preventDefault()
           seekRelative(-10)
         }
       } else if (e.key === 'ArrowRight' || keyCode === 39) {
-        const active = document.activeElement
-        const isButton = active && active.tagName === 'BUTTON'
-        if (!mouseMoved || !isButton) {
+        const activeKey = getCurrentFocusKey()
+        // If not on an element that shifts focus to right (e.g. on Play, Fullscreen, Back, or unfocused)
+        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE' || activeKey === 'PLAYER_FULLSCREEN' || activeKey === 'PLAYER_BACK') {
           e.preventDefault()
           seekRelative(10)
-        }
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        setMouseMoved(true)
-      } else if (e.key === 'Enter' || keyCode === 13) {
-        if (!mouseMoved) {
-          e.preventDefault()
-          togglePlay()
         }
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault()
@@ -567,12 +1306,20 @@ function RouteComponent() {
         onClick={togglePlay}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
+        onCanPlay={() => {
+          if (isSeekingRef.current && !wasPlayingBeforeSeekRef.current) {
+            isSeekingRef.current = false
+            setIsSeeking(false)
+            pendingSeekTargetRef.current = null
+          }
+        }}
         onPlaying={() => {
           setIsPlaying(true)
           if (isSeekingRef.current) {
             isSeekingRef.current = false
             setIsSeeking(false)
             pendingSeekTargetRef.current = null
+            wasPlayingBeforeSeekRef.current = false
           }
         }}
         onSeeked={() => {
@@ -580,6 +1327,10 @@ function RouteComponent() {
             isSeekingRef.current = false
             setIsSeeking(false)
             pendingSeekTargetRef.current = null
+            if (wasPlayingBeforeSeekRef.current && videoRef.current?.paused) {
+              videoRef.current.play().catch(() => { })
+              wasPlayingBeforeSeekRef.current = false
+            }
           }
         }}
         onTimeUpdate={() => {
@@ -627,187 +1378,217 @@ function RouteComponent() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
-            <div className="fixed w-full h-[35vh] top-0 bg-linear-to-b from-black/80 to-transparent py-10 px-16 pointer-events-auto">
-              <div className="flex items-center justify-between gap-6">
-                <div className="flex items-center justify-start gap-4">
-                  {
-                    !isWebOS() &&
-                    <LinkButton size="icon-lg" variant="ghost" to="..">
-                      <ArrowLeft />
-                    </LinkButton>
-                  }
-                  <div>
-                    <h1 className="font-bold text-3xl">
-                      {movieInfo.data?.title}
-                    </h1>
-                    {movieInfo.data?.release_date && (
-                      <p className="text-sm text-white/60">
-                        {new Date(movieInfo.data.release_date).getFullYear()}
-                      </p>
-                    )}
+            <FocusContext.Provider value={playerFocusKey}>
+              <div ref={playerFocusRef} className="contents">
+                <div className="fixed w-full h-[35vh] top-0 bg-linear-to-b from-black/80 to-transparent py-10 px-16 pointer-events-auto">
+                  <div className="flex items-center justify-between gap-6">
+                    <div className="flex items-center justify-start gap-4">
+                      {
+                        !isWebOS() &&
+                        <LinkButton
+                          ref={(el: HTMLButtonElement | null) => {
+                            backFocusRef.current = el
+                            backButtonRef.current = el
+                          }}
+                          size="icon-lg"
+                          variant="ghost"
+                          to=".."
+                          replace
+                          onClick={(e) => {
+                            e.preventDefault()
+                            handleBack()
+                          }}
+                          className={cn(
+                            "cursor-pointer transition-all",
+                            backFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
+                          )}
+                        >
+                          <ArrowLeft />
+                        </LinkButton>
+                      }
+                      <div>
+                        <h1 className="font-bold text-3xl">
+                          {movieInfo.data?.title}
+                        </h1>
+                        {movieInfo.data?.release_date && (
+                          <p className="text-sm text-white/60">
+                            {new Date(movieInfo.data.release_date).getFullYear()}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="fixed w-full h-[35vh] bottom-0 bg-linear-to-t from-black/80 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto">
+                  <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
+                    <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
+                      <Button
+                        ref={(el: HTMLButtonElement | null) => {
+                          playFocusRef.current = el
+                          playButtonRef.current = el
+                        }}
+                        size="icon-lg"
+                        variant="ghost"
+                        onClick={togglePlay}
+                        title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                        className={cn(
+                          "cursor-pointer transition-all",
+                          playFocused && "ring-2 ring-white scale-110 bg-white text-black"
+                        )}
+                      >
+                        {isPlaying ? <Pause className="fill-current" /> : <Play className="fill-current" />}
+                      </Button>
+                      <Slider
+                        step={10}
+                        value={[isSeeking ? seekValue : currentMovieTime]}
+                        max={effectiveDuration > 0 ? effectiveDuration : 100}
+                        thumbContent={
+                          isSeeking ? (
+                            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
+                              <div className="px-2.5 py-1 rounded bg-black/90 text-white font-mono text-xs tabular-nums shadow-lg border border-white/20 whitespace-nowrap">
+                                {formatTime(seekValue)}
+                              </div>
+                              <div className="w-0 h-0 border-x-4 border-x-transparent border-t-4 border-t-black/90" />
+                            </div>
+                          ) : null
+                        }
+                        onValueChange={(val, details) => {
+                          if (!details || details.reason === 'none') return
+                          const raw = Array.isArray(val) ? val[0] : val
+                          const v = Math.round(raw / 10) * 10
+                          if (!isSeekingRef.current) {
+                            const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
+                            wasPlayingBeforeSeekRef.current = wasPlaying
+                            if (wasPlaying && videoRef.current) {
+                              videoRef.current.pause()
+                            }
+                          }
+                          setIsSeeking(true)
+                          isSeekingRef.current = true
+                          setSeekValue(v)
+                        }}
+                        onValueCommitted={(val) => {
+                          const raw = Array.isArray(val) ? val[0] : val
+                          const v = Math.round(raw / 10) * 10
+                          seekTo(v)
+                        }}
+                      />
+                      <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
+                        {formatTime(isSeeking ? seekValue : currentMovieTime)} / {formatTime(effectiveDuration)}
+                      </span>
+                    </div>
+
+                    <div className="flex gap-3 items-center justify-center">
+                      <Button
+                        ref={(el: HTMLButtonElement | null) => {
+                          muteFocusRef.current = el
+                          muteButtonRef.current = el
+                        }}
+                        variant="ghost"
+                        size="icon"
+                        onClick={toggleMute}
+                        title={isMuted ? 'Unmute (m)' : 'Mute (m)'}
+                        className={cn(
+                          "cursor-pointer transition-all",
+                          muteFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
+                        )}
+                      >
+                        {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+                      </Button>
+
+                      {mediaFiles.length > 1 && (
+                        <>
+                          <Button
+                            ref={(el: HTMLButtonElement | null) => {
+                              versionFocusRef.current = el
+                              versionButtonRef.current = el
+                            }}
+                            variant="outline"
+                            onClick={() => setVersionDialogOpen(true)}
+                            className={cn(
+                              "cursor-pointer transition-all",
+                              versionFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
+                            )}
+                          >
+                            Version: {activeMediaFile?.resolution_label || activeMediaFile?.resolution || `File #${activeMediaFile?.id}`}
+                          </Button>
+                          <VersionDialog
+                            open={versionDialogOpen}
+                            onOpenChange={setVersionDialogOpen}
+                            containerRef={containerRef}
+                            mediaFiles={mediaFiles}
+                            selectedMediaId={selectedMediaId}
+                            onSelect={handleSelectMediaFile}
+                          />
+                        </>
+                      )}
+
+                      <Button
+                        ref={(el: HTMLButtonElement | null) => {
+                          audioFocusRef.current = el
+                          audioButtonRef.current = el
+                        }}
+                        onClick={() => setAudioDialogOpen(true)}
+                        className={cn(
+                          "cursor-pointer transition-all",
+                          audioFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
+                        )}
+                      >
+                        Audio: {selectedAudio?.codec ? `${selectedAudio.codec} ${selectedAudio.channels || ''}`.trim() : 'No Audio Available'}
+                      </Button>
+                      <AudioTrackDialog
+                        open={audioDialogOpen}
+                        onOpenChange={setAudioDialogOpen}
+                        containerRef={containerRef}
+                        audioTracks={activeMediaFile?.audio_codec}
+                        selectedAudioTrackId={selectedAudioTrackId}
+                        onSelect={handleSelectAudio}
+                      />
+
+                      <Button
+                        ref={(el: HTMLButtonElement | null) => {
+                          subFocusRef.current = el
+                          subButtonRef.current = el
+                        }}
+                        onClick={() => setSubtitleDialogOpen(true)}
+                        className={cn(
+                          "cursor-pointer transition-all",
+                          subFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
+                        )}
+                      >
+                        Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || selectedSubtitle.language || selectedSubtitle.format}`.trim() : 'Off'}
+                      </Button>
+                      <SubtitleTrackDialog
+                        open={subtitleDialogOpen}
+                        onOpenChange={setSubtitleDialogOpen}
+                        containerRef={containerRef}
+                        subtitleTracks={activeMediaFile?.subtitle_tracks}
+                        selectedSubTrackId={selectedSubTrackId}
+                        onSelect={handleSelectSubtitle}
+                      />
+
+                      <Button
+                        ref={(el: HTMLButtonElement | null) => {
+                          fullscreenFocusRef.current = el
+                          fullscreenButtonRef.current = el
+                        }}
+                        variant="ghost"
+                        size="icon"
+                        onClick={toggleFullscreen}
+                        title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
+                        className={cn(
+                          "cursor-pointer transition-all",
+                          fullscreenFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
+                        )}
+                      >
+                        {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-
-            <div className="fixed w-full h-[35vh] bottom-0 bg-linear-to-t from-black/80 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto">
-              <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
-                <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
-                  <Button size="icon-lg" variant="ghost" onClick={togglePlay} title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}>
-                    {isPlaying ? <Pause className="fill-current" /> : <Play className="fill-current" />}
-                  </Button>
-                  <Slider
-                    value={[isSeeking ? seekValue : currentMovieTime]}
-                    max={effectiveDuration > 0 ? effectiveDuration : 100}
-                    onValueChange={(val) => {
-                      const v = Array.isArray(val) ? val[0] : val
-                      setIsSeeking(true)
-                      isSeekingRef.current = true
-                      setSeekValue(v)
-                    }}
-                    onValueCommitted={(val) => {
-                      const v = Array.isArray(val) ? val[0] : val
-                      seekTo(v)
-                    }}
-                  />
-                  <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
-                    {formatTime(isSeeking ? seekValue : currentMovieTime)} / {formatTime(effectiveDuration)}
-                  </span>
-                </div>
-
-                <div className="flex gap-3 items-center justify-center">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={toggleMute}
-                    title={isMuted ? 'Unmute (m)' : 'Mute (m)'}
-                  >
-                    {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-                  </Button>
-
-                  {mediaFiles.length > 1 && (
-                    <Dialog open={versionDialogOpen} onOpenChange={setVersionDialogOpen}>
-                      <DialogTrigger
-                        render={
-                          <Button variant="outline">
-                            Version: {activeMediaFile?.resolution_label || activeMediaFile?.resolution || `File #${activeMediaFile?.id}`}
-                          </Button>
-                        }
-                      />
-                      <DialogContent container={containerRef} className="max-h-160 min-w-120">
-                        <DialogHeader>
-                          <DialogTitle>Media File Versions</DialogTitle>
-                        </DialogHeader>
-                        <div>
-                          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-                            {mediaFiles.map((f) => {
-                              const isSelected = selectedMediaId === f.id
-                              return (
-                                <Button
-                                  key={f.id}
-                                  variant="ghost"
-                                  size="list-item"
-                                  autoFocus={isSelected}
-                                  onClick={() => handleSelectMediaFile(f.id)}
-                                  className={'truncate justify-start'}
-                                >
-                                  <span className='max-w-full truncate inline-flex gap-1 items-center'>
-                                    {isSelected && <Check />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
-                                  </span>
-                                </Button>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      </DialogContent>
-                    </Dialog>
-                  )}
-
-                  <Dialog open={audioDialogOpen} onOpenChange={setAudioDialogOpen}>
-                    <DialogTrigger
-                      render={
-                        <Button>
-                          Audio: {selectedAudio?.codec ? `${selectedAudio.codec} ${selectedAudio.channels || ''}`.trim() : 'No Audio Available'}
-                        </Button>
-                      }
-                    />
-                    <DialogContent container={containerRef} className="max-h-160 min-w-120">
-                      <DialogHeader>
-                        <DialogTitle>Audio Tracks</DialogTitle>
-                      </DialogHeader>
-                      <div>
-                        <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-                          {activeMediaFile?.audio_codec?.map((a) => {
-                            const isSelected = selectedAudioTrackId === a.id
-                            return (
-                              <Button
-                                key={a.id}
-                                variant="ghost"
-                                size="list-item"
-                                autoFocus={isSelected}
-                                onClick={() => handleSelectAudio(a.id)}
-                              >
-                                {isSelected && <Check />} {a.codec} {a.channels}
-                              </Button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
-
-                  <Dialog open={subtitleDialogOpen} onOpenChange={setSubtitleDialogOpen}>
-                    <DialogTrigger
-                      render={
-                        <Button>
-                          Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || selectedSubtitle.language || selectedSubtitle.format}`.trim() : 'Off'}
-                        </Button>
-                      }
-                    />
-                    <DialogContent container={containerRef} className="max-h-160 min-w-120">
-                      <DialogHeader>
-                        <DialogTitle>Subtitle Tracks</DialogTitle>
-                      </DialogHeader>
-                      <div>
-                        <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-                          <Button
-                            variant="ghost"
-                            size="list-item"
-                            autoFocus={selectedSubTrackId === undefined}
-                            onClick={() => handleSelectSubtitle(undefined)}
-                          >
-                            {selectedSubTrackId === undefined && <Check />} Off
-                          </Button>
-                          {activeMediaFile?.subtitle_tracks?.map((s) => {
-                            const isSelected = selectedSubTrackId === s.id
-                            return (
-                              <Button
-                                key={s.id}
-                                variant="ghost"
-                                size="list-item"
-                                autoFocus={isSelected}
-                                onClick={() => handleSelectSubtitle(s.id)}
-                              >
-                                {isSelected && <Check />} {s.track_name || s.language || s.format} {s.is_sdh ? '(SDH)' : ''}
-                              </Button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
-
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={toggleFullscreen}
-                    title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
-                  >
-                    {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-                  </Button>
-                </div>
-              </div>
-            </div>
+            </FocusContext.Provider>
           </motion.div>
         }
       </AnimatePresence>

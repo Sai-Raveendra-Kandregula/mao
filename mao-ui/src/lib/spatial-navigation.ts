@@ -39,17 +39,23 @@ const navStack: NavigationEntry[] = []
 let isNavigatingBack = false
 let isTrackingInitialized = false
 
+export function markNavigatingBack() {
+  isNavigatingBack = true
+}
+
 function initNavigationTracking() {
   if (isTrackingInitialized) return
   isTrackingInitialized = true
 
-  // Seed with initial route
+  // Seed with initial route (ignore /play so initial stack isn't poisoned)
   const loc = router.state.location
   const initialPath = (loc?.pathname || window.location.pathname).replace(/\/+$/, '') || '/'
-  navStack.push({
-    pathname: initialPath,
-    search: loc?.search,
-  })
+  if (!initialPath.endsWith('/play')) {
+    navStack.push({
+      pathname: initialPath,
+      search: loc?.search,
+    })
+  }
 
   router.subscribe('onResolved', ({ toLocation }) => {
     if (isNavigatingBack) {
@@ -58,6 +64,11 @@ function initNavigationTracking() {
     }
 
     const nextPath = toLocation.pathname.replace(/\/+$/, '') || '/'
+
+    // Video player routes should never be recorded as historical destinations to "back" into
+    if (nextPath.endsWith('/play')) {
+      return
+    }
 
     // When returning to root '/', reset the stack so Home is always the root base
     if (nextPath === '/') {
@@ -173,27 +184,30 @@ export function initSpatialNavigation(): () => void {
       if (currentPath.endsWith('/play')) {
         const parent = currentPath.replace(/\/play$/, '')
         isNavigatingBack = true
-        router.navigate({
-          to: parent,
-          search: (prev: any) => ({ fromTrigger: prev?.fromTrigger }),
-        } as any)
+        if (window.history.length > 1) {
+          window.history.back()
+        } else {
+          router.navigate({
+            to: parent,
+            replace: true,
+            search: (prev: any) => ({ fromTrigger: prev?.fromTrigger }),
+          } as any)
+        }
         return
       }
 
       // On Title details page (/library/title/$id)
       if (currentPath.includes('/library/title/')) {
         isNavigatingBack = true
-        while (navStack.length > 0 && navStack[navStack.length - 1].pathname === currentPath) {
-          navStack.pop()
-        }
-
-        if (navStack.length > 0) {
-          const prev = navStack.pop()!
-          router.navigate({
-            to: prev.pathname,
-            search: prev.search,
-          } as any)
-          return
+        while (navStack.length > 0) {
+          const candidate = navStack.pop()!
+          if (candidate.pathname !== currentPath && !candidate.pathname.endsWith('/play')) {
+            router.navigate({
+              to: candidate.pathname,
+              search: candidate.search,
+            } as any)
+            return
+          }
         }
 
         // Direct fallback: check fromTrigger to return to Library or Home
@@ -213,8 +227,12 @@ export function initSpatialNavigation(): () => void {
         return
       }
 
-      // Pop in-memory navigation stack for other routes
-      while (navStack.length > 0 && navStack[navStack.length - 1].pathname === currentPath) {
+      // Pop in-memory navigation stack for other routes (discarding any /play or currentPath entries)
+      while (
+        navStack.length > 0 &&
+        (navStack[navStack.length - 1].pathname === currentPath ||
+         navStack[navStack.length - 1].pathname.endsWith('/play'))
+      ) {
         navStack.pop()
       }
 
