@@ -541,7 +541,7 @@ function ProfileCard({
       tabIndex={0}
       onClick={onSelect}
       className={cn(
-        'group flex flex-col items-center gap-3 p-4 rounded-2xl transition-all cursor-pointer focus:outline-none',
+        'group flex flex-col items-center gap-3 p-4 rounded-2xl transition-all cursor-pointer outline-none! focus:outline-none',
         focused ? 'scale-110 shadow-2xl' : 'hover:scale-105 opacity-80 hover:opacity-100'
       )}
     >
@@ -584,7 +584,7 @@ function AddProfileCard({ onOpen }: { onOpen: () => void }) {
       tabIndex={0}
       onClick={onOpen}
       className={cn(
-        'group flex flex-col items-center gap-3 p-4 rounded-2xl transition-all cursor-pointer focus:outline-none',
+        'group flex flex-col items-center gap-3 p-4 rounded-2xl transition-all cursor-pointer outline-none! focus:outline-none',
         focused ? 'scale-110 shadow-2xl' : 'hover:scale-105 opacity-80 hover:opacity-100'
       )}
     >

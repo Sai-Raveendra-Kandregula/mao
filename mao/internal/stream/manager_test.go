@@ -121,19 +121,19 @@ func TestExtractSubtitleVTTCommandContext(t *testing.T) {
 	}
 }
 
-func TestServeSessionFileSyntheticVod(t *testing.T) {
+func TestServeSessionFileEventPlaylist(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mgr := NewManager()
 
 	client := "192.168.1.50|TestBrowser"
-	sID := "test_session_vod"
+	sID := "test_session_event"
 	s := &Session{
 		ID:              sID,
 		ClientKey:       client,
 		MediaFileID:     1,
 		AudioIndex:      0,
 		StartSeconds:    10.0,
-		DurationSeconds: 22.0, // remaining = 12.0s -> 3 segments
+		DurationSeconds: 22.0,
 		Dir:             filepath.Join(mgr.baseDir, sID),
 		Cancel:          func() {},
 		LastAccess:      time.Now(),
@@ -142,13 +142,16 @@ func TestServeSessionFileSyntheticVod(t *testing.T) {
 	_ = os.MkdirAll(s.Dir, 0755)
 	defer os.RemoveAll(s.Dir)
 
+	m3u8Content := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:5\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:4.254000,\nsegment_0000.m4s\n"
+	_ = os.WriteFile(filepath.Join(s.Dir, "stream.m3u8"), []byte(m3u8Content), 0644)
+
 	mgr.mu.Lock()
 	mgr.sessions[sID] = s
 	mgr.mu.Unlock()
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	req, _ := http.NewRequest(http.MethodGet, "/api/hls/test_session_vod/stream.m3u8", nil)
+	req, _ := http.NewRequest(http.MethodGet, "/api/hls/test_session_event/stream.m3u8", nil)
 	c.Request = req
 
 	mgr.ServeSessionFile(c, sID, "stream.m3u8")
@@ -158,20 +161,14 @@ func TestServeSessionFileSyntheticVod(t *testing.T) {
 	}
 
 	body := w.Body.String()
-	if !strings.Contains(body, "#EXT-X-PLAYLIST-TYPE:VOD") {
-		t.Errorf("expected playlist to have VOD type, got:\n%s", body)
+	if !strings.Contains(body, "#EXT-X-PLAYLIST-TYPE:EVENT") {
+		t.Errorf("expected playlist to have EVENT type, got:\n%s", body)
 	}
-	if !strings.Contains(body, "#EXT-X-TARGETDURATION:12") {
-		t.Errorf("expected playlist to have TARGETDURATION:12, got:\n%s", body)
+	if !strings.Contains(body, "#EXT-X-START:TIME-OFFSET=0,PRECISE=YES") {
+		t.Errorf("expected playlist to have TIME-OFFSET=0, got:\n%s", body)
 	}
-	if !strings.Contains(body, "#EXT-X-ENDLIST") {
-		t.Errorf("expected playlist to have ENDLIST, got:\n%s", body)
-	}
-	if !strings.Contains(body, "#EXT-X-MAP:URI=\"init.mp4\"") {
-		t.Errorf("expected playlist to have init.mp4 map, got:\n%s", body)
-	}
-	if !strings.Contains(body, "segment_0000.m4s") || !strings.Contains(body, "segment_0001.m4s") || !strings.Contains(body, "segment_0002.m4s") {
-		t.Errorf("expected playlist to have 3 segments, got:\n%s", body)
+	if !strings.Contains(body, "segment_0000.m4s") {
+		t.Errorf("expected playlist to contain segment_0000.m4s, got:\n%s", body)
 	}
 }
 

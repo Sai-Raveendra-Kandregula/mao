@@ -866,7 +866,7 @@ function RouteComponent() {
     setIsBuffering(true)
     setIsPlaybackRunning(false)
 
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    if ((isWebOS()) && video.canPlayType('application/vnd.apple.mpegurl')) {
       // Native HLS: webOS TV, Safari
       video.src = hlsUrl
       video.currentTime = 0
@@ -875,6 +875,7 @@ function RouteComponent() {
       }
     } else if (Hls.isSupported()) {
       // Hls.js: Chrome, Firefox, Edge
+      console.log("HLS.js mode on.")
       if (hlsRef.current) {
         hlsRef.current.stopLoad()
         hlsRef.current.detachMedia()
@@ -885,16 +886,11 @@ function RouteComponent() {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        startPosition: 0,
+        startPosition: -1,
         backBufferLength: 90,
-        maxBufferHole: 0.5,
-        nudgeOffset: 0.1,
-        nudgeMaxRetry: 10,
-        liveSyncDurationCount: 0,
-        liveSyncDuration: 0,
-        liveMaxLatencyDurationCount: 100000,
-        liveMaxLatencyDuration: 86400,
-        maxLiveSyncPlaybackRate: 1,
+        maxBufferSize: 150 * 1000 * 1000,
+        maxBufferHole: 1.5,
+        nudgeMaxRetry: 15,
       })
       hlsRef.current = hls
 
@@ -915,7 +911,7 @@ function RouteComponent() {
         if (data.fatal) {
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR:
-              hls.startLoad()
+              hls.startLoad(video.currentTime)
               break
             case Hls.ErrorTypes.MEDIA_ERROR:
               hls.recoverMediaError()
@@ -948,7 +944,6 @@ function RouteComponent() {
       })
 
       hls.once(Hls.Events.MANIFEST_PARSED, () => {
-        video.currentTime = 0
         if (shouldPlay) {
           video.play().catch(() => { })
         }

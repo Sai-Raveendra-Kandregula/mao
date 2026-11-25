@@ -524,25 +524,25 @@ function RouteComponent() {
                                   {title_info.cast.slice(0, 16).map((c) => (
                                     <div
                                       key={c.id}
-                                      className="flex items-center gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 p-2"
+                                      className="flex items-center gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 p-4"
                                     >
                                       {c.profile_url ? (
                                         <img
                                           src={c.profile_url}
                                           alt={c.name}
-                                          className="h-10 w-10 shrink-0 rounded-full object-cover"
+                                          className="h-14 w-14 shrink-0 rounded-full object-cover"
                                           loading="lazy"
                                         />
                                       ) : (
-                                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-500">
-                                          <User className="h-5 w-5" />
+                                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-500">
+                                          <User className="h-8 w-8" />
                                         </div>
                                       )}
                                       <div className="min-w-0 flex-1">
-                                        <p className="truncate text-xs font-medium text-zinc-200">
+                                        <p className="truncate text-sm font-semibold text-zinc-200">
                                           {c.name}
                                         </p>
-                                        <p className="truncate text-xs text-zinc-400">{c.character}</p>
+                                        <p className="truncate text-sm text-zinc-400">{c.character}</p>
                                       </div>
                                     </div>
                                   ))}

@@ -223,12 +223,13 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 
 	args = append(args,
 		"-strict", "unofficial",
+		"-copyts",
 		"-avoid_negative_ts", "make_zero",
 		"-f", "hls",
 		"-hls_time", "4",
 		"-hls_playlist_type", "event",
 		"-hls_list_size", "0",
-		"-hls_flags", "independent_segments+temp_file",
+		"-hls_flags", "append_list+temp_file+independent_segments",
 		"-hls_segment_type", "fmp4",
 		"-hls_fmp4_init_filename", "init.mp4",
 		"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.m4s"),
@@ -251,16 +252,18 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		return
 	}
 
-	// Poll for init.mp4 and stream.m3u8
+	// Poll for init.mp4, stream.m3u8, and segment_0000.m4s before marking ready
 	go func() {
 		initPath := filepath.Join(s.Dir, "init.mp4")
 		m3u8Path := filepath.Join(s.Dir, "stream.m3u8")
+		seg0Path := filepath.Join(s.Dir, "segment_0000.m4s")
 
-		for i := 0; i < 50; i++ {
-			if fileExists(initPath) && fileExists(m3u8Path) {
+		for i := 0; i < 100; i++ {
+			if fileExists(initPath) && fileExists(m3u8Path) && fileExists(seg0Path) {
 				fi1, err1 := os.Stat(initPath)
 				fi2, err2 := os.Stat(m3u8Path)
-				if err1 == nil && fi1.Size() > 0 && err2 == nil && fi2.Size() > 0 {
+				fi3, err3 := os.Stat(seg0Path)
+				if err1 == nil && fi1.Size() > 0 && err2 == nil && fi2.Size() > 0 && err3 == nil && fi3.Size() > 0 {
 					select {
 					case <-s.Ready:
 					default:
@@ -366,33 +369,6 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 		c.Header("Content-Type", "application/vnd.apple.mpegurl")
 		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
 		c.Header("Access-Control-Allow-Origin", "*")
-
-		remaining := session.DurationSeconds - session.StartSeconds
-		if remaining > 0 {
-			const segDuration = 4.0
-			var sb strings.Builder
-			sb.WriteString("#EXTM3U\n")
-			sb.WriteString("#EXT-X-VERSION:7\n")
-			sb.WriteString("#EXT-X-TARGETDURATION:12\n")
-			sb.WriteString("#EXT-X-MEDIA-SEQUENCE:0\n")
-			sb.WriteString("#EXT-X-PLAYLIST-TYPE:VOD\n")
-			sb.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")
-			sb.WriteString("#EXT-X-MAP:URI=\"init.mp4\"\n")
-
-			numFull := int(remaining / segDuration)
-			remainder := remaining - float64(numFull)*segDuration
-
-			for i := 0; i < numFull; i++ {
-				sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", segDuration, i))
-			}
-			if remainder > 0.05 {
-				sb.WriteString(fmt.Sprintf("#EXTINF:%.6f,\nsegment_%04d.m4s\n", remainder, numFull))
-			}
-			sb.WriteString("#EXT-X-ENDLIST\n")
-
-			c.String(http.StatusOK, sb.String())
-			return
-		}
 
 		if !fileExists(targetPath) {
 			for i := 0; i < 100; i++ {
