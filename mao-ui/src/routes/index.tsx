@@ -651,9 +651,9 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
         params: { id: String(item.movie_id) },
         search: {
           mediaId: item.media_file_id ?? undefined,
-          t: item.position_seconds,
           audio: item.audio_track_id ?? undefined,
           sub: item.subtitle_track_id ?? undefined,
+          from_start: false,
         },
       })
     },
@@ -686,9 +686,9 @@ function ContinueWatchingItem({ item }: { item: WatchProgressItem }) {
             params: { id: String(item.movie_id) },
             search: {
               mediaId: item.media_file_id ?? undefined,
-              t: item.position_seconds,
               audio: item.audio_track_id ?? undefined,
               sub: item.subtitle_track_id ?? undefined,
+              from_start: false,
             },
           })
         }}

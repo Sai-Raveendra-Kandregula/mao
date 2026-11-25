@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useTitleContext } from '../../../../context/title'
 import { useAuth } from '../../../../context/auth'
 import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
-import { useGetWatchProgress } from '../../../../api/generated/hooks/useGetWatchProgress'
+import { getMovieWatchProgressQueryOptions } from '../../../../api/generated/hooks/useGetMovieWatchProgress'
 import { Button } from '#components/ui/button'
 import { AlertCircle, ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { LinkButton } from '#components/linkbutton'
@@ -16,22 +16,23 @@ import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'motion/react'
 import { isWebOS } from '#lib/platform'
 import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack } from '#lib/spatial-navigation'
+import { z } from 'zod'
 
-type PlaySearchParams = {
-  mediaId?: number
-  audio?: number
-  sub?: number
-  t?: number
-}
+const playSearchSchema = z.object({
+  mediaId: z.coerce.number().optional(),
+  audio: z.coerce.number().optional(),
+  sub: z.coerce.number().optional(),
+  from_start: z.coerce.boolean().optional(),
+})
 
 export const Route = createFileRoute('/library/title/$id/play')({
-  validateSearch: (search: Record<string, unknown>): PlaySearchParams => {
-    return {
-      mediaId: search.mediaId !== undefined && search.mediaId !== '' ? Number(search.mediaId) : undefined,
-      audio: search.audio !== undefined && search.audio !== '' ? Number(search.audio) : undefined,
-      sub: search.sub !== undefined && search.sub !== '' ? Number(search.sub) : undefined,
-      t: search.t !== undefined && search.t !== '' ? Number(search.t) : undefined,
-    }
+  validateSearch: playSearchSchema,
+  loader: async ({ params: { id }, context }) => {
+    const id_num = parseInt(id, 10)
+    const progress = await context.queryClient.ensureQueryData(
+      getMovieWatchProgressQueryOptions({ path: { movieId: id_num } })
+    ).catch(() => null)
+    return { id: id_num, progress }
   },
   component: RouteComponent,
 })
@@ -444,6 +445,7 @@ function RouteComponent() {
 
   const params = Route.useParams()
   const search = Route.useSearch()
+  const { progress: savedProgress } = Route.useLoaderData()
   const navigate = useNavigate({ from: Route.fullPath })
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -460,7 +462,6 @@ function RouteComponent() {
   const [mouseMoved, setMouseMoved] = useState(true)
 
   const [isPlaying, setIsPlaying] = useState(false)
-  const [streamStartTime, setStreamStartTime] = useState<number>(search.t || 0)
   const [currentTime, setCurrentTime] = useState(0)
   const [isSeeking, setIsSeeking] = useState(false)
   const [seekValue, setSeekValue] = useState(0)
@@ -477,27 +478,27 @@ function RouteComponent() {
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
   const showTopRightBuffering = isPlaybackRunning && (isBuffering || isBackgroundBuffering)
 
-  const { token } = useAuth()
-  const { data: watchProgressList, isLoading: isWatchProgressLoading } = useGetWatchProgress({
-    query: { limit: 50 },
-  })
-  const savedProgress = watchProgressList?.find((p) => p.movie_id === Number(params.id))
+  const auth = useAuth()
+  const token = auth?.token ?? (typeof window !== 'undefined' ? localStorage.getItem('mao_token') : null)
 
-  // Apply initial resume timestamp strictly ONCE on mount, NEVER mid-stream
-  const hasInitializedStartTimeRef = useRef(false)
+  const initialStartTime = search.from_start
+    ? 0
+    : (savedProgress && !savedProgress.completed && savedProgress.position_seconds > 0)
+    ? savedProgress.position_seconds
+    : 0
+  const [streamStartTime, setStreamStartTime] = useState<number>(initialStartTime)
+
   useEffect(() => {
-    if (hasInitializedStartTimeRef.current) return
-    if (search.t !== undefined) {
-      hasInitializedStartTimeRef.current = true
-      return
+    if (search.from_start) {
+      navigate({
+        search: (prev) => ({
+          ...prev,
+          from_start: false,
+        }),
+        replace: true,
+      })
     }
-    if (savedProgress !== undefined || !isWatchProgressLoading) {
-      hasInitializedStartTimeRef.current = true
-      if (savedProgress && !savedProgress.completed && savedProgress.position_seconds > 0) {
-        setStreamStartTime(savedProgress.position_seconds)
-      }
-    }
-  }, [search.t, savedProgress, isWatchProgressLoading])
+  }, [search.from_start, navigate])
 
   const [audioDialogOpen, setAudioDialogOpen] = useState(false)
   const [subtitleDialogOpen, setSubtitleDialogOpen] = useState(false)
@@ -518,9 +519,20 @@ function RouteComponent() {
     ? search.audio
     : (savedProgress?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id)
 
-  const selectedSubTrackId = search.sub !== undefined
-    ? search.sub
-    : (savedProgress?.subtitle_track_id ?? undefined)
+  const [selectedSubTrackId, setSelectedSubTrackId] = useState<number | undefined>(() => {
+    if (search.sub !== undefined) {
+      return search.sub <= 0 ? undefined : search.sub
+    }
+    return (savedProgress?.subtitle_track_id !== null && savedProgress?.subtitle_track_id !== undefined)
+      ? savedProgress.subtitle_track_id
+      : undefined
+  })
+
+  useEffect(() => {
+    if (search.sub !== undefined) {
+      setSelectedSubTrackId(search.sub <= 0 ? undefined : search.sub)
+    }
+  }, [search.sub])
 
   const selectedAudioTrackIdRef = useRef(selectedAudioTrackId)
   selectedAudioTrackIdRef.current = selectedAudioTrackId
@@ -573,7 +585,10 @@ function RouteComponent() {
         reportProgressRef.current?.(currentMovieTimeRef.current, true)
       }
       queryClient.invalidateQueries({
-        queryKey: [{ url: '/api/user/progress' }],
+        predicate: (query) => {
+          const key = query.queryKey?.[0] as any
+          return typeof key?.url === 'string' && key.url.startsWith('/api/user/progress')
+        },
       })
     }
   }, [queryClient])
@@ -616,7 +631,10 @@ function RouteComponent() {
   // Sync initial mediaId, audio, and sub into URL params if missing, restoring from savedProgress when available
   const hasRestoredSavedTracksRef = useRef(false)
   useEffect(() => {
+    if (hasRestoredSavedTracksRef.current) return
     if (!activeMediaFile) return
+    hasRestoredSavedTracksRef.current = true
+
     const defaultAudioId = (savedProgress?.audio_track_id !== null && savedProgress?.audio_track_id !== undefined)
       ? savedProgress.audio_track_id
       : activeMediaFile.audio_codec?.[0]?.id
@@ -628,19 +646,16 @@ function RouteComponent() {
     const needsAudio = search.audio === undefined && defaultAudioId !== undefined
     const needsSub = search.sub === undefined && defaultSubId !== undefined
 
-    if (!hasRestoredSavedTracksRef.current || needsMediaId || needsAudio) {
-      hasRestoredSavedTracksRef.current = true
-      if (needsMediaId || needsAudio || (needsSub && defaultSubId !== undefined)) {
-        navigate({
-          search: (prev) => ({
-            ...prev,
-            mediaId: prev.mediaId ?? activeMediaFile.id,
-            audio: prev.audio ?? defaultAudioId,
-            sub: prev.sub ?? defaultSubId,
-          }),
-          replace: true,
-        })
-      }
+    if (needsMediaId || needsAudio || needsSub) {
+      navigate({
+        search: (prev) => ({
+          ...prev,
+          mediaId: prev.mediaId ?? activeMediaFile.id,
+          audio: prev.audio ?? defaultAudioId,
+          ...(prev.sub === undefined && defaultSubId !== undefined ? { sub: defaultSubId } : {}),
+        }),
+        replace: true,
+      })
     }
   }, [activeMediaFile, search.mediaId, search.audio, search.sub, savedProgress, navigate])
 
@@ -786,15 +801,38 @@ function RouteComponent() {
   }, [isPlaying, handleBack])
 
   const applySubtitleTrack = (video: HTMLVideoElement | null, trackId: number | undefined) => {
+    if (hlsRef.current) {
+      try {
+        if (trackId === undefined) {
+          hlsRef.current.subtitleTrack = -1
+          hlsRef.current.subtitleDisplay = false
+        }
+      } catch {}
+    }
     if (!video) return
+
+    // Explicitly disable track elements on the video node (required by WebKit / WebOS)
+    try {
+      const trackEls = video.querySelectorAll('track')
+      trackEls.forEach((el) => {
+        if (trackId === undefined) {
+          el.track.mode = 'disabled'
+        }
+      })
+    } catch {}
+
     const textTracks = video.textTracks
     if (!textTracks || textTracks.length === 0) return
 
     for (let i = 0; i < textTracks.length; i++) {
       const t = textTracks[i]
-      if (t.kind === 'subtitles' || t.kind === 'captions') {
+      if (trackId === undefined) {
+        t.mode = 'disabled'
+      } else if (t.kind === 'subtitles' || t.kind === 'captions' || !t.kind) {
         const trackSub = activeMediaFile?.subtitle_tracks?.[i]
-        const isMatch = trackId !== undefined && (trackSub?.id === trackId || t.label === trackSub?.track_name)
+        const isMatch = (trackSub && trackSub.id === trackId) ||
+          (trackSub && t.label === trackSub.track_name) ||
+          (trackSub && t.label === (trackSub.track_name || trackSub.language || `Track ${trackSub.id}`))
         t.mode = isMatch ? 'showing' : 'disabled'
       }
     }
@@ -827,7 +865,7 @@ function RouteComponent() {
   }, [selectedSubTrackId, activeMediaFile])
 
   // Construct HLS stream URL with selected audio track, subtitle, start offset, and token
-  const isReadyToPlay = search.t !== undefined || hasInitializedStartTimeRef.current || !isWatchProgressLoading
+  const isReadyToPlay = true
   const hlsUrl = (() => {
     if (!isReadyToPlay) return undefined
     const params = new URLSearchParams()
@@ -1448,18 +1486,15 @@ function RouteComponent() {
   }
 
   const handleSelectSubtitle = (trackId?: number) => {
+    setSelectedSubTrackId(trackId)
     const currentPos = Math.floor(currentMovieTime)
     reportProgress(currentPos, true, selectedAudioTrackIdRef.current, trackId ?? null)
     navigate({
-      search: (prev) => {
-        const next = { ...prev, mediaId: selectedMediaId }
-        if (trackId !== undefined) {
-          next.sub = trackId
-        } else {
-          delete next.sub
-        }
-        return next
-      },
+      search: (prev) => ({
+        ...prev,
+        mediaId: selectedMediaId,
+        sub: trackId !== undefined ? trackId : -1,
+      }),
       replace: true,
     })
     setSubtitleDialogOpen(false)
@@ -1475,17 +1510,18 @@ function RouteComponent() {
     setCurrentTime(0)
     setPlaybackError(null)
     reportProgress(currentPos, true, defaultAudio, null)
+    setSelectedSubTrackId(undefined)
     navigate({
       search: (prev) => ({
         ...prev,
         mediaId: fileId,
         audio: defaultAudio,
-        sub: undefined,
-        t: currentPos,
+        sub: -1,
       }),
       replace: true,
     })
     setVersionDialogOpen(false)
+    applySubtitleTrack(videoRef.current, undefined)
   }
 
   useEffect(() => {

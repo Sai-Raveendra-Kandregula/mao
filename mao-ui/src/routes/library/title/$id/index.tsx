@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Button } from '#components/ui/button'
-import { ChevronsDown, InfoIcon, PlayIcon, PlusIcon, RefreshCw, User } from 'lucide-react'
+import { ChevronsDown, InfoIcon, PlayIcon, PlusIcon, RefreshCw, RotateCcw, User } from 'lucide-react'
 import { cn } from 'cn'
 import { ScrollArea } from '#components/ui/scroll-area'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '#components/ui/dialog'
@@ -11,6 +11,7 @@ import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
 import { useSyncMovieById } from '../../../../api/generated/hooks/useSyncMovieById'
+import { getMovieWatchProgressQueryOptions } from '../../../../api/generated/hooks/useGetMovieWatchProgress'
 import { LinkButton } from '#components/linkbutton'
 import { useTitleContext } from '../../../../context/title'
 import { isWebOS } from '#lib/platform'
@@ -18,8 +19,12 @@ import { useFocusable, FocusContext, setFocus } from '#lib/spatial-navigation'
 
 export const Route = createFileRoute('/library/title/$id/')({
   component: RouteComponent,
-  loader: ({ params: { id } }) => {
-    return { id: parseInt(id, 10) }
+  loader: async ({ params: { id }, context }) => {
+    const id_num = parseInt(id, 10)
+    const progress = await context.queryClient.ensureQueryData(
+      getMovieWatchProgressQueryOptions({ path: { movieId: id_num } })
+    ).catch(() => null)
+    return { id: id_num, progress }
   },
 })
 
@@ -43,11 +48,13 @@ function formatDuration(seconds?: number | null) {
 }
 
 function RouteComponent() {
-  const { id } = Route.useLoaderData()
+  const { id, progress } = Route.useLoaderData()
   const { fromTrigger } = Route.useSearch()
   const { setType: setHeaderType } = useHeaderContext()
 
   const { movieInfo: { data: title_info, isLoading, isError, error, refetch } } = useTitleContext()
+
+  const hasSavedProgress = Boolean(progress && !progress.completed && progress.position_seconds > 0)
 
   const navigate = useNavigate()
   const [infoOpen, setInfoOpen] = useState(false)
@@ -67,7 +74,26 @@ function RouteComponent() {
       navigate({
         to: '/library/title/$id/play',
         params: { id: title_info?.id?.toString() || String(id) },
-        search: { fromTrigger },
+        search: { fromTrigger, from_start: false },
+      })
+    },
+    onFocus: () => {
+      const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
+      if (viewport && viewport.scrollTop > 50) {
+        heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+    },
+  })
+
+  const { ref: restartFocusRef, focused: restartFocused } = useFocusable({
+    focusKey: 'TITLE_ACTION_RESTART',
+    focusable: hasSavedProgress,
+    onEnterPress: () => {
+      if (Date.now() - mountTimeRef.current < 400) return
+      navigate({
+        to: '/library/title/$id/play',
+        params: { id: title_info?.id?.toString() || String(id) },
+        search: { fromTrigger, from_start: true },
       })
     },
     onFocus: () => {
@@ -414,7 +440,7 @@ function RouteComponent() {
                       size={'lg'}
                       to='/library/title/$id/play'
                       params={{ id: title_info.id.toString() }}
-                      search={{fromTrigger : fromTrigger}}
+                      search={{ fromTrigger: fromTrigger, from_start: false }}
                       onClick={(e) => {
                         // Prevent click event propagation from home screen "More Info" button
                         if (Date.now() - mountTimeRef.current < 400) {
@@ -429,8 +455,35 @@ function RouteComponent() {
                         }
                       }}
                     >
-                      <PlayIcon className='fill-current' /> Play
+                      <PlayIcon className='fill-current' /> {hasSavedProgress ? 'Continue Watching' : 'Play'}
                     </LinkButton>
+                    {hasSavedProgress && (
+                      <LinkButton
+                        ref={(el: HTMLButtonElement | null) => {
+                          restartFocusRef.current = el
+                        }}
+                        className={cn('text-lg', restartFocused && 'ring-2 ring-white scale-105')}
+                        size={'lg'}
+                        variant={'outline'}
+                        to='/library/title/$id/play'
+                        params={{ id: title_info.id.toString() }}
+                        search={{ fromTrigger: fromTrigger, from_start: true }}
+                        onClick={(e) => {
+                          if (Date.now() - mountTimeRef.current < 400) {
+                            e.preventDefault()
+                            e.stopPropagation()
+                          }
+                        }}
+                        onFocus={() => {
+                          const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
+                          if (viewport && viewport.scrollTop > 50) {
+                            heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                          }
+                        }}
+                      >
+                        <RotateCcw className="h-5 w-5" /> Watch from Beginning
+                      </LinkButton>
+                    )}
                     <Button
                       ref={plusFocusRef}
                       size={'icon-lg'}

@@ -207,10 +207,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-export function useAuth() {
+export function useAuth(): AuthContextType {
   const context = useContext(AuthContext)
   if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider')
+    const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null
+    let user: UserItem | null = null
+    let activeProfile: ProfileItem | null = null
+    try {
+      const u = typeof window !== 'undefined' ? localStorage.getItem(USER_KEY) : null
+      if (u) user = JSON.parse(u)
+      const p = typeof window !== 'undefined' ? localStorage.getItem(PROFILE_KEY) : null
+      if (p) activeProfile = JSON.parse(p)
+    } catch { }
+
+    return {
+      isSetup: true,
+      isCheckingSetup: false,
+      token,
+      user,
+      activeProfile,
+      login: async () => { },
+      logout: async () => { },
+      selectProfile: () => { },
+      clearActiveProfile: () => { },
+      refreshMe: async () => { },
+    }
   }
   return context
 }

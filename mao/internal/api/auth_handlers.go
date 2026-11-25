@@ -551,6 +551,38 @@ func (s *Server) GetWatchProgress(c *gin.Context, params GetWatchProgressParams)
 	c.JSON(http.StatusOK, items)
 }
 
+// GetMovieWatchProgress gets playback progress for a specific movie for the current profile.
+// (GET /api/user/progress/{movieId})
+func (s *Server) GetMovieWatchProgress(c *gin.Context, movieId int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Watch progress not found"})
+		return
+	}
+
+	r, err := s.db.GetWatchProgress(c.Request.Context(), profile.ID, movieId)
+	if err != nil {
+		if err == db.ErrNotFound {
+			c.JSON(http.StatusNotFound, ErrorResponse{Error: "Watch progress not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to fetch watch progress", Details: ptr(err.Error())})
+		return
+	}
+
+	item := WatchProgressItem{
+		MovieId:         r.MovieID,
+		MediaFileId:     r.MediaFileID,
+		AudioTrackId:    r.AudioTrackID,
+		SubtitleTrackId: r.SubtitleTrackID,
+		PositionSeconds: r.PositionSeconds,
+		DurationSeconds: r.DurationSeconds,
+		Completed:       r.Completed,
+		UpdatedAt:       r.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+	c.JSON(http.StatusOK, item)
+}
+
 // UpdateWatchProgress records current watch position for the active profile.
 // (POST /api/user/progress)
 func (s *Server) UpdateWatchProgress(c *gin.Context) {
