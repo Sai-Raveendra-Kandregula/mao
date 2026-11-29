@@ -1254,6 +1254,133 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 	c.String(http.StatusOK, masterM3u8)
 }
 
+// CreatePlaybackSession Create or update playback session for a movie
+// (POST /api/movies/{id}/playback/session)
+func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
+	var req CreatePlaybackSessionRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	mfs, err := s.db.GetMediaFilesForMovie(c.Request.Context(), id)
+	if err != nil || len(mfs) == 0 {
+		c.JSON(http.StatusNotFound, ErrorResponse{
+			Error: fmt.Sprintf("No media files found for movie ID %d", id),
+		})
+		return
+	}
+
+	var profileID int
+	if prof := GetCurrentProfile(c); prof != nil {
+		profileID = prof.ID
+	}
+
+	var savedProgress *db.WatchProgressRow
+	if profileID > 0 {
+		savedProgress, _ = s.db.GetWatchProgress(c.Request.Context(), profileID, id)
+	}
+
+	// 1. Resolve Media File
+	var activeMF *db.MediaFile
+	if req.MediaFileId != nil && *req.MediaFileId > 0 {
+		for i := range mfs {
+			if mfs[i].ID == *req.MediaFileId {
+				activeMF = &mfs[i]
+				break
+			}
+		}
+	}
+	if activeMF == nil && savedProgress != nil && savedProgress.MediaFileID != nil {
+		for i := range mfs {
+			if mfs[i].ID == *savedProgress.MediaFileID {
+				activeMF = &mfs[i]
+				break
+			}
+		}
+	}
+	if activeMF == nil {
+		activeMF = &mfs[0]
+	}
+
+	// 2. Resolve Duration
+	duration := float64(activeMF.DurationSeconds)
+	if duration == 0 {
+		if raw, err := s.db.GetMovieRaw(c.Request.Context(), id); err == nil && raw != nil {
+			var m MovieDetails
+			if json.Unmarshal(raw, &m) == nil && m.Runtime != nil && *m.Runtime > 0 {
+				duration = float64(*m.Runtime * 60)
+			}
+		}
+	}
+
+	// 3. Resolve Audio Track
+	audioTrackID := -1
+	if req.AudioTrackId != nil {
+		audioTrackID = *req.AudioTrackId
+	} else if savedProgress != nil && savedProgress.AudioTrackID != nil {
+		audioTrackID = *savedProgress.AudioTrackID
+	}
+	audioStreamIndex := resolveAudioStreamIndex(activeMF, audioTrackID)
+	var audioTrackIDPtr *int
+	if audioTrackID >= 0 {
+		audioTrackIDPtr = &audioTrackID
+	}
+
+	// 4. Resolve Subtitle Track
+	var subTrackIDPtr *int
+	if req.SubtitleTrackId != nil {
+		if *req.SubtitleTrackId > 0 {
+			subTrackIDPtr = req.SubtitleTrackId
+		}
+	} else if savedProgress != nil && savedProgress.SubtitleTrackID != nil && (req.FromStart == nil || !*req.FromStart) {
+		subTrackIDPtr = savedProgress.SubtitleTrackID
+	}
+
+	// 5. Resolve Starting Position
+	var startSeconds float64 = 0
+	if req.StartSeconds != nil && *req.StartSeconds >= 0 {
+		startSeconds = float64(*req.StartSeconds)
+	} else if req.FromStart != nil && *req.FromStart {
+		startSeconds = 0
+	} else if savedProgress != nil && !savedProgress.Completed && savedProgress.PositionSeconds > 0 {
+		startSeconds = float64(savedProgress.PositionSeconds)
+	}
+
+	clientKey := getClientKey(c)
+	session, err := s.streamMgr.GetOrCreateSession(
+		clientKey,
+		activeMF.ID,
+		id,
+		profileID,
+		audioTrackIDPtr,
+		subTrackIDPtr,
+		activeMF.FilePath,
+		audioStreamIndex,
+		startSeconds,
+		duration,
+		activeMF.VideoCodec,
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: fmt.Sprintf("Failed to start playback session: %v", err),
+		})
+		return
+	}
+
+	resp := PlaybackSessionResponse{
+		StreamId:        session.ID,
+		StreamUrl:       fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
+		MovieId:         id,
+		MediaFileId:     activeMF.ID,
+		AudioTrackId:    audioTrackIDPtr,
+		SubtitleTrackId: subTrackIDPtr,
+		StartSeconds:    float32(startSeconds),
+		DurationSeconds: float32(duration),
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
 func (s *Server) handleMovieHls(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := strconv.Atoi(idStr)
@@ -1326,8 +1453,13 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 }
 
 func (s *Server) handleStopHls(c *gin.Context) {
-	clientKey := getClientKey(c)
-	s.streamMgr.StopClientSession(clientKey)
+	sessionID := c.Query("session")
+	if sessionID != "" {
+		s.streamMgr.StopSession(sessionID)
+	} else {
+		clientKey := getClientKey(c)
+		s.streamMgr.StopClientSession(clientKey)
+	}
 	c.Status(http.StatusNoContent)
 }
 

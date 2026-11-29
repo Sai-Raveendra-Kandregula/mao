@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,7 @@ type Session struct {
 	Dir             string
 	Cmd             *exec.Cmd
 	Cancel          context.CancelFunc
+	CreatedAt       time.Time
 	LastAccess      time.Time
 	LastProgress    time.Time
 	Ready           chan struct{}
@@ -102,6 +104,7 @@ func (m *Manager) GetOrCreateSession(
 		s.mu.Lock()
 		err := s.Err
 		s.LastAccess = time.Now()
+		s.SubtitleTrackID = subTrackID
 		s.mu.Unlock()
 		if err == nil {
 			m.mu.Unlock()
@@ -151,6 +154,7 @@ func (m *Manager) GetOrCreateSession(
 		VideoCodec:      videoCodec,
 		Dir:             sessionDir,
 		Cancel:          cancel,
+		CreatedAt:       time.Now(),
 		LastAccess:      time.Now(),
 		LastProgress:    time.Now(),
 		Ready:           make(chan struct{}),
@@ -178,7 +182,8 @@ func (m *Manager) GetOrCreateSession(
 	}
 }
 
-// StopClientSession terminates and cleans up any active HLS session for the given clientKey.
+// StopClientSession terminates and cleans up any active HLS session for the given clientKey,
+// skipping any session created in the last 3 seconds to avoid race conditions with rapid mounting/re-mounting.
 func (m *Manager) StopClientSession(clientKey string) {
 	if clientKey == "" {
 		return
@@ -186,13 +191,34 @@ func (m *Manager) StopClientSession(clientKey string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	now := time.Now()
 	for id, s := range m.sessions {
 		if s.ClientKey == clientKey {
+			if now.Sub(s.CreatedAt) < 3*time.Second {
+				log.Printf("[HLS] Skipping StopClientSession for recently created session %s (%v old)", id, now.Sub(s.CreatedAt))
+				continue
+			}
 			s.Cancel()
 			_ = os.RemoveAll(s.Dir)
 			delete(m.sessions, id)
 			log.Printf("[HLS] Stopped session %s for client [%s]", id, clientKey)
 		}
+	}
+}
+
+// StopSession terminates and cleans up a specific active HLS session by ID.
+func (m *Manager) StopSession(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if s, exists := m.sessions[sessionID]; exists {
+		s.Cancel()
+		_ = os.RemoveAll(s.Dir)
+		delete(m.sessions, sessionID)
+		log.Printf("[HLS] Stopped session %s explicitly", sessionID)
 	}
 }
 
@@ -340,6 +366,20 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 
 	cleanName := filepath.Base(fileName)
 	targetPath := filepath.Join(session.Dir, cleanName)
+
+	if cleanName == "master.m3u8" {
+		c.Header("Content-Type", "application/vnd.apple.mpegurl")
+		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+		c.Header("Access-Control-Allow-Origin", "*")
+		token := c.Query("token")
+		tokenQuery := ""
+		if token != "" {
+			tokenQuery = "?token=" + url.QueryEscape(token)
+		}
+		masterM3u8 := fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n#EXT-X-STREAM-INF:BANDWIDTH=20000000\n/api/hls/%s/stream.m3u8%s\n", session.ID, tokenQuery)
+		c.String(http.StatusOK, masterM3u8)
+		return
+	}
 
 	if m.progressCb != nil && session.ProfileID > 0 && session.MovieID > 0 {
 		var segIndex int

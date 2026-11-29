@@ -1,10 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -278,5 +281,130 @@ func TestStopHlsEndpoint(t *testing.T) {
 
 	if w.Code != http.StatusNoContent {
 		t.Errorf("expected 204 No Content, got %d", w.Code)
+	}
+}
+
+func TestCreatePlaybackSessionEndpoint(t *testing.T) {
+	database, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open in-memory db: %v", err)
+	}
+	defer database.Close()
+
+	tempDir := t.TempDir()
+	imagesDir := filepath.Join(tempDir, "images")
+	mediaDir := filepath.Join(tempDir, "media")
+	_ = os.MkdirAll(imagesDir, 0o755)
+	_ = os.MkdirAll(mediaDir, 0o755)
+
+	dummyFile := filepath.Join(mediaDir, "session_movie.mp4")
+	genCmd := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=30", "-f", "lavfi", "-i", "sine=duration=2:frequency=1000", "-c:v", "libx264", "-c:a", "aac", dummyFile)
+	if err := genCmd.Run(); err != nil {
+		t.Fatalf("failed to generate dummy test video: %v", err)
+	}
+
+	storage, err := media.NewStorage(imagesDir)
+	if err != nil {
+		t.Fatalf("failed to create media storage: %v", err)
+	}
+	server := NewServer(database, storage, nil)
+	router, err := SetupRouter(server, imagesDir)
+	if err != nil {
+		t.Fatalf("failed to setup router: %v", err)
+	}
+
+	// 1. Setup server to get token & profile
+	setupPayload := SetupServerRequest{
+		ServerName:       "SessionServer",
+		AdminUsername:    "admin",
+		AdminPassword:    "password123",
+		AdminProfileName: "Owner",
+	}
+	bSetup, _ := json.Marshal(setupPayload)
+	wSetup := httptest.NewRecorder()
+	reqSetup, _ := http.NewRequest("POST", "/api/auth/setup", bytes.NewReader(bSetup))
+	reqSetup.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(wSetup, reqSetup)
+	if wSetup.Code != http.StatusOK {
+		t.Fatalf("setup failed: %s", wSetup.Body.String())
+	}
+	var authRes AuthLoginResponse
+	_ = json.Unmarshal(wSetup.Body.Bytes(), &authRes)
+	token := authRes.Token
+
+	// 2. Insert library, movie, and media file
+	ctx := context.Background()
+	lib, err := database.CreateLibrary(ctx, "Movies", mediaDir)
+	if err != nil {
+		t.Fatalf("failed to create library: %v", err)
+	}
+
+	movieID := 555
+	_ = database.SaveMovie(ctx, movieID, map[string]interface{}{
+		"id":      movieID,
+		"title":   "Session Test Movie",
+		"runtime": 120,
+	})
+
+	mf := &db.MediaFile{
+		LibraryID:       lib.ID,
+		FilePath:        dummyFile,
+		FileName:        "session_movie.mp4",
+		FileSize:        100,
+		Extension:       ".mp4",
+		DurationSeconds: 7200,
+		MovieID:         &movieID,
+		MatchStatus:     "matched",
+	}
+	if err := database.UpsertMediaFile(ctx, mf); err != nil {
+		t.Fatalf("failed to insert media file: %v", err)
+	}
+
+	// Save watch progress: position 1500s, audio 2, sub 3
+	mfID := mf.ID
+	audio2 := 2
+	sub3 := 3
+	profiles, _ := database.ListProfiles(ctx)
+	if len(profiles) > 0 {
+		_ = database.SaveWatchProgress(ctx, profiles[0].ID, movieID, &mfID, &audio2, &sub3, 1500, 7200, false)
+	}
+
+	// 3. Initial request without body: restores saved progress
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/api/movies/555/playback/session", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var sessionResp PlaybackSessionResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &sessionResp); err != nil {
+		t.Fatalf("failed to unmarshal PlaybackSessionResponse: %v", err)
+	}
+	if sessionResp.StreamId == "" || sessionResp.StreamUrl == "" {
+		t.Fatalf("expected non-empty stream_id and stream_url: %+v", sessionResp)
+	}
+	if sessionResp.StartSeconds != 1500 {
+		t.Errorf("expected StartSeconds 1500, got %f", sessionResp.StartSeconds)
+	}
+
+	// 4. Request with from_start: true
+	fromStartBody := []byte(`{"from_start":true}`)
+	w2 := httptest.NewRecorder()
+	req2, _ := http.NewRequest("POST", "/api/movies/555/playback/session", bytes.NewReader(fromStartBody))
+	req2.Header.Set("Authorization", "Bearer "+token)
+	req2.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w2, req2)
+
+	if w2.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w2.Code, w2.Body.String())
+	}
+
+	var sessionResp2 PlaybackSessionResponse
+	_ = json.Unmarshal(w2.Body.Bytes(), &sessionResp2)
+	if sessionResp2.StartSeconds != 0 {
+		t.Errorf("expected StartSeconds 0 when from_start=true, got %f", sessionResp2.StartSeconds)
 	}
 }

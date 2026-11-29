@@ -225,6 +225,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/movies/{id}/playback/session:
+    post:
+      summary: Create or update playback session for a movie
+      description: Initializes or switches an HLS stream session for the given movie. Automatically restores saved watch progress if options are omitted.
+      operationId: createPlaybackSession
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlaybackSessionRequest'
+      responses:
+        '200':
+          description: Playback session created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackSessionResponse'
+        '404':
+          description: Movie or media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/libraries:
     get:
       summary: List configured library paths
@@ -1802,3 +1840,75 @@ components:
         message:
           type: string
           nullable: true
+
+    CreatePlaybackSessionRequest:
+      type: object
+      properties:
+        media_file_id:
+          type: integer
+          nullable: true
+          description: Optional media file ID (defaults to saved progress or primary file)
+        audio_track_id:
+          type: integer
+          nullable: true
+          description: Optional audio track ID (defaults to saved progress or primary audio track)
+        subtitle_track_id:
+          type: integer
+          nullable: true
+          description: Optional subtitle track ID (null or <=0 for Off)
+        start_seconds:
+          type: number
+          format: float
+          nullable: true
+          description: Optional starting position in seconds
+        from_start:
+          type: boolean
+          nullable: true
+          description: If true, ignore saved progress position and start from 0:00
+
+    PlaybackSessionResponse:
+      type: object
+      required:
+        - stream_id
+        - stream_url
+        - movie_id
+        - media_file_id
+        - start_seconds
+        - duration_seconds
+      properties:
+        stream_id:
+          type: string
+          description: Unique active HLS stream session ID
+          example: "c9f1a2_m1_a0_s120"
+        stream_url:
+          type: string
+          description: Relative URL for the HLS stream
+          example: "/api/hls/c9f1a2_m1_a0_s120/stream.m3u8"
+        movie_id:
+          type: integer
+          description: TMDB movie ID
+          example: 27205
+        media_file_id:
+          type: integer
+          description: Selected media file ID
+          example: 1
+        audio_track_id:
+          type: integer
+          nullable: true
+          description: Selected audio track ID
+          example: 2
+        subtitle_track_id:
+          type: integer
+          nullable: true
+          description: Selected subtitle track ID (null if Off)
+          example: 1
+        start_seconds:
+          type: number
+          format: float
+          description: Starting playback timestamp in seconds
+          example: 120.0
+        duration_seconds:
+          type: number
+          format: float
+          description: Total duration in seconds
+          example: 7200.0

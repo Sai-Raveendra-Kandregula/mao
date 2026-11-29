@@ -1,13 +1,15 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate, type ErrorComponentProps } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useHeaderContext } from '../../../../context/header'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useTitleContext } from '../../../../context/title'
 import { useAuth } from '../../../../context/auth'
 import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
-import { getMovieWatchProgressQueryOptions } from '../../../../api/generated/hooks/useGetMovieWatchProgress'
+import { createPlaybackSession } from '../../../../api/generated/clients/createPlaybackSession'
+import { useCreatePlaybackSession } from '../../../../api/generated/hooks/useCreatePlaybackSession'
+import type { PlaybackSessionResponse } from '../../../../api/generated/types/PlaybackSessionResponse'
 import { Button } from '#components/ui/button'
-import { AlertCircle, ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { LinkButton } from '#components/linkbutton'
 import { cn } from 'cn'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
@@ -17,24 +19,69 @@ import { AnimatePresence, motion } from 'motion/react'
 import { isWebOS } from '#lib/platform'
 import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack } from '#lib/spatial-navigation'
 import { z } from 'zod'
+import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
 
 const playSearchSchema = z.object({
   mediaId: z.coerce.number().optional(),
   audio: z.coerce.number().optional(),
   sub: z.coerce.number().optional(),
   from_start: z.coerce.boolean().optional(),
-})
+  fromTrigger: z.string().optional(),
+}).passthrough()
+
+function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
+  const params = Route.useParams()
+  const navigate = useNavigate()
+  const { message, details } = extractErrorMessage(
+    error,
+    'Failed to start playback session for this title.'
+  )
+
+  const handleBack = () => {
+    markNavigatingBack()
+    if (window.history.length > 1) {
+      window.history.back()
+    } else {
+      navigate({
+        to: '/library/title/$id',
+        params: { id: params.id },
+      })
+    }
+  }
+
+  return (
+    <ErrorScreen
+      title="Playback Failed"
+      message={message}
+      details={details}
+      onRetry={() => {
+        reset()
+      }}
+      onBack={handleBack}
+    />
+  )
+}
 
 export const Route = createFileRoute('/library/title/$id/play')({
   validateSearch: playSearchSchema,
-  loader: async ({ params: { id }, context }) => {
+  loader: async ({ params: { id }, location }) => {
     const id_num = parseInt(id, 10)
-    const progress = await context.queryClient.ensureQueryData(
-      getMovieWatchProgressQueryOptions({ path: { movieId: id_num } })
-    ).catch(() => null)
-    return { id: id_num, progress }
+    const search = (location.search || {}) as any
+    const fromStart = Boolean(search?.from_start)
+    const body: any = {}
+    if (fromStart) body.from_start = true
+    if (search?.mediaId) body.media_file_id = Number(search.mediaId)
+    if (search?.audio !== undefined) body.audio_track_id = Number(search.audio)
+    if (search?.sub !== undefined) body.subtitle_track_id = Number(search.sub)
+
+    const session = await createPlaybackSession({
+      path: { id: id_num },
+      body,
+    }).unwrap()
+    return { id: id_num, initialSession: session }
   },
   component: RouteComponent,
+  errorComponent: PlayErrorComponent,
 })
 
 function formatTime(seconds: number): string {
@@ -439,14 +486,35 @@ function VersionDialog({
   )
 }
 
+let stopHlsTimer: ReturnType<typeof setTimeout> | null = null
+
 function RouteComponent() {
   const { setType } = useHeaderContext()
   const { movieInfo } = useTitleContext()
 
   const params = Route.useParams()
   const search = Route.useSearch()
-  const { progress: savedProgress } = Route.useLoaderData()
+  const { initialSession } = Route.useLoaderData()
   const navigate = useNavigate({ from: Route.fullPath })
+  const createPlaybackSessionMutation = useCreatePlaybackSession()
+
+  const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse>(initialSession)
+  const [streamStartTime, setStreamStartTime] = useState<number>(initialSession.start_seconds)
+
+  const streamIdRef = useRef(playbackSession.stream_id)
+  streamIdRef.current = playbackSession.stream_id
+
+  useEffect(() => {
+    if (stopHlsTimer) {
+      clearTimeout(stopHlsTimer)
+      stopHlsTimer = null
+    }
+  }, [])
+
+  useEffect(() => {
+    setPlaybackSession(initialSession)
+    setStreamStartTime(initialSession.start_seconds)
+  }, [initialSession])
 
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -481,13 +549,6 @@ function RouteComponent() {
   const auth = useAuth()
   const token = auth?.token ?? (typeof window !== 'undefined' ? localStorage.getItem('mao_token') : null)
 
-  const initialStartTime = search.from_start
-    ? 0
-    : (savedProgress && !savedProgress.completed && savedProgress.position_seconds > 0)
-    ? savedProgress.position_seconds
-    : 0
-  const [streamStartTime, setStreamStartTime] = useState<number>(initialStartTime)
-
   useEffect(() => {
     if (search.from_start) {
       navigate({
@@ -512,27 +573,24 @@ function RouteComponent() {
 
   // Derived selection state: media file ID and track IDs
   const mediaFiles = movieInfo.data?.media_files || []
-  const activeMediaFile = (search.mediaId ? mediaFiles.find((m) => m.id === search.mediaId) : undefined) || mediaFiles[0]
-  const selectedMediaId = activeMediaFile?.id
+  const activeMediaFile = (playbackSession.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
+  const selectedMediaId = activeMediaFile?.id || playbackSession.media_file_id
 
-  const selectedAudioTrackId = search.audio !== undefined
-    ? search.audio
-    : (savedProgress?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id)
+  const selectedAudioTrackId = playbackSession.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
 
   const [selectedSubTrackId, setSelectedSubTrackId] = useState<number | undefined>(() => {
-    if (search.sub !== undefined) {
-      return search.sub <= 0 ? undefined : search.sub
-    }
-    return (savedProgress?.subtitle_track_id !== null && savedProgress?.subtitle_track_id !== undefined)
-      ? savedProgress.subtitle_track_id
+    return (playbackSession.subtitle_track_id !== null && playbackSession.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
+      ? playbackSession.subtitle_track_id
       : undefined
   })
 
   useEffect(() => {
-    if (search.sub !== undefined) {
-      setSelectedSubTrackId(search.sub <= 0 ? undefined : search.sub)
-    }
-  }, [search.sub])
+    setSelectedSubTrackId(
+      (playbackSession.subtitle_track_id !== null && playbackSession.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
+        ? playbackSession.subtitle_track_id
+        : undefined
+    )
+  }, [playbackSession.subtitle_track_id])
 
   const selectedAudioTrackIdRef = useRef(selectedAudioTrackId)
   selectedAudioTrackIdRef.current = selectedAudioTrackId
@@ -627,37 +685,6 @@ function RouteComponent() {
 
     return tags
   }, [activeMediaFile?.tags, selectedAudio, selectedSubtitle, selectedSubTrackId])
-
-  // Sync initial mediaId, audio, and sub into URL params if missing, restoring from savedProgress when available
-  const hasRestoredSavedTracksRef = useRef(false)
-  useEffect(() => {
-    if (hasRestoredSavedTracksRef.current) return
-    if (!activeMediaFile) return
-    hasRestoredSavedTracksRef.current = true
-
-    const defaultAudioId = (savedProgress?.audio_track_id !== null && savedProgress?.audio_track_id !== undefined)
-      ? savedProgress.audio_track_id
-      : activeMediaFile.audio_codec?.[0]?.id
-    const defaultSubId = (savedProgress?.subtitle_track_id !== null && savedProgress?.subtitle_track_id !== undefined)
-      ? savedProgress.subtitle_track_id
-      : undefined
-
-    const needsMediaId = search.mediaId === undefined && activeMediaFile.id !== undefined
-    const needsAudio = search.audio === undefined && defaultAudioId !== undefined
-    const needsSub = search.sub === undefined && defaultSubId !== undefined
-
-    if (needsMediaId || needsAudio || needsSub) {
-      navigate({
-        search: (prev) => ({
-          ...prev,
-          mediaId: prev.mediaId ?? activeMediaFile.id,
-          audio: prev.audio ?? defaultAudioId,
-          ...(prev.sub === undefined && defaultSubId !== undefined ? { sub: defaultSubId } : {}),
-        }),
-        replace: true,
-      })
-    }
-  }, [activeMediaFile, search.mediaId, search.audio, search.sub, savedProgress, navigate])
 
   useEffect(() => {
     if (fallbackDuration > 0 && (!duration || !isFinite(duration) || duration === 0)) {
@@ -811,13 +838,11 @@ function RouteComponent() {
     }
     if (!video) return
 
-    // Explicitly disable track elements on the video node (required by WebKit / WebOS)
+    // Explicitly sync track elements on the video node (required by WebKit / WebOS)
     try {
       const trackEls = video.querySelectorAll('track')
       trackEls.forEach((el) => {
-        if (trackId === undefined) {
-          el.track.mode = 'disabled'
-        }
+        el.track.mode = trackId !== undefined ? 'showing' : 'disabled'
       })
     } catch {}
 
@@ -826,15 +851,7 @@ function RouteComponent() {
 
     for (let i = 0; i < textTracks.length; i++) {
       const t = textTracks[i]
-      if (trackId === undefined) {
-        t.mode = 'disabled'
-      } else if (t.kind === 'subtitles' || t.kind === 'captions' || !t.kind) {
-        const trackSub = activeMediaFile?.subtitle_tracks?.[i]
-        const isMatch = (trackSub && trackSub.id === trackId) ||
-          (trackSub && t.label === trackSub.track_name) ||
-          (trackSub && t.label === (trackSub.track_name || trackSub.language || `Track ${trackSub.id}`))
-        t.mode = isMatch ? 'showing' : 'disabled'
-      }
+      t.mode = trackId !== undefined ? 'showing' : 'disabled'
     }
   }
 
@@ -864,33 +881,12 @@ function RouteComponent() {
     }
   }, [selectedSubTrackId, activeMediaFile])
 
-  // Construct HLS stream URL with selected audio track, subtitle, start offset, and token
-  const isReadyToPlay = true
-  const hlsUrl = (() => {
-    if (!isReadyToPlay) return undefined
-    const params = new URLSearchParams()
-    if (selectedAudioTrackId !== undefined) {
-      params.set('audio', selectedAudioTrackId.toString())
-    }
-    if (selectedSubTrackId !== undefined) {
-      params.set('sub', selectedSubTrackId.toString())
-    }
-    if (streamStartTime > 0) {
-      params.set('start', Math.floor(streamStartTime).toString())
-    }
-    if (token) {
-      params.set('token', token)
-    }
-    const query = params.toString() ? `?${params.toString()}` : ''
-
-    if (activeMediaFile?.id) {
-      return `/api/media/${activeMediaFile.id}/hls/master.m3u8${query}`
-    }
-    if (movieInfo.data?.id) {
-      return `/api/movies/${movieInfo.data.id}/hls/master.m3u8${query}`
-    }
-    return undefined
-  })()
+  // Stream URL directly from backend playback session
+  const hlsUrl = useMemo(() => {
+    if (!playbackSession?.stream_url) return undefined
+    if (!token) return playbackSession.stream_url
+    return `${playbackSession.stream_url}?token=${encodeURIComponent(token)}`
+  }, [playbackSession?.stream_url, token])
 
   // Attach HLS stream to video element (native on webOS/Safari, Hls.js on desktop Chrome/Firefox)
   useEffect(() => {
@@ -903,6 +899,7 @@ function RouteComponent() {
 
     setIsBuffering(true)
     setIsPlaybackRunning(false)
+    setPlaybackError(null)
 
     if ((isWebOS()) && video.canPlayType('application/vnd.apple.mpegurl')) {
       // Native HLS: webOS TV, Safari
@@ -1047,7 +1044,7 @@ function RouteComponent() {
     }
 
     const startSec = Math.floor(clampedTarget)
-    if (isBuffered || startSec === streamStartTime) {
+    if (isBuffered || (localTarget >= 0 && startSec === streamStartTime)) {
       video.currentTime = localTarget
       setCurrentTime(localTarget)
       isSeekingRef.current = false
@@ -1061,8 +1058,41 @@ function RouteComponent() {
       if (video) {
         video.currentTime = 0
       }
-      setStreamStartTime(startSec)
-      setCurrentTime(0)
+      setIsBuffering(true)
+      createPlaybackSessionMutation
+        .mutateAsync({
+          path: { id: Number(params.id) },
+          body: {
+            media_file_id: selectedMediaId,
+            audio_track_id: selectedAudioTrackId,
+            subtitle_track_id: selectedSubTrackId ?? null,
+            start_seconds: startSec,
+          },
+        })
+        .then((newSession) => {
+          if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
+            return
+          }
+          setStreamStartTime(newSession.start_seconds)
+          setCurrentTime(0)
+          setPlaybackSession(newSession)
+          reportProgress(startSec, true, selectedAudioTrackId, selectedSubTrackId)
+        })
+        .catch((err) => {
+          if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
+            return
+          }
+          console.error('Failed to seek stream session:', err)
+          isSeekingRef.current = false
+          setIsSeeking(false)
+          pendingSeekTargetRef.current = null
+          const { message, details } = extractErrorMessage(err, 'Failed to seek stream position.')
+          setPlaybackError({
+            title: 'Seek Failed',
+            message,
+            details,
+          })
+        })
     }
   }
 
@@ -1312,51 +1342,7 @@ function RouteComponent() {
     },
   })
 
-  const errorVersionButtonRef = useRef<HTMLButtonElement | null>(null)
-  const errorBackButtonRef = useRef<HTMLButtonElement | null>(null)
 
-  const { ref: errorVersionRef, focused: errorVersionFocused } = useFocusable({
-    focusKey: 'PLAYER_ERROR_VERSION',
-    focusable: !!playbackError && mediaFiles.length > 1,
-    onEnterPress: () => setVersionDialogOpen(true),
-    onArrowPress: (direction) => {
-      if (direction === 'right') {
-        setFocus('PLAYER_ERROR_BACK')
-        errorBackButtonRef.current?.focus()
-        return false
-      }
-      return true
-    },
-  })
-
-  const { ref: errorBackRef, focused: errorBackFocused } = useFocusable({
-    focusKey: 'PLAYER_ERROR_BACK',
-    focusable: !!playbackError,
-    onEnterPress: handleBack,
-    onArrowPress: (direction) => {
-      if (direction === 'left' && mediaFiles.length > 1) {
-        setFocus('PLAYER_ERROR_VERSION')
-        errorVersionButtonRef.current?.focus()
-        return false
-      }
-      return true
-    },
-  })
-
-  useEffect(() => {
-    if (playbackError) {
-      const timer = setTimeout(() => {
-        if (mediaFiles.length > 1) {
-          setFocus('PLAYER_ERROR_VERSION')
-          errorVersionButtonRef.current?.focus()
-        } else {
-          setFocus('PLAYER_ERROR_BACK')
-          errorBackButtonRef.current?.focus()
-        }
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [playbackError, mediaFiles.length])
 
   // Revert focus to Play/Pause when overlay closes due to timeout,
   // and focus Play/Pause when overlay opens
@@ -1419,8 +1405,7 @@ function RouteComponent() {
     if (prevVersionOpenRef.current && !versionDialogOpen) {
       const timer = setTimeout(() => {
         if (playbackError) {
-          setFocus('PLAYER_ERROR_VERSION')
-          errorVersionButtonRef.current?.focus()
+          setFocus('ERROR_ACTION_RETRY')
         } else {
           setFocus('PLAYER_VERSION')
           versionButtonRef.current?.focus()
@@ -1463,65 +1448,131 @@ function RouteComponent() {
         hlsRef.current.destroy()
         hlsRef.current = null
       }
-      try {
-        fetch('/api/hls/stop', { method: 'POST', keepalive: true }).catch(() => { })
-      } catch { }
+      const sid = streamIdRef.current
+      if (stopHlsTimer) {
+        clearTimeout(stopHlsTimer)
+      }
+      stopHlsTimer = setTimeout(() => {
+        try {
+          const url = sid ? `/api/hls/stop?session=${encodeURIComponent(sid)}` : '/api/hls/stop'
+          fetch(url, { method: 'POST', keepalive: true }).catch(() => { })
+        } catch { }
+        stopHlsTimer = null
+      }, 2500)
     }
   }, [])
 
-  const handleSelectAudio = (trackId: number) => {
+  const retryPlayback = async () => {
+    setPlaybackError(null)
+    setIsBuffering(true)
     const currentPos = Math.floor(currentMovieTime)
-    setStreamStartTime(currentPos)
-    setCurrentTime(0)
-    reportProgress(currentPos, true, trackId, selectedSubTrackIdRef.current)
-    navigate({
-      search: (prev) => ({
-        ...prev,
-        mediaId: selectedMediaId,
-        audio: trackId,
-      }),
-      replace: true,
-    })
+    wasPlayingBeforeSeekRef.current = true
+
+    try {
+      const newSession = await createPlaybackSessionMutation.mutateAsync({
+        path: { id: Number(params.id) },
+        body: {
+          media_file_id: selectedMediaId,
+          audio_track_id: selectedAudioTrackId,
+          subtitle_track_id: selectedSubTrackId ?? null,
+          start_seconds: currentPos,
+        },
+      })
+      setStreamStartTime(newSession.start_seconds)
+      setCurrentTime(0)
+      setPlaybackSession(newSession)
+    } catch (err: any) {
+      console.error('Playback retry failed:', err)
+      const { message, details } = extractErrorMessage(err, 'Playback retry failed.')
+      setPlaybackError({
+        title: 'Playback Failed',
+        message,
+        details,
+      })
+    }
+  }
+
+  const handleSelectAudio = async (trackId: number) => {
+    const currentPos = Math.floor(currentMovieTime)
+    wasPlayingBeforeSeekRef.current = isPlayingRef.current
+    setPlaybackError(null)
     setAudioDialogOpen(false)
+
+    try {
+      const newSession = await createPlaybackSessionMutation.mutateAsync({
+        path: { id: Number(params.id) },
+        body: {
+          media_file_id: selectedMediaId,
+          audio_track_id: trackId,
+          subtitle_track_id: selectedSubTrackId ?? null,
+          start_seconds: currentPos,
+        },
+      })
+      setStreamStartTime(newSession.start_seconds)
+      setCurrentTime(0)
+      setPlaybackSession(newSession)
+      reportProgress(currentPos, true, trackId, selectedSubTrackId ?? null)
+    } catch (err: any) {
+      console.error('Failed to switch audio track session:', err)
+      const { message, details } = extractErrorMessage(err, 'Failed to switch audio track.')
+      setPlaybackError({
+        title: 'Audio Track Switch Failed',
+        message,
+        details,
+      })
+    }
   }
 
   const handleSelectSubtitle = (trackId?: number) => {
     setSelectedSubTrackId(trackId)
     const currentPos = Math.floor(currentMovieTime)
-    reportProgress(currentPos, true, selectedAudioTrackIdRef.current, trackId ?? null)
-    navigate({
-      search: (prev) => ({
-        ...prev,
-        mediaId: selectedMediaId,
-        sub: trackId !== undefined ? trackId : -1,
-      }),
-      replace: true,
-    })
+    setPlaybackSession((prev) => ({
+      ...prev,
+      subtitle_track_id: trackId ?? null,
+    }))
     setSubtitleDialogOpen(false)
     applySubtitleTrack(videoRef.current, trackId)
+
+    createPlaybackSessionMutation.mutate({
+      path: { id: Number(params.id) },
+      body: {
+        media_file_id: selectedMediaId,
+        audio_track_id: selectedAudioTrackId,
+        subtitle_track_id: trackId ?? -1,
+        start_seconds: streamStartTime,
+      },
+    })
+    reportProgress(currentPos, true, selectedAudioTrackId, trackId ?? null)
   }
 
-  const handleSelectMediaFile = (fileId: number) => {
-    const file = mediaFiles.find((m) => m.id === fileId)
+  const handleSelectMediaFile = async (fileId: number) => {
     const currentPos = Math.floor(currentMovieTime)
-    const defaultAudio = file?.audio_codec?.[0]?.id
     wasPlayingBeforeSeekRef.current = isPlayingRef.current
-    setStreamStartTime(currentPos)
-    setCurrentTime(0)
     setPlaybackError(null)
-    reportProgress(currentPos, true, defaultAudio, null)
-    setSelectedSubTrackId(undefined)
-    navigate({
-      search: (prev) => ({
-        ...prev,
-        mediaId: fileId,
-        audio: defaultAudio,
-        sub: -1,
-      }),
-      replace: true,
-    })
     setVersionDialogOpen(false)
-    applySubtitleTrack(videoRef.current, undefined)
+
+    try {
+      const newSession = await createPlaybackSessionMutation.mutateAsync({
+        path: { id: Number(params.id) },
+        body: {
+          media_file_id: fileId,
+          start_seconds: currentPos,
+        },
+      })
+      setStreamStartTime(newSession.start_seconds)
+      setCurrentTime(0)
+      setPlaybackSession(newSession)
+      applySubtitleTrack(videoRef.current, newSession.subtitle_track_id ?? undefined)
+      reportProgress(currentPos, true, newSession.audio_track_id, newSession.subtitle_track_id)
+    } catch (err: any) {
+      console.error('Failed to switch media file session:', err)
+      const { message, details } = extractErrorMessage(err, 'Failed to switch version.')
+      setPlaybackError({
+        title: 'Version Switch Failed',
+        message,
+        details,
+      })
+    }
   }
 
   useEffect(() => {
@@ -1798,16 +1849,16 @@ function RouteComponent() {
           }
         }}
       >
-        {activeMediaFile?.id && activeMediaFile.subtitle_tracks?.map((s) => (
+        {activeMediaFile?.id && selectedSubtitle && (
           <track
-            key={`${s.id}_${Math.floor(streamStartTime)}`}
+            key={`${selectedSubtitle.id}_${Math.floor(streamStartTime)}`}
             kind="subtitles"
-            src={`/api/media/${activeMediaFile.id}/subtitles/${s.id}.vtt${streamStartTime > 0 ? `?start=${Math.floor(streamStartTime)}` : ''}`}
-            srcLang={s.language || 'en'}
-            label={s.track_name || s.language || `Track ${s.id}`}
-            default={selectedSubTrackId === s.id}
+            src={`/api/media/${activeMediaFile.id}/subtitles/${selectedSubtitle.id}.vtt${streamStartTime > 0 ? `?start=${Math.floor(streamStartTime)}` : ''}`}
+            srcLang={selectedSubtitle.language || 'en'}
+            label={selectedSubtitle.track_name || selectedSubtitle.language || `Track ${selectedSubtitle.id}`}
+            default
           />
-        ))}
+        )}
       </video>
 
       {/* Center Buffering Indicator: shown when there is no playback and waiting on data */}
@@ -2082,65 +2133,17 @@ function RouteComponent() {
       </AnimatePresence>
 
       {/* Unsupported Format / Playback Error Dialog */}
-      <AnimatePresence>
-        {playbackError && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="absolute inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-6 pointer-events-auto"
-          >
-            <div className="bg-zinc-900 border border-zinc-700/80 rounded-xl p-8 max-w-lg w-full shadow-2xl flex flex-col items-center text-center space-y-5">
-              <div className="size-16 rounded-full bg-destructive/10 flex items-center justify-center text-destructive">
-                <AlertCircle className="size-8" />
-              </div>
-              <div className="space-y-2">
-                <h2 className="text-2xl font-bold text-white tracking-tight">{playbackError.title}</h2>
-                <p className="text-zinc-300 text-sm leading-relaxed">{playbackError.message}</p>
-                {/* {!isWebOS() && playbackError.details && (
-                  <p className="text-xs font-mono text-zinc-500 bg-zinc-950/60 px-3 py-1.5 rounded border border-zinc-800 break-all">
-                    {playbackError.details}
-                  </p>
-                )} */}
-              </div>
-              <div className="flex items-center gap-4 pt-2 w-full justify-center">
-                {mediaFiles.length > 1 && (
-                  <Button
-                    ref={(el) => {
-                      errorVersionRef.current = el
-                      errorVersionButtonRef.current = el
-                    }}
-                    variant="secondary"
-                    size="lg"
-                    onClick={() => setVersionDialogOpen(true)}
-                    className={cn(
-                      'cursor-pointer transition-all',
-                      errorVersionFocused && 'ring-2 ring-white scale-105 bg-white text-black font-semibold'
-                    )}
-                  >
-                    Switch Version
-                  </Button>
-                )}
-                <Button
-                  ref={(el) => {
-                    errorBackRef.current = el
-                    errorBackButtonRef.current = el
-                  }}
-                  variant="default"
-                  size="lg"
-                  onClick={handleBack}
-                  className={cn(
-                    'cursor-pointer transition-all',
-                    errorBackFocused && 'ring-2 ring-white scale-105 bg-white text-black font-semibold'
-                  )}
-                >
-                  Go Back
-                </Button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {playbackError && (
+        <ErrorScreen
+          title={playbackError.title}
+          message={playbackError.message}
+          details={playbackError.details}
+          onRetry={retryPlayback}
+          onSecondary={mediaFiles.length > 1 ? () => setVersionDialogOpen(true) : undefined}
+          secondaryLabel="Switch Version"
+          onBack={handleBack}
+        />
+      )}
     </div>
   )
 }
