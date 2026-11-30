@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router"
+import { useNavigate } from "@tanstack/react-router"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { Film, Star } from "lucide-react"
@@ -8,6 +8,7 @@ import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
 import { setSavedHomeScroll } from "#lib/scroll-memory"
+import { MotionLink } from "#components/motion-components"
 
 export function MovieItem({
     movie,
@@ -26,7 +27,7 @@ export function MovieItem({
     showYear?: boolean
     showRating?: boolean
     prefetch?: boolean
-    from : string
+    from: string
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -44,14 +45,14 @@ export function MovieItem({
         if (container) {
             setSavedHomeScroll(container.scrollTop, itemFocusKey)
         }
-        navigate({ to: '/library/title/$id', params: { id: String(movie.id) }, search: { fromTrigger: from } })
+        navigate({ to: '/title', search: { id: movie.id, fromTrigger: from } })
     }
 
     const { ref, focused } = useFocusable({
         focusKey: itemFocusKey,
         onFocus: () => {
             onHoverMovie?.(movie)
-            queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
+            queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
         },
         onEnterPress: () => {
             handleNavigate()
@@ -70,11 +71,12 @@ export function MovieItem({
 
     const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
     return (
-        <Link
+        <MotionLink
+            layout
+            layoutId={`title-${from}-${movie.id}-wrapper`}
             ref={ref}
-            to="/library/title/$id"
-            params={{ id: String(movie.id) }}
-            search={{ fromTrigger: from }}
+            to="/title"
+            search={{ fromTrigger: from, id: movie.id }}
             onClick={(e) => {
                 e.preventDefault()
                 handleNavigate()
@@ -102,8 +104,9 @@ export function MovieItem({
             >
                 {posterUrl ? (
                     <motion.img
-                        layout={focused}
-                        layoutId={`title-${from}-${movie.id}-bg`}
+                        // layout={focused}
+                        // layoutId={`title-${from}-${movie.id}-bg`}
+                        key={`title-${from}-${movie.id}-bg`}
                         transition={{ type: 'tween', duration: 0.6, ease: 'easeOut' }}
                         src={posterUrl}
                         alt={movie.title}
@@ -151,6 +154,6 @@ export function MovieItem({
                     }
                 </div>
             }
-        </Link>
+        </MotionLink>
     )
 }

@@ -1,11 +1,10 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Outlet, useChildMatches, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react'
 import {
   Clock,
   Calendar,
   Sparkles,
   Compass,
-  ChevronRight,
   Play,
   Film,
 } from 'lucide-react'
@@ -18,14 +17,11 @@ import { useGetMovies } from '../api/generated/hooks/useGetMovies'
 import { useGetGenres } from '../api/generated/hooks/useGetGenres'
 import { useGetWatchProgress } from '../api/generated/hooks/useGetWatchProgress'
 import type { WatchProgressItem } from '../api/generated/types/WatchProgressItem'
-import type { GetMoviesSortKey } from '../api/generated/types/GetMovies'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useHeaderContext } from '../context/header'
 import { cn } from 'cn'
-import type { MovieSummary } from '../api/generated/types/MovieSummary'
 import { ScrollArea } from '#components/ui/scroll-area'
-import { MovieItem } from '#components/mao/movie-item'
-import { isWebOS, useIsWebOS } from '#lib/platform'
+import { useIsWebOS } from '#lib/platform'
 import { getSavedHomeScroll } from '#lib/scroll-memory'
 import {
   useFocusable,
@@ -34,8 +30,10 @@ import {
   doesFocusableExist,
 } from '#lib/spatial-navigation'
 import { HeroSpotlight } from './-home/spotlight'
+import { MovieSection } from '#components/mao/movie-section'
+import { AnimatePresence } from 'motion/react'
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_home')({
   component: Index,
 })
 
@@ -213,105 +211,113 @@ function Index() {
     },
   })
 
+  const childRoutes = useChildMatches();
+  const outletPresent = childRoutes.length;
+
   const content = (
-    <FocusContext.Provider value={homeFocusKey}>
-      <main ref={homeFocusRef} className="relative z-10 grid grid-cols-1 gap-10 pt-24 pb-20">
-        {/* Hero Spotlight Section */}
-        {isReady && featuredMovie ? (
-          <HeroSpotlight movie={featuredMovie} backdropUrl={backdropUrl} />
-        ) : !isInitialLoading && !hasAnyMovies ? (
-          <div className="mb-10 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
-            <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
-            <p className="mt-3 text-zinc-400">
-              Get started by adding some media folders.
-            </p>
-          </div>
-        ) : (
-          <div className="mb-10 min-h-[45vh]" />
-        )}
+    <>
+      <FocusContext.Provider value={homeFocusKey}>
+        <main ref={homeFocusRef} className="relative z-10 grid grid-cols-1 gap-10 pt-24 pb-20">
+          {/* Hero Spotlight Section */}
+          {isReady && featuredMovie ? (
+            <HeroSpotlight movie={featuredMovie} backdropUrl={backdropUrl} />
+          ) : !isInitialLoading && !hasAnyMovies ? (
+            <div className="mb-10 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
+              <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
+              <p className="mt-3 text-zinc-400">
+                Get started by adding some media folders.
+              </p>
+            </div>
+          ) : (
+            <div className="mb-10 min-h-[45vh]" />
+          )}
 
-        {/* Error State */}
-        {isRecentlyAddedError && (
-          <div className="my-4 mx-20 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
-            Failed to load movies from backend cache.{' '}
-            {(recentlyAddedError as any)?.data?.error || recentlyAddedError?.message}
-          </div>
-        )}
-
-        {/* Curated Sections Container with Pre-allocated Space */}
-        <div
-          className="relative min-w-0 min-h-[2200px]"
-          style={{
-            containIntrinsicSize: '1px 2200px',
-            contentVisibility: isReady ? 'visible' : 'auto',
-          }}
-        >
-          {isReady && (
-            <div className="flex flex-col gap-10 animate-home-fade-in">
-              {/* Continue Watching Section */}
-              {inProgressList.length > 0 && (
-                <ContinueWatchingSection items={inProgressList} />
-              )}
-
-              {/* Recently Added Section */}
-              <HomeMovieSection
-                title="Recently Added"
-                icon={<Clock className="h-5 w-5 text-amber-400" />}
-                movies={recentlyAdded}
-                isLoading={isRecentlyAddedLoading}
-                viewMoreSearch={{ sort: 'recently_added' }}
-              />
-
-              {/* Recently Released Section */}
-              <HomeMovieSection
-                title="Recently Released"
-                icon={<Calendar className="h-5 w-5 text-amber-400" />}
-                movies={recentlyReleased}
-                isLoading={isRecentlyReleasedLoading}
-                viewMoreSearch={{ sort: 'recently_released' }}
-              />
-
-              {/* Top Rated Section */}
-              <HomeMovieSection
-                title="Top Rated"
-                icon={<Sparkles className="h-5 w-5 text-amber-400" />}
-                movies={topRated}
-                isLoading={isTopRatedLoading}
-                viewMoreSearch={{ sort: 'rating' }}
-                showRating
-              />
-
-              {/* Discover by Genre Section */}
-              <HomeMovieSection
-                title="Discover by Genre"
-                icon={<Compass className="h-5 w-5 text-amber-400" />}
-                movies={genreMovies}
-                isLoading={isGenreMoviesLoading}
-                viewMoreSearch={selectedGenres.length > 0 ? { genre: selectedGenres } : undefined}
-              >
-                {/* Genre Pills */}
-                {genres.length > 0 && (
-                  <GenrePillsContainer
-                    genres={genres}
-                    selectedGenres={selectedGenres}
-                    onToggleGenre={(genre) => {
-                      setSelectedGenres((prev) => {
-                        const exists = prev.includes(genre)
-                        if (exists) {
-                          if (prev.length === 1) return prev
-                          return prev.filter((g) => g !== genre)
-                        }
-                        return [...prev, genre]
-                      })
-                    }}
-                  />
-                )}
-              </HomeMovieSection>
+          {/* Error State */}
+          {isRecentlyAddedError && (
+            <div className="my-4 mx-20 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
+              Failed to load movies from backend cache.{' '}
+              {(recentlyAddedError as any)?.data?.error || recentlyAddedError?.message}
             </div>
           )}
-        </div>
-      </main>
-    </FocusContext.Provider>
+
+          {/* Curated Sections Container with Pre-allocated Space */}
+          <div
+            className="relative min-w-0 min-h-[2200px]"
+            style={{
+              containIntrinsicSize: '1px 2200px',
+              contentVisibility: isReady ? 'visible' : 'auto',
+            }}
+          >
+            {isReady && (
+              <div className="flex flex-col gap-10 animate-home-fade-in">
+                {/* Continue Watching Section */}
+                {inProgressList.length > 0 && (
+                  <ContinueWatchingSection items={inProgressList} />
+                )}
+
+                {/* Recently Added Section */}
+                <MovieSection
+                  title="Recently Added"
+                  icon={<Clock className="h-5 w-5 text-amber-400" />}
+                  movies={recentlyAdded}
+                  isLoading={isRecentlyAddedLoading}
+                  viewMoreSearch={{ sort: 'recently_added' }}
+                />
+
+                {/* Top Rated Section */}
+                <MovieSection
+                  title="Top Rated"
+                  icon={<Sparkles className="h-5 w-5 text-amber-400" />}
+                  movies={topRated}
+                  isLoading={isTopRatedLoading}
+                  viewMoreSearch={{ sort: 'rating' }}
+                  showRating
+                />
+
+                {/* Recently Released Section */}
+                <MovieSection
+                  title="Recently Released"
+                  icon={<Calendar className="h-5 w-5 text-amber-400" />}
+                  movies={recentlyReleased}
+                  isLoading={isRecentlyReleasedLoading}
+                  viewMoreSearch={{ sort: 'recently_released' }}
+                />
+
+                {/* Discover by Genre Section */}
+                <MovieSection
+                  title="Discover by Genre"
+                  icon={<Compass className="h-5 w-5 text-amber-400" />}
+                  movies={genreMovies}
+                  isLoading={isGenreMoviesLoading}
+                  viewMoreSearch={selectedGenres.length > 0 ? { genre: selectedGenres } : undefined}
+                >
+                  {/* Genre Pills */}
+                  {genres.length > 0 && (
+                    <GenrePillsContainer
+                      genres={genres}
+                      selectedGenres={selectedGenres}
+                      onToggleGenre={(genre) => {
+                        setSelectedGenres((prev) => {
+                          const exists = prev.includes(genre)
+                          if (exists) {
+                            if (prev.length === 1) return prev
+                            return prev.filter((g) => g !== genre)
+                          }
+                          return [...prev, genre]
+                        })
+                      }}
+                    />
+                  )}
+                </MovieSection>
+              </div>
+            )}
+          </div>
+        </main>
+      </FocusContext.Provider>
+      <AnimatePresence mode='popLayout'>
+        <Outlet />
+      </AnimatePresence>
+    </>
   )
 
   if (isTV) {
@@ -319,7 +325,10 @@ function Index() {
       <div
         id="home-scroll-container"
         ref={setScrollRef}
-        className="relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scrollbar-none transform-gpu"
+        className={cn(
+          "relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scrollbar-none transform-gpu",
+          outletPresent && "overflow-hidden",
+        )}
       >
         {content}
       </div>
@@ -331,24 +340,14 @@ function Index() {
       id="home-scroll-container"
       viewportRef={setScrollRef}
       viewportClassName="scroll-auto"
-      className="relative h-screen w-full overflow-x-hidden text-white"
+      className={cn(
+        "relative h-screen w-full overflow-x-hidden text-white",
+        outletPresent && "overflow-hidden",
+      )}
     >
       {content}
     </ScrollArea>
   )
-}
-
-interface HomeMovieSectionProps {
-  title: string
-  icon: React.ReactNode
-  movies: MovieSummary[]
-  isLoading?: boolean
-  showRating?: boolean
-  viewMoreSearch?: {
-    sort?: GetMoviesSortKey
-    genre?: string[]
-  }
-  children?: React.ReactNode
 }
 
 function GenrePill({
@@ -423,168 +422,6 @@ function GenrePillsContainer({
   )
 }
 
-function ViewMoreCard({
-  viewMoreSearch,
-  index: _index,
-}: {
-  viewMoreSearch: { sort?: GetMoviesSortKey; genre?: string[] }
-  index?: number
-}) {
-  const navigate = useNavigate()
-  const { ref, focused } = useFocusable({
-    onEnterPress: () => {
-      navigate({ to: '/library', search: viewMoreSearch })
-    },
-  })
-
-  useEffect(() => {
-    if (focused && ref.current) {
-      ref.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'start',
-      })
-    }
-  }, [focused, ref])
-
-  return (
-    <CarouselItem
-      className={cn(
-        "basis-45 pl-8 sm:basis-55 md:basis-65 lg:basis-75",
-        "hover:scale-104 focus-within:scale-104",
-        "transition-transform duration-150 ease-out will-change-transform transform-gpu"
-      )}
-    >
-      <Link
-        ref={ref}
-        to="/library"
-        search={viewMoreSearch}
-        className="group block h-full select-none outline-none! focus:outline-none"
-      >
-        <div
-          className={cn(
-            'relative aspect-2/3 w-full overflow-hidden rounded-2xl border-2 border-dashed border-zinc-800 bg-zinc-900/40 p-4',
-            'flex flex-col items-center justify-center text-center gap-3 transition-colors duration-150',
-            focused && 'border-4 border-solid border-white',
-            'group-focus:border-4 group-focus:border-solid group-focus:border-white',
-            'group-hover:border-4 group-hover:border-solid group-hover:border-white',
-          )}
-        >
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-400/10 text-amber-400 transition-transform duration-150 group-hover:scale-110 group-hover:bg-amber-400 group-hover:text-black">
-            <ChevronRight className="h-6 w-6" />
-          </div>
-          <div>
-            <span className="block text-sm font-semibold text-white group-hover:text-amber-400 transition-colors">
-              View More
-            </span>
-            <span className="mt-0.5 block text-xs text-zinc-400">Explore All</span>
-          </div>
-        </div>
-      </Link>
-    </CarouselItem>
-  )
-}
-
-function HomeMovieSection({
-  title,
-  icon,
-  movies,
-  isLoading,
-  viewMoreSearch,
-  showRating = false,
-  children,
-}: HomeMovieSectionProps) {
-  const sectionFocusKey = `SECTION_${title.replace(/\s+/g, '_').toUpperCase()}`
-  const { ref: sectionRef, focusKey } = useFocusable({
-    focusKey: sectionFocusKey,
-    saveLastFocusedChild: true,
-    trackChildren: true,
-  })
-
-  if (!isLoading && movies.length === 0 && !children) {
-    return null
-  }
-
-  return (
-    <FocusContext.Provider value={focusKey}>
-      <section ref={sectionRef} className="pt-2 min-w-0 overflow-x-visible *:px-8 lg:*:px-16">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-4 px-8 lg:px-16">
-          {!isWebOS() && viewMoreSearch ? (
-            <Link
-              to="/library"
-              search={viewMoreSearch}
-              className="group inline-flex items-center gap-2.5 text-white transition-colors hover:text-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg pr-2 py-0.5 cursor-pointer"
-            >
-              {icon}
-              <h2 className="text-xl font-bold tracking-tight md:text-2xl">
-                {title}
-              </h2>
-              <ChevronRight className="h-5 w-5 text-zinc-400 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-amber-400" />
-            </Link>
-          ) : (
-            <div className="flex items-center gap-3">
-              {icon}
-              <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
-                {title}
-              </h2>
-            </div>
-          )}
-        </div>
-
-        {children}
-
-        {/* Loading Skeleton */}
-        {isLoading && (
-          <div className="flex gap-4 overflow-hidden py-3">
-            {[...Array(6)].map((_, i) => (
-              <div
-                key={i}
-                className="aspect-2/3 w-40 shrink-0 animate-pulse rounded-2xl border border-zinc-800 bg-zinc-900/60"
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Movie Carousel */}
-        {!isLoading && movies.length > 0 && (
-          <div className="relative w-full px-0!">
-            <Carousel
-              opts={{
-                align: 'start',
-                dragFree: true,
-                watchFocus: false,
-              }}
-              className="w-full max-w-screen"
-            >
-              <CarouselContent className="py-4 overflow-visible first:ml-8 last:mr-8">
-                {movies.map((movie, index) => (
-                  <CarouselItem
-                    key={movie.id}
-                    className={cn(
-                      "basis-45 pl-8 sm:basis-55 md:basis-65 lg:basis-75",
-                      "hover:scale-104 focus-within:scale-104",
-                      "transition-transform duration-150 ease-out will-change-transform transform-gpu"
-                    )}
-                  >
-                    <MovieItem prefetch movie={movie} index={index} showRating={showRating} from={title} />
-                  </CarouselItem>
-                ))}
-
-                {/* View More Card as Final Carousel Item */}
-                {viewMoreSearch && (
-                  <ViewMoreCard
-                    viewMoreSearch={viewMoreSearch}
-                    index={movies.length}
-                  />
-                )}
-              </CarouselContent>
-            </Carousel>
-          </div>
-        )}
-      </section>
-    </FocusContext.Provider>
-  )
-}
 
 function ContinueWatchingSection({ items }: { items: WatchProgressItem[] }) {
   const { ref: sectionRef, focusKey } = useFocusable({

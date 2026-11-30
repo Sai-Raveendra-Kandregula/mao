@@ -369,9 +369,10 @@ const RootLayout = () => {
   }, [isSetup, isCheckingSetup, token, activeProfile, pathname, navigate])
 
   useEffect(() => {
-    initPlatform()
-    const cleanup = initSpatialNavigation()
-    return cleanup
+    if(initPlatform()){
+      const cleanup = initSpatialNavigation()
+      return cleanup
+    }
   }, [])
 
   useEffect(() => {
