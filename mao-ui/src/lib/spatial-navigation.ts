@@ -44,7 +44,11 @@ export function markNavigatingBack() {
   isNavigatingBack = true
 }
 
-function initNavigationTracking() {
+export function canGoBackInApp(): boolean {
+  return navStack.length > 0 && window.history.length > 1
+}
+
+export function initNavigationTracking() {
   if (isTrackingInitialized) return
   isTrackingInitialized = true
 
@@ -181,21 +185,26 @@ export function initSpatialNavigation(): () => void {
 
       const currentPath = (window.location.pathname || router.state.location?.pathname || '/').replace(/\/+$/, '') || '/'
 
-      // In video player (/play), navigate back to parent title details page preserving fromTrigger
+      // In video player (/play), navigate back to parent title details page preserving title_id and fromTrigger
       if (currentPath.endsWith('/play')) {
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {})
           return
         }
-        const parent = currentPath.replace(/\/play$/, '')
         isNavigatingBack = true
-        if (navStack.length > 0 && window.history.length > 1) {
+        if (canGoBackInApp()) {
           window.history.back()
         } else {
+          const prevSearch = (router.state.location?.search || {}) as any
+          const from = prevSearch?.fromTrigger || ''
+          const fallbackTo = from === 'library' || from.startsWith('library') ? '/library' : '/'
           router.navigate({
-            to: parent,
+            to: fallbackTo,
             replace: true,
-            search: (prev: any) => ({ fromTrigger: prev?.fromTrigger }),
+            search: {
+              ...(prevSearch?.title_id ? { title_id: prevSearch.title_id } : {}),
+              ...(from ? { fromTrigger: from } : {}),
+            },
           } as any)
         }
         return

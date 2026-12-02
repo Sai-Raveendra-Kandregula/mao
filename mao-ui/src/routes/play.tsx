@@ -1,36 +1,36 @@
 import { createFileRoute, useNavigate, type ErrorComponentProps } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { useHeaderContext } from '../../../../context/header'
+import { useHeaderContext } from '../context/header'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
-import { useTitleContext } from '../../../../context/title'
-import { useAuth } from '../../../../context/auth'
-import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
-import { createPlaybackSession } from '../../../../api/generated/clients/createPlaybackSession'
-import { useCreatePlaybackSession } from '../../../../api/generated/hooks/useCreatePlaybackSession'
-import type { PlaybackSessionResponse } from '../../../../api/generated/types/PlaybackSessionResponse'
+import { useAuth } from '../context/auth'
+import { useUpdateWatchProgress } from '../api/generated/hooks/useUpdateWatchProgress'
+import { createPlaybackSession } from '../api/generated/clients/createPlaybackSession'
+import { useCreatePlaybackSession } from '../api/generated/hooks/useCreatePlaybackSession'
+import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
 import { Button } from '#components/ui/button'
 import { ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
-import { LinkButton } from '#components/linkbutton'
 import { cn } from 'cn'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { Slider } from '#components/ui/slider'
 import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'motion/react'
 import { isWebOS } from '#lib/platform'
-import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack } from '#lib/spatial-navigation'
+import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack, canGoBackInApp } from '#lib/spatial-navigation'
 import { z } from 'zod'
 import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
+import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
 
 const playSearchSchema = z.object({
+  title_id: z.coerce.number(),
   mediaId: z.coerce.number().optional(),
   audio: z.coerce.number().optional(),
   sub: z.coerce.number().optional(),
   from_start: z.coerce.boolean().optional(),
   fromTrigger: z.string().optional(),
-}).passthrough()
+})
 
 function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
-  const params = Route.useParams()
+  const params = Route.useSearch()
   const navigate = useNavigate()
   const { message, details } = extractErrorMessage(
     error,
@@ -39,12 +39,17 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
 
   const handleBack = () => {
     markNavigatingBack()
-    if (window.history.length > 1) {
+    if (canGoBackInApp()) {
       window.history.back()
     } else {
+      const from = params.fromTrigger || ''
       navigate({
-        to: '/library/title/$id',
-        params: { id: params.id },
+        to: from === 'library' || from.startsWith('library') ? '/library' : '/',
+        replace: true,
+        search: {
+          title_id: params.title_id,
+          ...(from ? { fromTrigger: from } : {}),
+        },
       })
     }
   }
@@ -62,10 +67,13 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
   )
 }
 
-export const Route = createFileRoute('/library/title/$id/play')({
+export const Route = createFileRoute('/play')({
   validateSearch: playSearchSchema,
-  loader: async ({ params: { id }, location }) => {
-    const id_num = parseInt(id, 10)
+  shouldReload: false,
+  beforeLoad: ({ search }) => {
+    return { search }
+  },
+  loader: async ({ context: { search: { title_id } }, location }) => {
     const search = (location.search || {}) as any
     const fromStart = Boolean(search?.from_start)
     const body: any = {}
@@ -75,10 +83,10 @@ export const Route = createFileRoute('/library/title/$id/play')({
     if (search?.sub !== undefined) body.subtitle_track_id = Number(search.sub)
 
     const session = await createPlaybackSession({
-      path: { id: id_num },
+      path: { id: title_id },
       body,
     }).unwrap()
-    return { id: id_num, initialSession: session }
+    return { id: title_id, initialSession: session }
   },
   component: RouteComponent,
   errorComponent: PlayErrorComponent,
@@ -490,10 +498,19 @@ let stopHlsTimer: ReturnType<typeof setTimeout> | null = null
 
 function RouteComponent() {
   const { setType } = useHeaderContext()
-  const { movieInfo } = useTitleContext()
-
-  const params = Route.useParams()
   const search = Route.useSearch()
+  const movieInfo = useGetMovieById(
+    { path: { id: search.title_id } },
+    {
+      query: {
+        retry: (count, err: any) => {
+          if (err?.status === 404) return false
+          return count < 2
+        },
+      },
+    },
+  )
+
   const { initialSession } = Route.useLoaderData()
   const navigate = useNavigate({ from: Route.fullPath })
   const createPlaybackSessionMutation = useCreatePlaybackSession()
@@ -624,7 +641,7 @@ function RouteComponent() {
 
       updateProgressMutation.mutate({
         body: {
-          movie_id: Number(params.id),
+          movie_id: search.title_id,
           media_file_id: selectedMediaId,
           position_seconds: posInt,
           duration_seconds: Math.floor(effectiveDuration),
@@ -633,7 +650,7 @@ function RouteComponent() {
         },
       })
     },
-    [selectedMediaId, effectiveDuration, params.id, updateProgressMutation]
+    [selectedMediaId, effectiveDuration, search.title_id, updateProgressMutation]
   )
   reportProgressRef.current = reportProgress
 
@@ -712,12 +729,20 @@ function RouteComponent() {
     if (currentMovieTimeRef.current > 0) {
       reportProgressRef.current?.(currentMovieTimeRef.current, true)
     }
-    if (window.history.length > 1) {
+    if (canGoBackInApp()) {
       window.history.back()
     } else {
-      navigate({ to: '..', replace: true, search: (s: any) => s })
+      const from = search.fromTrigger || ''
+      navigate({
+        to: from === 'library' || from.startsWith('library') ? '/library' : '/',
+        replace: true,
+        search: {
+          title_id: search.title_id,
+          ...(from ? { fromTrigger: from } : {}),
+        },
+      })
     }
-  }, [navigate])
+  }, [navigate, search.title_id, search.fromTrigger])
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return
@@ -834,7 +859,7 @@ function RouteComponent() {
           hlsRef.current.subtitleTrack = -1
           hlsRef.current.subtitleDisplay = false
         }
-      } catch {}
+      } catch { }
     }
     if (!video) return
 
@@ -844,7 +869,7 @@ function RouteComponent() {
       trackEls.forEach((el) => {
         el.track.mode = trackId !== undefined ? 'showing' : 'disabled'
       })
-    } catch {}
+    } catch { }
 
     const textTracks = video.textTracks
     if (!textTracks || textTracks.length === 0) return
@@ -1061,7 +1086,7 @@ function RouteComponent() {
       setIsBuffering(true)
       createPlaybackSessionMutation
         .mutateAsync({
-          path: { id: Number(params.id) },
+          path: { id: search.title_id },
           body: {
             media_file_id: selectedMediaId,
             audio_track_id: selectedAudioTrackId,
@@ -1470,7 +1495,7 @@ function RouteComponent() {
 
     try {
       const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: Number(params.id) },
+        path: { id: search.title_id },
         body: {
           media_file_id: selectedMediaId,
           audio_track_id: selectedAudioTrackId,
@@ -1500,7 +1525,7 @@ function RouteComponent() {
 
     try {
       const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: Number(params.id) },
+        path: { id: search.title_id },
         body: {
           media_file_id: selectedMediaId,
           audio_track_id: trackId,
@@ -1534,7 +1559,7 @@ function RouteComponent() {
     applySubtitleTrack(videoRef.current, trackId)
 
     createPlaybackSessionMutation.mutate({
-      path: { id: Number(params.id) },
+      path: { id: search.title_id },
       body: {
         media_file_id: selectedMediaId,
         audio_track_id: selectedAudioTrackId,
@@ -1553,7 +1578,7 @@ function RouteComponent() {
 
     try {
       const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: Number(params.id) },
+        path: { id: search.title_id },
         body: {
           media_file_id: fileId,
           start_seconds: currentPos,
@@ -1894,26 +1919,22 @@ function RouteComponent() {
                     <div className="flex items-center justify-start gap-4">
                       {
                         !isWebOS() &&
-                        <LinkButton
+                        <Button
                           ref={(el: HTMLButtonElement | null) => {
                             backFocusRef.current = el
                             backButtonRef.current = el
                           }}
+                          type="button"
                           size="icon-lg"
                           variant="ghost"
-                          to=".."
-                          replace
-                          onClick={(e) => {
-                            e.preventDefault()
-                            handleBack()
-                          }}
+                          onClick={handleBack}
                           className={cn(
                             "cursor-pointer transition-all",
                             backFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
                           )}
                         >
                           <ArrowLeft />
-                        </LinkButton>
+                        </Button>
                       }
                       <div>
                         <h1 className="font-bold text-3xl">

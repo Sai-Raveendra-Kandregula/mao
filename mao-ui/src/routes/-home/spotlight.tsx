@@ -6,6 +6,8 @@ import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
+import { markMovieItemClick } from "#components/mao/movie-item"
+import { MotionLink } from "#components/motion-components"
 
 export function HeroSpotlight({
     movie,
@@ -22,7 +24,8 @@ export function HeroSpotlight({
         const now = Date.now()
         if (now - lastNavRef.current < 400) return
         lastNavRef.current = now
-        navigate({ to: '/library/title/$id', params: { id: movie.id.toString() }, search: { fromTrigger: 'spotlight' } })
+        markMovieItemClick(movie.id, 'spotlight')
+        navigate({ to: '.', search: { title_id: movie.id, fromTrigger: 'spotlight' } })
     }
 
     const { ref, focused, focusSelf } = useFocusable({
@@ -60,35 +63,39 @@ export function HeroSpotlight({
         <div
             className="w-full px-12"
         >
-            <Link
+            <MotionLink
+                layout
+                layoutId={`title-spotlight-${movie.id}-wrapper`}
                 ref={ref}
                 id={`hero-section-${movie.id}`}
                 data-hero="true"
-                to="/library/title/$id"
-                params={{ id: movie.id.toString() }}
-                search={{ fromTrigger: 'spotlight' }}
+                to="."
+                search={{ title_id: movie.id, fromTrigger: 'spotlight' }}
                 onClick={(e) => {
                     e.preventDefault()
                     handleNavigate()
                 }}
                 tabIndex={1}
                 className={cn(
-                    'mb-4 box-border w-full min-h-[65vh] flex flex-col justify-end p-12 relative',
+                    'mb-4 box-border w-full min-h-[75vh] flex flex-col justify-end p-12 relative',
                     'rounded-xl overflow-hidden transition-all duration-200 outline-none',
-                    'bg-linear-to-r from-25% from-black via-50% via-black/50 to-65% to-transparent',
+                    'bg-linear-to-r from-25% from-black via-50% via-black/60 to-85% to-transparent',
                     focused ? 'ring-4 ring-white' : '',
                     'ring-2 ring-muted hover:ring-4 hover:ring-white',
                 )}
             >
-                <motion.img
-                    layout={focused}
-                    layoutId={`title-spotlight-${movie.id}-bg`}
-                    transition={{ type: 'tween', duration: 0.6, ease: 'easeOut' }}
-                    src={backdropUrl}
-                    decoding="async"
-                    loading="lazy"
-                    className="absolute -z-1 right-0 top-0 bottom-0 h-full w-3/4 object-cover"
-                />
+                <div className="absolute -z-1 right-0 top-0 bottom-0 h-full w-3/4">
+                    <motion.img
+                        // layout={focused}
+                        // layoutId={`title-spotlight-${movie.id}-bg`}
+                        key={`title-spotlight-${movie.id}-backdrop`}
+                        transition={{ type: 'tween', duration: 0.6, ease: 'easeOut' }}
+                        src={backdropUrl}
+                        decoding="async"
+                        loading="lazy"
+                        className=" h-full w-full object-cover object-top"
+                    />
+                </div>
 
                 {movie.images?.logo_url ? (
                     <motion.img
@@ -117,7 +124,7 @@ export function HeroSpotlight({
                 <p className="relative z-1 mt-4 line-clamp-3 max-w-2xl leading-relaxed text-zinc-300/90 text-sm md:text-base">
                     {movie.overview}
                 </p>
-            </Link>
+            </MotionLink>
         </div>
     )
 }

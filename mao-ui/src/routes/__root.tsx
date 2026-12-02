@@ -1,4 +1,4 @@
-import { createRootRouteWithContext, Outlet, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
+import { createRootRouteWithContext, Outlet, useMatchRoute, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
 // import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { PawPrintIcon } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
@@ -20,6 +20,7 @@ import { useAuth } from '../context/auth'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
   initSpatialNavigation,
+  initNavigationTracking,
   useFocusable,
   FocusContext,
   setFocus,
@@ -61,6 +62,10 @@ function HeaderNavButton({
       return true
     },
   })
+  const matchRoute = useMatchRoute()
+  const active = matchRoute({
+    to,
+  })
 
   useEffect(() => {
     if (focused) {
@@ -79,11 +84,11 @@ function HeaderNavButton({
     <LinkButton
       ref={ref}
       tabIndex={0}
-      variant={focused ? 'secondary' : 'header'}
+      variant={focused || !!active ? 'secondary' : 'header'}
       size="header"
       to={to as any}
-      activeProps={{
-        variant: 'secondary',
+      activeOptions={{
+        includeSearch: false
       }}
       className={cn(
         className,
@@ -369,7 +374,8 @@ const RootLayout = () => {
   }, [isSetup, isCheckingSetup, token, activeProfile, pathname, navigate])
 
   useEffect(() => {
-    if(initPlatform()){
+    initNavigationTracking()
+    if (initPlatform()) {
       const cleanup = initSpatialNavigation()
       return cleanup
     }

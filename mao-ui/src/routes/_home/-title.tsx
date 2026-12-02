@@ -1,7 +1,6 @@
-import { createFileRoute, Link, redirect } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { motion } from 'motion/react'
-import z from 'zod'
+import { motion, useScroll, useTransform } from 'motion/react'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
 import { ArrowLeft, Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw, User } from 'lucide-react'
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
@@ -17,44 +16,49 @@ import { Button } from '#components/ui/button'
 import { formatDuration } from '../../utils/time'
 import { formatBytes } from '../../utils/size'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
-import { useDebouncedValue } from '@tanstack/react-pacer'
+import { clearMovieItemClick, shouldAnimateFromMovieItem } from '#components/mao/movie-item'
+import { useQuery } from '@tanstack/react-query'
 
-const qParams = z.object({
-    id: z.int().catch(0),
-    fromTrigger: z.string().catch(""),
-})
-
-export const Route = createFileRoute('/_home/title')({
-    component: RouteComponent,
-    validateSearch: qParams,
-    shouldReload: false,
-    beforeLoad: ({ search }) => {
-        if (search.id === 0) {
-            throw redirect({
-                to: "/"
-            })
-        }
-        return {
-            search
-        }
-    },
-    loader: async ({ context: { search: { id }, queryClient } }) => {
-        const progress = await queryClient.query(
-            getMovieWatchProgressQueryOptions({ path: { movieId: id } })
-        ).catch(() => null)
-        return { progress }
-    },
-})
 
 const viewportHeight = window.innerHeight;
 const hideHeight = viewportHeight / 1.5;
 
-function RouteComponent() {
-    const navigate = Route.useNavigate();
-    const { progress } = Route.useLoaderData()
-    const { fromTrigger, id } = Route.useSearch()
+export function TitlePreview() {
+    const navigate = useNavigate();
+    const { fromTrigger, title_id } = useSearch({
+        from: '/_home'
+    })
 
-    const [isReady, setIsReady] = useState(false)
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+    // Track scroll progress of the modal container
+    const { scrollY } = useScroll({
+        container: scrollContainerRef,
+    });
+
+    // Parallax: move image down at half the scroll speed (adjust [0, 500] -> [0, 200] to taste)
+    const y = useTransform(scrollY, [0, 500], [0, 200]);
+    // Slight scale-up (1.05 to 1.15) prevents empty gaps at the top/bottom edges while translating
+    const scale = useTransform(scrollY, [0, 500], [1.08, 1.18]);
+    const opacity = useTransform(scrollY, [0, hideHeight], [1, 0]);
+    const overlayOpacity = useTransform(scrollY, [hideHeight, hideHeight * 1.01], [1, 0]);
+    const filter = useTransform(
+        scrollY,
+        [0, hideHeight],
+        ['brightness(30%) blur(0px)', 'brightness(30%) blur(10px)']
+    );
+
+    const id = title_id || 0
+
+    const { data: progress } = useQuery(
+        {
+            ...getMovieWatchProgressQueryOptions({ path: { movieId: id } }),
+            enabled: id > 0,
+        }
+    )
+
+    const [shouldAnimateLayout] = useState(() => shouldAnimateFromMovieItem(id, fromTrigger))
+    const [isReady, setIsReady] = useState(!shouldAnimateLayout)
     const [infoOpen, setInfoOpen] = useState(false)
     const prevInfoOpenRef = useRef(false)
 
@@ -70,11 +74,9 @@ function RouteComponent() {
         path: { id: id }
     })
 
-    const [scrolled, setScrolled] = useState(0)
-
     useDocumentTitle(movie?.title || `Title ${id}`)
 
-    const playButtonRef = useRef<HTMLButtonElement | null>(null)
+    const playButtonRef = useRef<HTMLAnchorElement | null>(null)
     const heroRef = useRef<HTMLDivElement | null>(null)
     const mountTimeRef = useRef(Date.now())
 
@@ -84,21 +86,22 @@ function RouteComponent() {
     const logoUrl = movie?.images.logo_url
 
     useEffect(() => {
+        clearMovieItemClick()
+        if (!shouldAnimateLayout) return
         // Wait for the 0.75s backdrop layout transition to complete before rendering and fading in title info
         const timer = setTimeout(() => {
             setIsReady(true)
         }, 800)
         return () => clearTimeout(timer)
-    }, [])
+    }, [shouldAnimateLayout])
 
     const { ref: playFocusRef, focused: playFocused } = useFocusable({
         focusKey: 'TITLE_ACTION_PLAY',
         onEnterPress: () => {
             if (Date.now() - mountTimeRef.current < 400) return
             navigate({
-                to: '/library/title/$id/play',
-                params: { id: String(id) },
-                search: { fromTrigger, from_start: false },
+                to: '/play',
+                search: { title_id: id, fromTrigger, from_start: false },
             })
         },
         onFocus: () => {
@@ -115,9 +118,8 @@ function RouteComponent() {
         onEnterPress: () => {
             if (Date.now() - mountTimeRef.current < 400) return
             navigate({
-                to: '/library/title/$id/play',
-                params: { id: String(id) },
-                search: { fromTrigger, from_start: true },
+                to: '/play',
+                search: { title_id: id, fromTrigger, from_start: true },
             })
         },
         onFocus: () => {
@@ -227,57 +229,64 @@ function RouteComponent() {
         return () => window.removeEventListener('mao:close-dialog', handleClose)
     }, [infoOpen])
 
+    if (id === 0) {
+        return null
+    }
+
     return <div
         className={cn(
             'fixed top-0 left-0 h-screen w-screen box-border',
             'z-100',
-            'bg-transparent backdrop-blur-md',
+            'bg-popover',
             'transition-[padding] duration-300 ease-out fade-in',
             "p-0"
         )}
     >
-        <Button render={<Link to='..' />} variant={'ghost'} size={'icon-lg'} className={'absolute top-8 left-8 z-100 drop-shadow-lg/75'}> <ArrowLeft className='size-8' /></Button>
+        <Button onClick={() => {
+            if (history.length > 0) {
+                history.back();
+            }
+            else {
+                navigate({
+                    to: "/"
+                })
+            }
+        }} variant={'ghost'} size={'icon-lg'} className={'absolute top-8 left-8 z-100 drop-shadow-lg/75'}> <ArrowLeft className='size-8' /></Button>
         <motion.div
-            layoutId={isReady ? undefined : `title-${fromTrigger}-${id}-wrapper`}
+            ref={scrollContainerRef}
+            layoutId={(!shouldAnimateLayout || isReady) ? undefined : `title-${fromTrigger}-${id}-wrapper`}
             className={cn(
-                'mx-auto w-full h-full min-h-full overflow-x-hidden scrollbar-none perspective-[1px]',
-                'bg-muted shadow-lg',
-                'transition-[max-width,border-radius] duration-300 ease-out',
-                "max-w-full rounded-none border-0",
+                'mx-auto w-full h-full min-h-full overflow-y-auto overflow-x-hidden scrollbar-none',
+                'bg-popover',
+                'max-w-full rounded-none border-0'
             )}
-            onScroll={(e) => {
-                setScrolled((e.target as HTMLElement).scrollTop)
-            }}
             onClick={(e) => {
                 e.stopPropagation();
             }}
         >
             <motion.div
-                id='title-hero-section'
+                id="title-hero-section"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ type: 'tween', duration: 0.3, ease: 'easeOut' }}
-                className='h-[90%] min-h-0 w-full top-0 left-0 relative transform-3d'
+                // overflow-hidden clips the scaled/translated image cleanly inside the hero bounds
+                className="h-[95%] min-h-0 w-full top-0 left-0 relative overflow-hidden"
             >
                 {posterUrl ? (
-                    <img
-                        // layout={focused}
+                    <motion.img
                         key={`title-${fromTrigger}-${movie.id}-backdrop`}
                         src={posterUrl}
                         alt={movie.title}
                         decoding="async"
-                        className={cn(
-                            "object-cover h-full w-full animate-in fade-in",
-                            "transform-3d -translate-z-px scale-220 -z-1 brightness-30",
-                            "transition-[opacity,filter]",
-                        )}
                         style={{
-                            ...(scrolled > 0 ? {
-                                "opacity": `${1 - Math.min(1, scrolled / hideHeight)}`,
-                                "filter": `brightness(30%) blur(${10 * Math.min(1, scrolled / hideHeight)}px)`,
-                            } : {})
+                            y,
+                            scale,
+                            opacity,
+                            filter,
+                            objectPosition: 'top center',
                         }}
+                        className="object-cover h-full w-full will-change-transform"
                         loading="lazy"
                     />
                 ) : (
@@ -288,18 +297,16 @@ function RouteComponent() {
                         </span>
                     </div>
                 )}
-                <div
-                    className={cn(
-                        'absolute top-0 h-full w-full bg-linear-to-t from-muted to-30% to-transparent translate-z-0 transition-opacity',
-                        (scrolled >= (hideHeight * 1.25)) && "opacity-0",
-                    )}
+                <motion.div
+                    style={{ opacity: overlayOpacity }}
+                    className="absolute top-0 h-full w-full bg-linear-to-t from-popover to-30% to-transparent translate-z-0"
                 />
                 <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ type: 'tween', duration: 0.6, ease: 'easeOut', delay: 0.2 }}
-                    className='absolute top-0 h-full w-full drop-shadow-lg'
+                    className='absolute top-0 h-full w-full drop-shadow-lg/50'
                 >
                     <div
                         ref={heroRef}
@@ -313,7 +320,7 @@ function RouteComponent() {
                             {logoUrl ? (
                                 <img
                                     alt={movie?.title}
-                                    className="max-h-32 max-w-sm drop-shadow-lg/50"
+                                    className="max-h-36 max-w-md"
                                     src={logoUrl}
                                 />
                             ) : (
@@ -394,15 +401,14 @@ function RouteComponent() {
                                     className="flex items-center justify-start gap-4 *:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105"
                                 >
                                     <LinkButton
-                                        ref={(el: HTMLButtonElement | null) => {
+                                        ref={(el: HTMLAnchorElement | null) => {
                                             playFocusRef.current = el
                                             playButtonRef.current = el
                                         }}
                                         className={cn('text-lg', playFocused && 'ring-2 ring-white scale-105')}
                                         size={'lg'}
-                                        to='/library/title/$id/play'
-                                        params={{ id: id.toString() }}
-                                        search={{ fromTrigger: fromTrigger, from_start: false }}
+                                        to='/play'
+                                        search={{ title_id: id, fromTrigger: fromTrigger, from_start: false }}
                                         onClick={(e) => {
                                             // Prevent click event propagation from home screen "More Info" button
                                             if (Date.now() - mountTimeRef.current < 400) {
@@ -421,15 +427,14 @@ function RouteComponent() {
                                     </LinkButton>
                                     {hasSavedProgress && (
                                         <LinkButton
-                                            ref={(el: HTMLButtonElement | null) => {
+                                            ref={(el: HTMLAnchorElement | null) => {
                                                 restartFocusRef.current = el
                                             }}
                                             className={cn('text-lg', restartFocused && 'ring-2 ring-white scale-105')}
                                             size={'lg'}
                                             variant={'outline'}
-                                            to='/library/title/$id/play'
-                                            params={{ id: id.toString() }}
-                                            search={{ fromTrigger: fromTrigger, from_start: true }}
+                                            to='/play'
+                                            search={{ title_id: id, fromTrigger: fromTrigger, from_start: true }}
                                             onClick={(e) => {
                                                 if (Date.now() - mountTimeRef.current < 400) {
                                                     e.preventDefault()
@@ -562,7 +567,7 @@ function RouteComponent() {
             </motion.div>
 
             {/* Bottom Section: Top Cast & Details (deferred until transition completes) */}
-            <div className='*:max-w-500 *:mx-auto bg-muted translate-z-0 -translate-y-1'>
+            <div className='*:max-w-500 *:mx-auto bg-popover min-h-[20%] translate-z-0 -translate-y-1'>
                 {isReady && (
                     <div className="px-16 pb-20 pt-6 snap-start animate-in fade-in">
                         {/* Cast Carousel */}

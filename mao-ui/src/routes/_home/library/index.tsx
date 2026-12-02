@@ -1,11 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
-import { useGetGenres } from '../../api/generated/hooks/useGetGenres'
-import type { MovieSummary } from '../../api/generated/types/MovieSummary'
-import type { GetMoviesSortKey } from '../../api/generated/types/GetMovies'
-import { useHeaderContext } from '../../context/header'
+import { useGetMoviesInfinite } from '../../../api/generated/hooks/useGetMoviesInfinite'
+import { useGetGenres } from '../../../api/generated/hooks/useGetGenres'
+import type { MovieSummary } from '../../../api/generated/types/MovieSummary'
+import type { GetMoviesSortKey } from '../../../api/generated/types/GetMovies'
+import { useHeaderContext } from '../../../context/header'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import { cn } from 'cn'
@@ -30,7 +30,7 @@ export type LibrarySearchParams = {
   view?: 'grid' | 'list'
 }
 
-export const Route = createFileRoute('/library/')({
+export const Route = createFileRoute('/_home/library/')({
   validateSearch: (search: Record<string, unknown>): LibrarySearchParams => {
     const validSorts: GetMoviesSortKey[] = [
       'recently_added',
@@ -161,7 +161,7 @@ function LibraryRoute() {
     if (contentWidth < 960) return 3
     if (contentWidth < 1280) return 4
     if (contentWidth < 1600) return 5
-    return 5
+    return 6
   }, [containerWidth])
 
   // Group movies into rows based on column count

@@ -10,29 +10,26 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as HomeRouteImport } from './routes/_home'
+import { Route as PlayRouteImport } from './routes/play'
 import { Route as HomeIndexRouteImport } from './routes/_home/index'
-import { Route as HomeTitleRouteImport } from './routes/_home/title'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthSetupRouteImport } from './routes/auth/setup'
-import { Route as LibraryIndexRouteImport } from './routes/library/index'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
-import { Route as LibraryTitleIdRouteRouteImport } from './routes/library/title/$id/route'
-import { Route as LibraryTitleIdIndexRouteImport } from './routes/library/title/$id/index'
-import { Route as LibraryTitleIdPlayRouteImport } from './routes/library/title/$id/play'
+import { Route as HomeLibraryIndexRouteImport } from './routes/_home/library/index'
 
 const HomeRoute = HomeRouteImport.update({
   id: '/_home',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlayRoute = PlayRouteImport.update({
+  id: '/play',
+  path: '/play',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HomeIndexRoute = HomeIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => HomeRoute,
-} as any)
-const HomeTitleRoute = HomeTitleRouteImport.update({
-  id: '/title',
-  path: '/title',
   getParentRoute: () => HomeRoute,
 } as any)
 const AuthLoginRoute = AuthLoginRouteImport.update({
@@ -45,11 +42,6 @@ const AuthSetupRoute = AuthSetupRouteImport.update({
   path: '/auth/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LibraryIndexRoute = LibraryIndexRouteImport.update({
-  id: '/library/',
-  path: '/library/',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ProfilesIndexRoute = ProfilesIndexRouteImport.update({
   id: '/profiles/',
   path: '/profiles/',
@@ -60,106 +52,79 @@ const SettingsIndexRoute = SettingsIndexRouteImport.update({
   path: '/settings/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LibraryTitleIdRouteRoute = LibraryTitleIdRouteRouteImport.update({
-  id: '/library/title/$id',
-  path: '/library/title/$id',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LibraryTitleIdIndexRoute = LibraryTitleIdIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => LibraryTitleIdRouteRoute,
-} as any)
-const LibraryTitleIdPlayRoute = LibraryTitleIdPlayRouteImport.update({
-  id: '/play',
-  path: '/play',
-  getParentRoute: () => LibraryTitleIdRouteRoute,
+const HomeLibraryIndexRoute = HomeLibraryIndexRouteImport.update({
+  id: '/library/',
+  path: '/library/',
+  getParentRoute: () => HomeRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof HomeIndexRoute
-  '/title': typeof HomeTitleRoute
+  '/play': typeof PlayRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
-  '/library/': typeof LibraryIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
   '/settings/': typeof SettingsIndexRoute
-  '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
-  '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
-  '/library/title/$id/': typeof LibraryTitleIdIndexRoute
+  '/library/': typeof HomeLibraryIndexRoute
 }
 export interface FileRoutesByTo {
-  '/title': typeof HomeTitleRoute
+  '/play': typeof PlayRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/': typeof HomeIndexRoute
-  '/library': typeof LibraryIndexRoute
   '/profiles': typeof ProfilesIndexRoute
   '/settings': typeof SettingsIndexRoute
-  '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
-  '/library/title/$id': typeof LibraryTitleIdIndexRoute
+  '/library': typeof HomeLibraryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_home': typeof HomeRouteWithChildren
-  '/_home/title': typeof HomeTitleRoute
+  '/play': typeof PlayRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/_home/': typeof HomeIndexRoute
-  '/library/': typeof LibraryIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
   '/settings/': typeof SettingsIndexRoute
-  '/library/title/$id': typeof LibraryTitleIdRouteRouteWithChildren
-  '/library/title/$id/play': typeof LibraryTitleIdPlayRoute
-  '/library/title/$id/': typeof LibraryTitleIdIndexRoute
+  '/_home/library/': typeof HomeLibraryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/title'
+    | '/play'
     | '/auth/login'
     | '/auth/setup'
-    | '/library/'
     | '/profiles/'
     | '/settings/'
-    | '/library/title/$id'
-    | '/library/title/$id/play'
-    | '/library/title/$id/'
+    | '/library/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/title'
+    | '/play'
     | '/auth/login'
     | '/auth/setup'
     | '/'
-    | '/library'
     | '/profiles'
     | '/settings'
-    | '/library/title/$id/play'
-    | '/library/title/$id'
+    | '/library'
   id:
     | '__root__'
     | '/_home'
-    | '/_home/title'
+    | '/play'
     | '/auth/login'
     | '/auth/setup'
     | '/_home/'
-    | '/library/'
     | '/profiles/'
     | '/settings/'
-    | '/library/title/$id'
-    | '/library/title/$id/play'
-    | '/library/title/$id/'
+    | '/_home/library/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   HomeRoute: typeof HomeRouteWithChildren
+  PlayRoute: typeof PlayRoute
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSetupRoute: typeof AuthSetupRoute
-  LibraryIndexRoute: typeof LibraryIndexRoute
   ProfilesIndexRoute: typeof ProfilesIndexRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
-  LibraryTitleIdRouteRoute: typeof LibraryTitleIdRouteRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -171,18 +136,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HomeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/play': {
+      id: '/play'
+      path: '/play'
+      fullPath: '/play'
+      preLoaderRoute: typeof PlayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_home/': {
       id: '/_home/'
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof HomeIndexRouteImport
-      parentRoute: typeof HomeRoute
-    }
-    '/_home/title': {
-      id: '/_home/title'
-      path: '/title'
-      fullPath: '/title'
-      preLoaderRoute: typeof HomeTitleRouteImport
       parentRoute: typeof HomeRoute
     }
     '/auth/login': {
@@ -199,13 +164,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthSetupRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/library/': {
-      id: '/library/'
-      path: '/library'
-      fullPath: '/library/'
-      preLoaderRoute: typeof LibraryIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/profiles/': {
       id: '/profiles/'
       path: '/profiles'
@@ -220,63 +178,35 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/library/title/$id': {
-      id: '/library/title/$id'
-      path: '/library/title/$id'
-      fullPath: '/library/title/$id'
-      preLoaderRoute: typeof LibraryTitleIdRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/library/title/$id/': {
-      id: '/library/title/$id/'
-      path: '/'
-      fullPath: '/library/title/$id/'
-      preLoaderRoute: typeof LibraryTitleIdIndexRouteImport
-      parentRoute: typeof LibraryTitleIdRouteRoute
-    }
-    '/library/title/$id/play': {
-      id: '/library/title/$id/play'
-      path: '/play'
-      fullPath: '/library/title/$id/play'
-      preLoaderRoute: typeof LibraryTitleIdPlayRouteImport
-      parentRoute: typeof LibraryTitleIdRouteRoute
+    '/_home/library/': {
+      id: '/_home/library/'
+      path: '/library'
+      fullPath: '/library/'
+      preLoaderRoute: typeof HomeLibraryIndexRouteImport
+      parentRoute: typeof HomeRoute
     }
   }
 }
 
 interface HomeRouteChildren {
-  HomeTitleRoute: typeof HomeTitleRoute
   HomeIndexRoute: typeof HomeIndexRoute
+  HomeLibraryIndexRoute: typeof HomeLibraryIndexRoute
 }
 
 const HomeRouteChildren: HomeRouteChildren = {
-  HomeTitleRoute: HomeTitleRoute,
   HomeIndexRoute: HomeIndexRoute,
+  HomeLibraryIndexRoute: HomeLibraryIndexRoute,
 }
 
 const HomeRouteWithChildren = HomeRoute._addFileChildren(HomeRouteChildren)
 
-interface LibraryTitleIdRouteRouteChildren {
-  LibraryTitleIdPlayRoute: typeof LibraryTitleIdPlayRoute
-  LibraryTitleIdIndexRoute: typeof LibraryTitleIdIndexRoute
-}
-
-const LibraryTitleIdRouteRouteChildren: LibraryTitleIdRouteRouteChildren = {
-  LibraryTitleIdPlayRoute: LibraryTitleIdPlayRoute,
-  LibraryTitleIdIndexRoute: LibraryTitleIdIndexRoute,
-}
-
-const LibraryTitleIdRouteRouteWithChildren =
-  LibraryTitleIdRouteRoute._addFileChildren(LibraryTitleIdRouteRouteChildren)
-
 const rootRouteChildren: RootRouteChildren = {
   HomeRoute: HomeRouteWithChildren,
+  PlayRoute: PlayRoute,
   AuthLoginRoute: AuthLoginRoute,
   AuthSetupRoute: AuthSetupRoute,
-  LibraryIndexRoute: LibraryIndexRoute,
   ProfilesIndexRoute: ProfilesIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
-  LibraryTitleIdRouteRoute: LibraryTitleIdRouteRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

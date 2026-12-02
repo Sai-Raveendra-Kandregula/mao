@@ -10,6 +10,25 @@ import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieB
 import { setSavedHomeScroll } from "#lib/scroll-memory"
 import { MotionLink } from "#components/motion-components"
 
+let lastMovieClick: { id: number; from: string; time: number } | null = null
+
+export function markMovieItemClick(id: number, from: string) {
+    lastMovieClick = { id, from, time: Date.now() }
+}
+
+export function shouldAnimateFromMovieItem(id: number, from?: string): boolean {
+    if (!lastMovieClick) return false
+    return (
+        lastMovieClick.id === id &&
+        lastMovieClick.from === (from || '') &&
+        Date.now() - lastMovieClick.time < 1000
+    )
+}
+
+export function clearMovieItemClick() {
+    lastMovieClick = null
+}
+
 export function MovieItem({
     movie,
     index: _index,
@@ -45,7 +64,8 @@ export function MovieItem({
         if (container) {
             setSavedHomeScroll(container.scrollTop, itemFocusKey)
         }
-        navigate({ to: '/title', search: { id: movie.id, fromTrigger: from } })
+        markMovieItemClick(movie.id, from)
+        navigate({ to: '.', search: { title_id: movie.id, fromTrigger: from } })
     }
 
     const { ref, focused } = useFocusable({
@@ -75,8 +95,8 @@ export function MovieItem({
             layout
             layoutId={`title-${from}-${movie.id}-wrapper`}
             ref={ref}
-            to="/title"
-            search={{ fromTrigger: from, id: movie.id }}
+            to="."
+            search={{ fromTrigger: from, title_id: movie.id }}
             onClick={(e) => {
                 e.preventDefault()
                 handleNavigate()
