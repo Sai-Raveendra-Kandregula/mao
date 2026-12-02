@@ -1,9 +1,9 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { motion } from 'motion/react'
 import z from 'zod'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
-import { Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw, User } from 'lucide-react'
+import { ArrowLeft, Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw, User } from 'lucide-react'
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
 import { ScrollArea } from '#components/ui/scroll-area'
@@ -46,6 +46,9 @@ export const Route = createFileRoute('/_home/title')({
     },
 })
 
+const viewportHeight = window.innerHeight;
+const hideHeight = viewportHeight / 1.5;
+
 function RouteComponent() {
     const navigate = Route.useNavigate();
     const { progress } = Route.useLoaderData()
@@ -67,11 +70,7 @@ function RouteComponent() {
         path: { id: id }
     })
 
-    const [scrolled, setScrolled] = useState(false)
-
-    const [scrolledDebounced] = useDebouncedValue(scrolled, {
-        wait: 250,
-    })
+    const [scrolled, setScrolled] = useState(0)
 
     useDocumentTitle(movie?.title || `Title ${id}`)
 
@@ -230,39 +229,36 @@ function RouteComponent() {
 
     return <div
         className={cn(
-            'fixed top-0 left-0 h-screen w-screen box-border p-10 py-12',
+            'fixed top-0 left-0 h-screen w-screen box-border',
             'z-100',
-            'bg-black/80',
+            'bg-transparent backdrop-blur-md',
             'transition-[padding] duration-300 ease-out fade-in',
-            scrolled && "p-0"
+            "p-0"
         )}
-        onClick={() => {
-            navigate({
-                to: '..'
-            })
-        }}
     >
+        <Button render={<Link to='..' />} variant={'ghost'} size={'icon-lg'} className={'absolute top-8 left-8 z-100 drop-shadow-lg/75'}> <ArrowLeft className='size-8' /></Button>
         <motion.div
             layoutId={isReady ? undefined : `title-${fromTrigger}-${id}-wrapper`}
             className={cn(
-                'mx-auto w-full max-w-375 rounded-3xl h-full min-h-full overflow-x-hidden scrollbar-none',
-                'bg-muted border shadow-lg',
+                'mx-auto w-full h-full min-h-full overflow-x-hidden scrollbar-none perspective-[1px]',
+                'bg-muted shadow-lg',
                 'transition-[max-width,border-radius] duration-300 ease-out',
-                scrolled && "max-w-full rounded-none border-0" ,
+                "max-w-full rounded-none border-0",
             )}
             onScroll={(e) => {
-                setScrolled((e.target as HTMLElement).scrollTop > 10)
+                setScrolled((e.target as HTMLElement).scrollTop)
             }}
             onClick={(e) => {
                 e.stopPropagation();
             }}
         >
             <motion.div
+                id='title-hero-section'
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ type: 'tween', duration: 0.3, ease: 'easeOut' }}
-                className='h-[90%] min-h-0 w-full top-0 left-0 relative'
+                className='h-[90%] min-h-0 w-full top-0 left-0 relative transform-3d'
             >
                 {posterUrl ? (
                     <img
@@ -271,7 +267,17 @@ function RouteComponent() {
                         src={posterUrl}
                         alt={movie.title}
                         decoding="async"
-                        className="object-cover h-full w-full animate-in fade-in duration-500"
+                        className={cn(
+                            "object-cover h-full w-full animate-in fade-in",
+                            "transform-3d -translate-z-px scale-220 -z-1 brightness-30",
+                            "transition-[opacity,filter]",
+                        )}
+                        style={{
+                            ...(scrolled > 0 ? {
+                                "opacity": `${1 - Math.min(1, scrolled / hideHeight)}`,
+                                "filter": `brightness(30%) blur(${10 * Math.min(1, scrolled / hideHeight)}px)`,
+                            } : {})
+                        }}
                         loading="lazy"
                     />
                 ) : (
@@ -283,7 +289,10 @@ function RouteComponent() {
                     </div>
                 )}
                 <div
-                    className='absolute top-0 h-full w-full bg-linear-to-t from-muted to-30% to-black/50'
+                    className={cn(
+                        'absolute top-0 h-full w-full bg-linear-to-t from-muted to-30% to-transparent translate-z-0 transition-opacity',
+                        (scrolled >= (hideHeight * 1.25)) && "opacity-0",
+                    )}
                 />
                 <motion.div
                     initial={{ opacity: 0 }}
@@ -297,7 +306,7 @@ function RouteComponent() {
                         id="title-hero"
                         data-hero="true"
                         className={cn(
-                            'grid h-full grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 p-16 snap-start snap-always',
+                            'grid h-full max-w-500 mx-auto grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 p-16 snap-start snap-always',
                         )}
                     >
                         <div className="row-start-2 row-end-3">
@@ -553,21 +562,21 @@ function RouteComponent() {
             </motion.div>
 
             {/* Bottom Section: Top Cast & Details (deferred until transition completes) */}
-            {isReady && (
-                <div className="px-16 pb-20 pt-6 snap-start animate-in fade-in duration-500">
-                    {/* Cast Carousel */}
-                    {(movie?.cast || []).length > 0 && (
-                        <div className="mb-12">
-                            <div className="mb-6 flex items-center justify-between">
-                                <div>
-                                    <h2 className="text-2xl font-bold tracking-tight text-white">Cast</h2>
+            <div className='*:max-w-500 *:mx-auto bg-muted translate-z-0 -translate-y-1'>
+                {isReady && (
+                    <div className="px-16 pb-20 pt-6 snap-start animate-in fade-in">
+                        {/* Cast Carousel */}
+                        {(movie?.cast || []).length > 0 && (
+                            <div className="mb-12">
+                                <div className="mb-6 flex items-center justify-between">
+                                    <div>
+                                        <h2 className="text-2xl font-bold tracking-tight text-white">Cast</h2>
+                                    </div>
                                 </div>
-                            </div>
 
                                 <div className={cn(
                                     "relative",
-                                    scrolledDebounced ? "animate-in fade-in duration-500" : "opacity-0"
-                                    )}>
+                                )}>
                                     <Carousel opts={{ align: 'start', dragFree: true }} className="w-full">
                                         <CarouselContent className="ml-4 py-3">
                                             {movie?.cast.slice(0, 24).map((member) => (
@@ -609,97 +618,98 @@ function RouteComponent() {
                                         <CarouselNext className="-right-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
                                     </Carousel>
                                 </div>
-                        </div>
-                    )}
+                            </div>
+                        )}
 
-                    {/* Media Sources & MediaInfo Badges */}
-                    {(movie?.media_files || []).length > 0 && (
-                        <div className="mb-12">
-                            <div className="mb-4 flex items-center justify-between">
-                                <div>
-                                    <h2 className="text-2xl font-bold tracking-tight text-white">Media Sources</h2>
-                                    <p className="mt-1 text-xs text-zinc-400">
-                                        {(movie?.media_files || []).length} physical file{(movie?.media_files || []).length > 1 ? 's' : ''} mapped to this movie
-                                    </p>
+                        {/* Media Sources & MediaInfo Badges */}
+                        {(movie?.media_files || []).length > 0 && (
+                            <div className="mb-12">
+                                <div className="mb-4 flex items-center justify-between">
+                                    <div>
+                                        <h2 className="text-2xl font-bold tracking-tight text-white">Media Sources</h2>
+                                        <p className="mt-1 text-xs text-zinc-400">
+                                            {(movie?.media_files || []).length} physical file{(movie?.media_files || []).length > 1 ? 's' : ''} mapped to this movie
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-3">
+                                    {(movie?.media_files || []).map((file) => (
+                                        <div
+                                            key={file.id}
+                                            tabIndex={0}
+                                            className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-4 transition-colors hover:border-zinc-700"
+                                        >
+                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="truncate font-semibold text-zinc-200 text-sm">
+                                                        {file.file_name}
+                                                    </p>
+                                                    <p className="truncate font-mono text-xs text-zinc-500 mt-0.5">
+                                                        {file.file_path}
+                                                    </p>
+                                                </div>
+                                                <span className="shrink-0 font-mono text-xs text-zinc-400">
+                                                    {formatBytes(file.file_size)}
+                                                </span>
+                                            </div>
+
+                                            {/* Stream Badges */}
+                                            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                                                {file.resolution_label && (
+                                                    <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-300">
+                                                        {file.resolution_label}
+                                                    </span>
+                                                )}
+                                                {file.resolution && (
+                                                    <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
+                                                        {file.resolution}
+                                                    </span>
+                                                )}
+                                                {(file.video_codec || []).map((vt) => (
+                                                    <span key={vt.id} className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
+                                                        {vt.codec}
+                                                        {vt.bitrate ? ` • ${(vt.bitrate / 1000000).toFixed(1)} Mbps` : ''}
+                                                    </span>
+                                                ))}
+                                                {file.hdr_format && file.hdr_format !== 'SDR' && (
+                                                    <span className="rounded-md border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300">
+                                                        {file.hdr_format}
+                                                    </span>
+                                                )}
+                                                {(file.audio_codec || []).map((at) => (
+                                                    <span key={at.id} className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-300">
+                                                        {at.codec} {at.channels ? `(${at.channels})` : ''}
+                                                        {at.bitrate ? ` • ${(at.bitrate / 1000).toFixed(0)} kbps` : ''}
+                                                    </span>
+                                                ))}
+                                                {file.duration_seconds ? (
+                                                    <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs text-zinc-400">
+                                                        {formatDuration(file.duration_seconds)}
+                                                    </span>
+                                                ) : null}
+                                                <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs uppercase text-zinc-400">
+                                                    {file.extension}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
+                        )}
 
-                            <div className="space-y-3">
-                                {(movie?.media_files || []).map((file) => (
-                                    <div
-                                        key={file.id}
-                                        tabIndex={0}
-                                        className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-4 transition-colors hover:border-zinc-700"
-                                    >
-                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                            <div className="min-w-0 flex-1">
-                                                <p className="truncate font-semibold text-zinc-200 text-sm">
-                                                    {file.file_name}
-                                                </p>
-                                                <p className="truncate font-mono text-xs text-zinc-500 mt-0.5">
-                                                    {file.file_path}
-                                                </p>
-                                            </div>
-                                            <span className="shrink-0 font-mono text-xs text-zinc-400">
-                                                {formatBytes(file.file_size)}
-                                            </span>
-                                        </div>
-
-                                        {/* Stream Badges */}
-                                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                                            {file.resolution_label && (
-                                                <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-300">
-                                                    {file.resolution_label}
-                                                </span>
-                                            )}
-                                            {file.resolution && (
-                                                <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
-                                                    {file.resolution}
-                                                </span>
-                                            )}
-                                            {(file.video_codec || []).map((vt) => (
-                                                <span key={vt.id} className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
-                                                    {vt.codec}
-                                                    {vt.bitrate ? ` • ${(vt.bitrate / 1000000).toFixed(1)} Mbps` : ''}
-                                                </span>
-                                            ))}
-                                            {file.hdr_format && file.hdr_format !== 'SDR' && (
-                                                <span className="rounded-md border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300">
-                                                    {file.hdr_format}
-                                                </span>
-                                            )}
-                                            {(file.audio_codec || []).map((at) => (
-                                                <span key={at.id} className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-300">
-                                                    {at.codec} {at.channels ? `(${at.channels})` : ''}
-                                                    {at.bitrate ? ` • ${(at.bitrate / 1000).toFixed(0)} kbps` : ''}
-                                                </span>
-                                            ))}
-                                            {file.duration_seconds ? (
-                                                <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs text-zinc-400">
-                                                    {formatDuration(file.duration_seconds)}
-                                                </span>
-                                            ) : null}
-                                            <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs uppercase text-zinc-400">
-                                                {file.extension}
-                                            </span>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Raw JSON Debug/Inspector */}
-                    <details className="rounded-xl border border-zinc-800/60 bg-zinc-950/60 p-4">
-                        <summary className="cursor-pointer text-xs font-mono text-zinc-500 hover:text-zinc-300">
-                            Raw Movie Metadata (Click to expand)
-                        </summary>
-                        <pre className="mt-3 max-h-96 overflow-auto text-xs text-zinc-400">
-                            {JSON.stringify(movie, null, 2)}
-                        </pre>
-                    </details>
-                </div>
-            )}
+                        {/* Raw JSON Debug/Inspector */}
+                        <details className="rounded-xl border border-zinc-800/60 bg-zinc-950/60 p-4">
+                            <summary className="cursor-pointer text-xs font-mono text-zinc-500 hover:text-zinc-300">
+                                Raw Movie Metadata (Click to expand)
+                            </summary>
+                            <pre className="mt-3 max-h-96 overflow-auto text-xs text-zinc-400">
+                                {JSON.stringify(movie, null, 2)}
+                            </pre>
+                        </details>
+                    </div>
+                )}
+            </div>
         </motion.div>
     </div>
 }
