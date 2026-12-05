@@ -1,6 +1,7 @@
-import { useFocusable } from "@noriginmedia/norigin-spatial-navigation"
+import { useFocusable, setFocus } from "@noriginmedia/norigin-spatial-navigation"
 import { useEffect, type ComponentPropsWithoutRef } from "react"
 import { Button } from "./ui/button"
+import { isWebOS } from "#lib/platform"
 
 type FocusingButtonProps = {
   focusKey: string
@@ -35,16 +36,18 @@ export function FocusingButton({
   useEffect(() => {
     if (!focusOnMount) return
     const timer = setTimeout(() => {
-      focusSelf()
-    }, 50)
+      setFocus(focusKey)
+    }, 150)
     return () => clearTimeout(timer)
-  }, [focusOnMount, focusSelf])
+  }, [focusOnMount, focusKey])
 
   return (
     <Button
       ref={ref}
       className={[
-        'will-change-transform transform-gpu transition-transform duration-200 ease-out',
+        isWebOS()
+          ? 'transition-none!'
+          : 'will-change-transform transform-gpu transition-transform! duration-100 ease-out',
         focused ? 'ring-2 ring-white scale-105' : '',
         className ?? '',
       ]

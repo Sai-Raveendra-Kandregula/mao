@@ -48,7 +48,7 @@ export function TitlePreview() {
     const filter = useTransform(
         scrollY,
         [0, hideHeight],
-        (!isTV ? ['brightness(40%) blur(0px)', 'brightness(40%) blur(10px)'] : 
+        (!isTV ? ['brightness(40%) blur(0px)', 'brightness(40%) blur(10px)'] :
             ['brightness(40%)', 'brightness(0%)']
         )
     );
@@ -217,494 +217,494 @@ export function TitlePreview() {
                 "p-0"
             )}
         >
-        <FocusingButton
-            focusKey='TITLE_NAV_BACK'
-            onArrowPress={(direction) => {
-                if (direction === 'down') {
-                    setFocus('TITLE_ACTION_PLAY')
-                    return false
-                }
-                return true
-            }}
-            onClick={() => {
-            if (history.length > 0) {
-                history.back();
-            }
-            else {
-                navigate({
-                    to: "/"
-                })
-            }
-        }} variant={'ghost'} size={'icon-lg'} className={'absolute top-8 left-8 z-100 drop-shadow-lg/75'}> 
-            <ArrowLeft className='size-8' />
-        </FocusingButton>
-        <motion.div
-            ref={scrollContainerRef}
-            layoutId={(!shouldAnimateLayout || isReady) ? undefined : `title-${fromTrigger}-${id}-wrapper`}
-            className={cn(
-                'mx-auto w-full h-full min-h-full overflow-y-auto overflow-x-hidden scrollbar-none',
-                'bg-popover',
-                'max-w-full rounded-none border-0'
-            )}
-            onClick={(e) => {
-                e.stopPropagation();
-            }}
-        >
-            <motion.div
-                id="title-hero-section"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ type: 'tween', duration: 0.3, ease: 'easeOut' }}
-                // overflow-hidden clips the scaled/translated image cleanly inside the hero bounds
-                className="h-[92.5%] min-h-0 w-full top-0 left-0 relative overflow-hidden"
-            >
-                {posterUrl ? (
-                    <motion.img
-                        key={`title-${fromTrigger}-${movie.id}-backdrop`}
-                        src={posterUrl}
-                        alt={movie.title}
-                        decoding="async"
-                        style={{
-                            y,
-                            scale,
-                            opacity,
-                            filter,
-                            objectPosition: 'top center',
-                        }}
-                        className="object-cover h-full w-full max-h-full max-w-full will-change-transform"
-                        loading="lazy"
-                    />
-                ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center">
-                        <Film className="h-10 w-10 text-zinc-600" />
-                        <span className="mt-2 text-xs font-medium text-zinc-400">
-                            {movie?.title}
-                        </span>
-                    </div>
-                )}
-                <motion.div
-                    style={{ opacity: overlayOpacity }}
-                    className="absolute bottom-0 h-full w-full bg-linear-to-t from-popover to-50% to-transparent translate-z-0"
-                />
-                <AnimatePresence>
-                    {
-                        isReady &&
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ type: 'tween', duration: 0.6, ease: 'easeOut', delay: 0.2 }}
-                            className='absolute top-0 h-full w-full drop-shadow-lg/50'
-                        >
-                            <div
-                                ref={heroRef}
-                                id="title-hero"
-                                data-hero="true"
-                                className={cn(
-                                    'grid h-full max-w-500 mx-auto grid-cols-1 items-center grid-rows-[1fr_auto_auto] gap-10 p-16 pb-4 snap-start snap-always',
-                                )}
-                            >
-                                <div className="row-start-2 row-end-3 flex items-center justify-center">
-                                    {logoUrl ? (
-                                        <img
-                                            alt={movie?.title}
-                                            className="max-h-36 max-w-md"
-                                            src={logoUrl}
-                                        />
-                                    ) : (
-                                        <h1 className="max-w-1/2 text-5xl font-semibold">
-                                            {movie?.title}
-                                        </h1>
-                                    )}
-                                </div>
-                                <div className="row-start-3 space-y-5">
-                                    <div className="flex items-center justify-center gap-2 text-foreground">
-                                        {movie?.certification && (
-                                            <>
-                                                <span className="text-sm px-2 py-px bg-muted border border-foreground text-foreground rounded-sm font-semibold">
-                                                    {movie?.certification}
-                                                </span>
-                                                {" • "}
-                                            </>
-                                        )}
-                                        {movie?.release_date && (
-                                            <span>{movie?.release_date.split('-')[0]} • </span>
-                                        )}
-                                        {movie?.runtime ? `${movie?.runtime} mins • ` : ''}
-                                        <span>
-                                            {(movie?.genres || [])
-                                                .slice(0, Math.min(2, movie?.genres.length || 0))
-                                                .map((g) => g.name)
-                                                .join(' • ')}
-                                        </span>
-                                    </div>
-                                    {
-                                        movie?.tags && movie?.tags.length > 0 &&
-                                        <div className="flex items-center justify-center gap-2">
-                                            {
-                                                movie?.tags.map((t) => {
-                                                    return (
-                                                        <span key={t} className="bg-foreground text-muted rounded-sm px-2 font-semibold">
-                                                            {t}
-                                                        </span>)
-                                                })
-                                            }
-                                        </div>
-                                    }
-                                    <FocusContext.Provider value={actionsFocusKey}>
-                                        <div
-                                            ref={actionsRef}
-                                            className={
-                                                cn(
-                                                    "flex items-center justify-center gap-4 pt-4",
-                                                    "*:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105",
-                                                    "*:scroll-my-4"
-                                                )
-                                            }
-                                        >
-                                            <FocusingButton
-                                                focusKey={'TITLE_ACTION_PLAY'}
-                                                focusOnMount
-                                                onArrowPress={handleActionArrowPress}
-                                                onClick={() => {
-                                                    navigate({
-                                                        to: '/play',
-                                                        search: { title_id: id, fromTrigger, from_start: false },
-                                                    })
-                                                }}
-                                                size={'lg'}
-                                                blockScrollPosition={'end'}
-                                            >
-                                                <PlayIcon className='fill-current' /> {hasSavedProgress ? 'Continue Watching' : 'Play'}
-                                            </FocusingButton>
-                                            <FocusingButton
-                                                size={'lg'}
-                                                variant={'outline'}
-                                                focusKey={'TITLE_ACTION_RESTART'}
-                                                className={cn(
-                                                    !hasSavedProgress && "hidden"
-                                                )}
-                                                onArrowPress={handleActionArrowPress}
-                                                onClick={() => {
-                                                    if (Date.now() - mountTimeRef.current < 400) return
-                                                    navigate({
-                                                        to: '/play',
-                                                        search: { title_id: id, fromTrigger, from_start: true },
-                                                    })
-                                                }}
-                                                blockScrollPosition={'end'}
-                                            >
-                                                <RotateCcw className="h-5 w-5" /> Watch from Beginning
-                                            </FocusingButton>
-                                            <FocusingButton
-                                                focusKey={'TITLE_ACTION_PLUS'}
-                                                onArrowPress={handleActionArrowPress}
-                                                size={'icon-lg'}
-                                                variant={'outline'}
-                                                blockScrollPosition={'nearest'}
-                                            >
-                                                <PlusIcon />
-                                            </FocusingButton>
-                                            <FocusingButton
-                                                focusKey={'TITLE_ACTION_INFO'}
-                                                onArrowPress={handleActionArrowPress}
-                                                size={'icon-lg'}
-                                                variant={'outline'}
-                                                onClick={() => setInfoOpen(true)}
-                                                blockScrollPosition={'end'}
-                                            >
-                                                <InfoIcon />
-                                            </FocusingButton>
-                                            <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
-                                                <DialogContent showCloseButton={false} className={'grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted'}>
-                                                    <DialogHeader className="shrink min-h-0 p-6">
-                                                        <DialogTitle className={'text-2xl font-bold'}>
-                                                            {movie?.title}
-                                                        </DialogTitle>
-                                                        <DialogDescription>
-                                                            {(movie?.genres || []).map((g) => g.name).join(' • ')}
-                                                        </DialogDescription>
-                                                    </DialogHeader>
-                                                    <div
-                                                        ref={dialogContentRef}
-                                                        tabIndex={-1}
-                                                        className="h-full flex-1 min-h-0 overflow-hidden px-6 pb-6 outline-none"
-                                                    >
-                                                        <ScrollArea viewportRef={dialogViewportRef} className="h-full flex-1 overflow-y-auto pr-1 text-base">
-                                                            <p>{movie?.overview}</p>
-                                                            {movie?.release_date && (
-                                                                <div className="mt-2 flex items-center gap-1 text-muted-foreground">
-                                                                    {new Date(movie?.release_date).toLocaleDateString('en-US', {
-                                                                        month: 'short',
-                                                                        day: '2-digit',
-                                                                        year: 'numeric',
-                                                                    })}
-                                                                </div>
-                                                            )}
-                                                            <div className="mt-4">
-                                                                <b className="text-lg scale-105">Information</b>
-                                                                <FieldGroup className="mt-3">
-                                                                    <Field>
-                                                                        <Label className="text-base">Release Date</Label>
-                                                                        <FieldDescription className="text-base">
-                                                                            {movie?.release_date
-                                                                                ? new Date(movie?.release_date).toLocaleDateString('en-US', {
-                                                                                    month: 'short',
-                                                                                    day: '2-digit',
-                                                                                    year: 'numeric',
-                                                                                })
-                                                                                : 'N/A'}
-                                                                        </FieldDescription>
-                                                                    </Field>
-                                                                    <Field>
-                                                                        <Label className="text-base">Runtime</Label>
-                                                                        <FieldDescription className="text-base">
-                                                                            {movie?.runtime} mins
-                                                                        </FieldDescription>
-                                                                    </Field>
-                                                                </FieldGroup>
-                                                            </div>
-
-                                                            {/* Cast subsection in Information dialog */}
-                                                            {(movie?.cast || []).length > 0 && (
-                                                                <div className="mt-6">
-                                                                    <b className="text-lg">Cast Members</b>
-                                                                    <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-1">
-                                                                        {movie?.cast.slice(0, 16).map((c) => (
-                                                                            <div
-                                                                                key={c.id}
-                                                                                className="flex items-center gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 p-4"
-                                                                            >
-                                                                                {c.profile_url ? (
-                                                                                    <img
-                                                                                        src={c.profile_url}
-                                                                                        alt={c.name}
-                                                                                        className="h-14 w-14 shrink-0 rounded-full object-cover"
-                                                                                        loading="lazy"
-                                                                                    />
-                                                                                ) : (
-                                                                                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-500">
-                                                                                        <User className="h-8 w-8" />
-                                                                                    </div>
-                                                                                )}
-                                                                                <div className="min-w-0 flex-1">
-                                                                                    <p className="truncate text-sm font-semibold text-zinc-200">
-                                                                                        {c.name}
-                                                                                    </p>
-                                                                                    <p className="truncate text-sm text-zinc-400">{c.character}</p>
-                                                                                </div>
-                                                                            </div>
-                                                                        ))}
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                        </ScrollArea>
-                                                    </div>
-                                                </DialogContent>
-                                            </Dialog>
-                                        </div>
-                                    </FocusContext.Provider>
-                                </div>
-                            </div>
-                        </motion.div>
+            <FocusingButton
+                focusKey='TITLE_NAV_BACK'
+                onArrowPress={(direction) => {
+                    if (direction === 'down') {
+                        setFocus('TITLE_ACTION_PLAY')
+                        return false
                     }
-                </AnimatePresence>
-            </motion.div>
-
-            {/* Bottom Section: Top Cast & Details (deferred until transition completes) */}
-            <div className='*:max-w-500 *:mx-auto bg-popover min-h-[20%] translate-z-0 -translate-y-1'>
-                {isReady && (
-                    <div className="px-16 pb-20 pt-6 snap-start animate-in fade-in">
-                        <div className="flex flex-col *:max-w-2xl gap-6 justify-center text-center">
-                            <div className="flex flex-col self-center items-center justify-center gap-5">
-                                {movie?.tagline && (
-                                    <p className="max-w-full leading-8 italic text-foreground">
-                                        {movie?.tagline}
-                                    </p>
-                                )}
-                                <p className="line-clamp-3 max-w-full leading-8 text-foreground">
-                                    {movie?.overview}
-                                </p>
-                            </div>
-                            <div className="col-start-3 flex flex-col gap-2 self-center">
-                                {directors.length > 0 && (
-                                    <div>
-                                        <span className="opacity-50">Directed by </span>
-                                        {directors
-                                            .slice(0, Math.min(3, directors.length))
-                                            .map((d) => d.name)
-                                            .join(' • ')}
-                                    </div>
-                                )}
-                                {(movie?.cast || []).length > 0 && (
-                                    <div>
-                                        <span className="opacity-50">Starring </span>
-                                        {movie?.cast
-                                            .slice(0, Math.min(3, movie?.cast.length))
-                                            .map((d) => d.name)
-                                            .join(', ')}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                        {/* Chapters Carousel */}
-                        <ChaptersSection
-                            chapters={movie?.media_files?.[0]?.chapters || []}
-                            titleId={id}
-                            mediaFileId={movie?.media_files?.[0]?.id}
-                            fromTrigger={fromTrigger}
-                        />
-
-                        {/* Cast Carousel */}
-                        {(movie?.cast || []).length > 0 && (
-                            <div className="mb-12">
-                                <div className="mb-6 flex items-center justify-between">
-                                    <div>
-                                        <h2 className="text-2xl font-bold tracking-tight text-white">Cast</h2>
-                                    </div>
-                                </div>
-
-                                <div className={cn(
-                                    "relative",
-                                )}>
-                                    <Carousel opts={{ align: 'start', dragFree: true }} className="w-full">
-                                        <CarouselContent className="ml-4 py-3">
-                                            {movie?.cast.slice(0, 24).map((member) => (
-                                                <CarouselItem
-                                                    key={member.id}
-                                                    className="basis-36 pl-4 sm:basis-40 md:basis-44"
-                                                >
-                                                    <div className="group flex flex-col" tabIndex={0}>
-                                                        <div className="relative aspect-2/3 w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-md transition-all duration-300 group-hover:scale-105 group-hover:border-zinc-700">
-                                                            {member.profile_url ? (
-                                                                <img
-                                                                    src={member.profile_url}
-                                                                    alt={member.name}
-                                                                    className="h-full w-full object-cover transition-opacity duration-300"
-                                                                    loading="lazy"
-                                                                />
-                                                            ) : (
-                                                                <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 text-zinc-600">
-                                                                    <User className="h-10 w-10 stroke-1 text-zinc-500" />
-                                                                    <span className="mt-2 px-2 text-center text-xs text-zinc-500">
-                                                                        No Photo
-                                                                    </span>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                        <div className="mt-2.5 px-0.5">
-                                                            <p className="truncate text-sm font-medium text-zinc-100 transition-colors group-hover:text-amber-400">
-                                                                {member.name}
-                                                            </p>
-                                                            <p className="truncate text-xs text-zinc-400">
-                                                                {member.character}
-                                                            </p>
-                                                        </div>
-                                                    </div>
-                                                </CarouselItem>
-                                            ))}
-                                        </CarouselContent>
-                                        <CarouselPrevious className="-left-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
-                                        <CarouselNext className="-right-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
-                                    </Carousel>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Media Sources & MediaInfo Badges */}
-                        {(movie?.media_files || []).length > 0 && (
-                            <div className="mb-12">
-                                <div className="mb-4 flex items-center justify-between">
-                                    <div>
-                                        <h2 className="text-2xl font-bold tracking-tight text-white">Media Sources</h2>
-                                        <p className="mt-1 text-xs text-zinc-400">
-                                            {(movie?.media_files || []).length} physical file{(movie?.media_files || []).length > 1 ? 's' : ''} mapped to this movie
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="space-y-3">
-                                    {(movie?.media_files || []).map((file) => (
-                                        <div
-                                            key={file.id}
-                                            tabIndex={0}
-                                            className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-4 transition-colors hover:border-zinc-700"
-                                        >
-                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                                <div className="min-w-0 flex-1">
-                                                    <p className="truncate font-semibold text-zinc-200 text-sm">
-                                                        {file.file_name}
-                                                    </p>
-                                                    <p className="truncate font-mono text-xs text-zinc-500 mt-0.5">
-                                                        {file.file_path}
-                                                    </p>
-                                                </div>
-                                                <span className="shrink-0 font-mono text-xs text-zinc-400">
-                                                    {formatBytes(file.file_size)}
-                                                </span>
-                                            </div>
-
-                                            {/* Stream Badges */}
-                                            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                                                {file.resolution_label && (
-                                                    <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-300">
-                                                        {file.resolution_label}
-                                                    </span>
-                                                )}
-                                                {file.resolution && (
-                                                    <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
-                                                        {file.resolution}
-                                                    </span>
-                                                )}
-                                                {(file.video_codec || []).map((vt) => (
-                                                    <span key={vt.id} className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
-                                                        {vt.codec}
-                                                        {vt.bitrate ? ` • ${(vt.bitrate / 1000000).toFixed(1)} Mbps` : ''}
-                                                    </span>
-                                                ))}
-                                                {file.hdr_format && file.hdr_format !== 'SDR' && (
-                                                    <span className="rounded-md border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300">
-                                                        {file.hdr_format}
-                                                    </span>
-                                                )}
-                                                {(file.audio_codec || []).map((at) => (
-                                                    <span key={at.id} className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-300">
-                                                        {at.codec} {at.channels ? `(${at.channels})` : ''}
-                                                        {at.bitrate ? ` • ${(at.bitrate / 1000).toFixed(0)} kbps` : ''}
-                                                    </span>
-                                                ))}
-                                                {file.duration_seconds ? (
-                                                    <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs text-zinc-400">
-                                                        {formatDuration(file.duration_seconds)}
-                                                    </span>
-                                                ) : null}
-                                                <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs uppercase text-zinc-400">
-                                                    {file.extension}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Raw JSON Debug/Inspector */}
-                        {
-                            false &&
-                            <details className="rounded-xl border border-zinc-800/60 bg-zinc-950/60 p-4">
-                                <summary className="cursor-pointer text-xs font-mono text-zinc-500 hover:text-zinc-300">
-                                    Raw Movie Metadata (Click to expand)
-                                </summary>
-                                <pre className="mt-3 max-h-96 overflow-auto text-xs text-zinc-400">
-                                    {JSON.stringify(movie, null, 2)}
-                                </pre>
-                            </details>
-                        }
-                    </div>
+                    return true
+                }}
+                onClick={() => {
+                    if (history.length > 0) {
+                        history.back();
+                    }
+                    else {
+                        navigate({
+                            to: "/"
+                        })
+                    }
+                }} variant={'ghost'} size={'icon-lg'} className={'absolute top-8 left-8 z-100 drop-shadow-lg/75'}>
+                <ArrowLeft className='size-8' />
+            </FocusingButton>
+            <motion.div
+                ref={scrollContainerRef}
+                layoutId={(!shouldAnimateLayout || isReady) ? undefined : `title-${fromTrigger}-${id}-wrapper`}
+                className={cn(
+                    'mx-auto w-full h-full min-h-full overflow-y-auto overflow-x-hidden scrollbar-none',
+                    'bg-popover',
+                    'max-w-full rounded-none border-0'
                 )}
-            </div>
-        </motion.div>
+                onClick={(e) => {
+                    e.stopPropagation();
+                }}
+            >
+                <motion.div
+                    id="title-hero-section"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ type: 'tween', duration: 0.3, ease: 'easeOut' }}
+                    // overflow-hidden clips the scaled/translated image cleanly inside the hero bounds
+                    className="h-screen min-h-0 w-full top-0 left-0 relative overflow-hidden"
+                >
+                    {posterUrl ? (
+                        <motion.img
+                            key={`title-${fromTrigger}-${movie.id}-backdrop`}
+                            src={posterUrl}
+                            alt={movie.title}
+                            decoding="async"
+                            style={{
+                                y,
+                                scale,
+                                opacity,
+                                filter,
+                                objectPosition: 'top center'
+                            }}
+                            className="object-cover h-screen w-full max-h-full max-w-full will-change-transform"
+                            loading="lazy"
+                        />
+                    ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center">
+                            <Film className="h-10 w-10 text-zinc-600" />
+                            <span className="mt-2 text-xs font-medium text-zinc-400">
+                                {movie?.title}
+                            </span>
+                        </div>
+                    )}
+                    <motion.div
+                        style={{ opacity: overlayOpacity }}
+                        className="absolute top-0 h-screen w-full bg-linear-to-t from-popover to-50% to-transparent translate-z-0"
+                    />
+                    <AnimatePresence>
+                        {
+                            isReady &&
+                            <motion.div
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ type: 'tween', duration: 0.6, ease: 'easeOut', delay: 0.2 }}
+                                className='absolute top-0 h-full w-full drop-shadow-lg/50'
+                            >
+                                <div
+                                    ref={heroRef}
+                                    id="title-hero"
+                                    data-hero="true"
+                                    className={cn(
+                                        'h-full max-w-500 mx-auto grid-cols-1 flex flex-col items-center justify-end gap-4 p-16 snap-start snap-always',
+                                    )}
+                                >
+                                    <div className="row-start-2 row-end-3 flex items-center justify-center">
+                                        {logoUrl ? (
+                                            <img
+                                                alt={movie?.title}
+                                                className="max-h-36 max-w-md"
+                                                src={logoUrl}
+                                            />
+                                        ) : (
+                                            <h1 className="max-w-1/2 text-5xl font-semibold">
+                                                {movie?.title}
+                                            </h1>
+                                        )}
+                                    </div>
+                                    <div className="row-start-3 space-y-5">
+                                        <div className="flex items-center justify-center gap-2 text-foreground">
+                                            {movie?.certification && (
+                                                <>
+                                                    <span className="text-sm px-2 py-px bg-muted border border-foreground text-foreground rounded-sm font-semibold">
+                                                        {movie?.certification}
+                                                    </span>
+                                                    {" • "}
+                                                </>
+                                            )}
+                                            {movie?.release_date && (
+                                                <span>{movie?.release_date.split('-')[0]} • </span>
+                                            )}
+                                            {movie?.runtime ? `${movie?.runtime} mins • ` : ''}
+                                            <span>
+                                                {(movie?.genres || [])
+                                                    .slice(0, Math.min(2, movie?.genres.length || 0))
+                                                    .map((g) => g.name)
+                                                    .join(' • ')}
+                                            </span>
+                                        </div>
+                                        {
+                                            movie?.tags && movie?.tags.length > 0 &&
+                                            <div className="flex items-center justify-center gap-2">
+                                                {
+                                                    movie?.tags.map((t) => {
+                                                        return (
+                                                            <span key={t} className="bg-foreground text-muted rounded-sm px-2 font-semibold">
+                                                                {t}
+                                                            </span>)
+                                                    })
+                                                }
+                                            </div>
+                                        }
+                                        <FocusContext.Provider value={actionsFocusKey}>
+                                            <div
+                                                ref={actionsRef}
+                                                className={
+                                                    cn(
+                                                        "flex items-center justify-center gap-4 pt-4",
+                                                        "*:cursor-pointer [&>button]:hover:scale-105",
+                                                        "*:scroll-my-4"
+                                                    )
+                                                }
+                                            >
+                                                <FocusingButton
+                                                    focusKey={'TITLE_ACTION_PLAY'}
+                                                    focusOnMount
+                                                    onArrowPress={handleActionArrowPress}
+                                                    onClick={() => {
+                                                        navigate({
+                                                            to: '/play',
+                                                            search: { title_id: id, fromTrigger, from_start: false },
+                                                        })
+                                                    }}
+                                                    size={'lg'}
+                                                    blockScrollPosition={'end'}
+                                                >
+                                                    <PlayIcon className='fill-current' /> {hasSavedProgress ? 'Continue Watching' : 'Play'}
+                                                </FocusingButton>
+                                                <FocusingButton
+                                                    size={'lg'}
+                                                    variant={'outline'}
+                                                    focusKey={'TITLE_ACTION_RESTART'}
+                                                    className={cn(
+                                                        !hasSavedProgress && "hidden"
+                                                    )}
+                                                    onArrowPress={handleActionArrowPress}
+                                                    onClick={() => {
+                                                        if (Date.now() - mountTimeRef.current < 400) return
+                                                        navigate({
+                                                            to: '/play',
+                                                            search: { title_id: id, fromTrigger, from_start: true },
+                                                        })
+                                                    }}
+                                                    blockScrollPosition={'end'}
+                                                >
+                                                    <RotateCcw className="h-5 w-5" /> Watch from Beginning
+                                                </FocusingButton>
+                                                <FocusingButton
+                                                    focusKey={'TITLE_ACTION_PLUS'}
+                                                    onArrowPress={handleActionArrowPress}
+                                                    size={'icon-lg'}
+                                                    variant={'outline'}
+                                                    blockScrollPosition={'nearest'}
+                                                >
+                                                    <PlusIcon />
+                                                </FocusingButton>
+                                                <FocusingButton
+                                                    focusKey={'TITLE_ACTION_INFO'}
+                                                    onArrowPress={handleActionArrowPress}
+                                                    size={'icon-lg'}
+                                                    variant={'outline'}
+                                                    onClick={() => setInfoOpen(true)}
+                                                    blockScrollPosition={'end'}
+                                                >
+                                                    <InfoIcon />
+                                                </FocusingButton>
+                                                <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
+                                                    <DialogContent showCloseButton={false} className={'grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted'}>
+                                                        <DialogHeader className="shrink min-h-0 p-6">
+                                                            <DialogTitle className={'text-2xl font-bold'}>
+                                                                {movie?.title}
+                                                            </DialogTitle>
+                                                            <DialogDescription>
+                                                                {(movie?.genres || []).map((g) => g.name).join(' • ')}
+                                                            </DialogDescription>
+                                                        </DialogHeader>
+                                                        <div
+                                                            ref={dialogContentRef}
+                                                            tabIndex={-1}
+                                                            className="h-full flex-1 min-h-0 overflow-hidden px-6 pb-6 outline-none"
+                                                        >
+                                                            <ScrollArea viewportRef={dialogViewportRef} className="h-full flex-1 overflow-y-auto pr-1 text-base">
+                                                                <p>{movie?.overview}</p>
+                                                                {movie?.release_date && (
+                                                                    <div className="mt-2 flex items-center gap-1 text-muted-foreground">
+                                                                        {new Date(movie?.release_date).toLocaleDateString('en-US', {
+                                                                            month: 'short',
+                                                                            day: '2-digit',
+                                                                            year: 'numeric',
+                                                                        })}
+                                                                    </div>
+                                                                )}
+                                                                <div className="mt-4">
+                                                                    <b className="text-lg scale-105">Information</b>
+                                                                    <FieldGroup className="mt-3">
+                                                                        <Field>
+                                                                            <Label className="text-base">Release Date</Label>
+                                                                            <FieldDescription className="text-base">
+                                                                                {movie?.release_date
+                                                                                    ? new Date(movie?.release_date).toLocaleDateString('en-US', {
+                                                                                        month: 'short',
+                                                                                        day: '2-digit',
+                                                                                        year: 'numeric',
+                                                                                    })
+                                                                                    : 'N/A'}
+                                                                            </FieldDescription>
+                                                                        </Field>
+                                                                        <Field>
+                                                                            <Label className="text-base">Runtime</Label>
+                                                                            <FieldDescription className="text-base">
+                                                                                {movie?.runtime} mins
+                                                                            </FieldDescription>
+                                                                        </Field>
+                                                                    </FieldGroup>
+                                                                </div>
+
+                                                                {/* Cast subsection in Information dialog */}
+                                                                {(movie?.cast || []).length > 0 && (
+                                                                    <div className="mt-6">
+                                                                        <b className="text-lg">Cast Members</b>
+                                                                        <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-1">
+                                                                            {movie?.cast.slice(0, 16).map((c) => (
+                                                                                <div
+                                                                                    key={c.id}
+                                                                                    className="flex items-center gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 p-4"
+                                                                                >
+                                                                                    {c.profile_url ? (
+                                                                                        <img
+                                                                                            src={c.profile_url}
+                                                                                            alt={c.name}
+                                                                                            className="h-14 w-14 shrink-0 rounded-full object-cover"
+                                                                                            loading="lazy"
+                                                                                        />
+                                                                                    ) : (
+                                                                                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-500">
+                                                                                            <User className="h-8 w-8" />
+                                                                                        </div>
+                                                                                    )}
+                                                                                    <div className="min-w-0 flex-1">
+                                                                                        <p className="truncate text-sm font-semibold text-zinc-200">
+                                                                                            {c.name}
+                                                                                        </p>
+                                                                                        <p className="truncate text-sm text-zinc-400">{c.character}</p>
+                                                                                    </div>
+                                                                                </div>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+                                                            </ScrollArea>
+                                                        </div>
+                                                    </DialogContent>
+                                                </Dialog>
+                                            </div>
+                                        </FocusContext.Provider>
+                                    </div>
+                                    {movie?.tagline && (
+                                        <p className="max-w-full leading-8 italic text-foreground">
+                                            {movie?.tagline}
+                                        </p>
+                                    )}
+                                    <div className="flex *:max-w-2xl gap-6 justify-center">
+                                        <div className="flex flex-col items-center justify-center gap-5">
+                                            <p className="line-clamp-2 max-w-full leading-8 text-foreground">
+                                                {movie?.overview}
+                                            </p>
+                                        </div>
+                                        <div className="col-start-3 flex flex-col gap-2 self-center">
+                                            {directors.length > 0 && (
+                                                <div>
+                                                    <span className="opacity-50">Directed by </span>
+                                                    {directors
+                                                        .slice(0, Math.min(3, directors.length))
+                                                        .map((d) => d.name)
+                                                        .join(' • ')}
+                                                </div>
+                                            )}
+                                            {(movie?.cast || []).length > 0 && (
+                                                <div>
+                                                    <span className="opacity-50">Starring </span>
+                                                    {movie?.cast
+                                                        .slice(0, Math.min(3, movie?.cast.length))
+                                                        .map((d) => d.name)
+                                                        .join(', ')}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            </motion.div>
+                        }
+                    </AnimatePresence>
+                </motion.div>
+
+                {/* Bottom Section: Top Cast & Details (deferred until transition completes) */}
+                <div className='*:max-w-500 *:mx-auto min-h-[20%] translate-z-0 -translate-y-1'>
+                    {isReady && (
+                        <div className="px-16 pb-20 pt-6 snap-start animate-in fade-in">
+                            {/* Chapters Carousel */}
+                            <ChaptersSection
+                                chapters={movie?.media_files?.[0]?.chapters || []}
+                                titleId={id}
+                                mediaFileId={movie?.media_files?.[0]?.id}
+                                fromTrigger={fromTrigger}
+                            />
+
+                            {/* Cast Carousel */}
+                            {(movie?.cast || []).length > 0 && (
+                                <div className="mb-12">
+                                    <div className="mb-6 flex items-center justify-between">
+                                        <div>
+                                            <h2 className="text-2xl font-bold tracking-tight text-white">Cast</h2>
+                                        </div>
+                                    </div>
+
+                                    <div className={cn(
+                                        "relative",
+                                    )}>
+                                        <Carousel opts={{ align: 'start', dragFree: true }} className="w-full">
+                                            <CarouselContent className="ml-4 py-3">
+                                                {movie?.cast.slice(0, 24).map((member) => (
+                                                    <CarouselItem
+                                                        key={member.id}
+                                                        className="basis-36 pl-4 sm:basis-40 md:basis-44"
+                                                    >
+                                                        <div className="group flex flex-col" tabIndex={0}>
+                                                            <div className="relative aspect-2/3 w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-md transition-all duration-300 group-hover:scale-105 group-hover:border-zinc-700">
+                                                                {member.profile_url ? (
+                                                                    <img
+                                                                        src={member.profile_url}
+                                                                        alt={member.name}
+                                                                        className="h-full w-full object-cover transition-opacity duration-300"
+                                                                        loading="lazy"
+                                                                    />
+                                                                ) : (
+                                                                    <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 text-zinc-600">
+                                                                        <User className="h-10 w-10 stroke-1 text-zinc-500" />
+                                                                        <span className="mt-2 px-2 text-center text-xs text-zinc-500">
+                                                                            No Photo
+                                                                        </span>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                            <div className="mt-2.5 px-0.5">
+                                                                <p className="truncate text-sm font-medium text-zinc-100 transition-colors group-hover:text-amber-400">
+                                                                    {member.name}
+                                                                </p>
+                                                                <p className="truncate text-xs text-zinc-400">
+                                                                    {member.character}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    </CarouselItem>
+                                                ))}
+                                            </CarouselContent>
+                                            <CarouselPrevious className="-left-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
+                                            <CarouselNext className="-right-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
+                                        </Carousel>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Media Sources & MediaInfo Badges */}
+                            {(movie?.media_files || []).length > 0 && (
+                                <div className="mb-12">
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <div>
+                                            <h2 className="text-2xl font-bold tracking-tight text-white">Media Sources</h2>
+                                            <p className="mt-1 text-xs text-zinc-400">
+                                                {(movie?.media_files || []).length} physical file{(movie?.media_files || []).length > 1 ? 's' : ''} mapped to this movie
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-3">
+                                        {(movie?.media_files || []).map((file) => (
+                                            <div
+                                                key={file.id}
+                                                tabIndex={0}
+                                                className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-4 transition-colors hover:border-zinc-700"
+                                            >
+                                                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate font-semibold text-zinc-200 text-sm">
+                                                            {file.file_name}
+                                                        </p>
+                                                        <p className="truncate font-mono text-xs text-zinc-500 mt-0.5">
+                                                            {file.file_path}
+                                                        </p>
+                                                    </div>
+                                                    <span className="shrink-0 font-mono text-xs text-zinc-400">
+                                                        {formatBytes(file.file_size)}
+                                                    </span>
+                                                </div>
+
+                                                {/* Stream Badges */}
+                                                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                                                    {file.resolution_label && (
+                                                        <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-300">
+                                                            {file.resolution_label}
+                                                        </span>
+                                                    )}
+                                                    {file.resolution && (
+                                                        <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
+                                                            {file.resolution}
+                                                        </span>
+                                                    )}
+                                                    {(file.video_codec || []).map((vt) => (
+                                                        <span key={vt.id} className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
+                                                            {vt.codec}
+                                                            {vt.bitrate ? ` • ${(vt.bitrate / 1000000).toFixed(1)} Mbps` : ''}
+                                                        </span>
+                                                    ))}
+                                                    {file.hdr_format && file.hdr_format !== 'SDR' && (
+                                                        <span className="rounded-md border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300">
+                                                            {file.hdr_format}
+                                                        </span>
+                                                    )}
+                                                    {(file.audio_codec || []).map((at) => (
+                                                        <span key={at.id} className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-300">
+                                                            {at.codec} {at.channels ? `(${at.channels})` : ''}
+                                                            {at.bitrate ? ` • ${(at.bitrate / 1000).toFixed(0)} kbps` : ''}
+                                                        </span>
+                                                    ))}
+                                                    {file.duration_seconds ? (
+                                                        <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs text-zinc-400">
+                                                            {formatDuration(file.duration_seconds)}
+                                                        </span>
+                                                    ) : null}
+                                                    <span className="rounded-md border border-zinc-700/60 bg-zinc-800/60 px-2 py-0.5 text-xs uppercase text-zinc-400">
+                                                        {file.extension}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Raw JSON Debug/Inspector */}
+                            {
+                                false &&
+                                <details className="rounded-xl border border-zinc-800/60 bg-zinc-950/60 p-4">
+                                    <summary className="cursor-pointer text-xs font-mono text-zinc-500 hover:text-zinc-300">
+                                        Raw Movie Metadata (Click to expand)
+                                    </summary>
+                                    <pre className="mt-3 max-h-96 overflow-auto text-xs text-zinc-400">
+                                        {JSON.stringify(movie, null, 2)}
+                                    </pre>
+                                </details>
+                            }
+                        </div>
+                    )}
+                </div>
+            </motion.div>
         </div>
     </FocusContext.Provider>
 }

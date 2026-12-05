@@ -70,7 +70,7 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createFileRoute('/play')({
   validateSearch: playSearchSchema,
-  shouldReload: false,
+  gcTime: 0,
   beforeLoad: ({ search }) => {
     return { search }
   },
@@ -1765,15 +1765,13 @@ function RouteComponent() {
         handleBack()
       } else if (e.key === 'ArrowLeft' || keyCode === 37) {
         const activeKey = getCurrentFocusKey()
-        // If not on an element that shifts focus to left (e.g. on Play, Mute, Back, or unfocused)
-        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE' || activeKey === 'PLAYER_MUTE' || activeKey === 'PLAYER_BACK') {
+        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
           seekRelative(-10)
         }
       } else if (e.key === 'ArrowRight' || keyCode === 39) {
         const activeKey = getCurrentFocusKey()
-        // If not on an element that shifts focus to right (e.g. on Play, Fullscreen, Back, or unfocused)
-        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE' || activeKey === 'PLAYER_FULLSCREEN' || activeKey === 'PLAYER_BACK') {
+        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
           seekRelative(10)
         }

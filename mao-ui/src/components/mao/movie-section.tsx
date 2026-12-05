@@ -7,7 +7,7 @@ import { ChevronRight } from "lucide-react"
 import { Carousel, CarouselContent, CarouselItem } from "#components/ui/carousel"
 import { cn } from "cn"
 import { MovieItem } from "./movie-item"
-import { useEffect } from "react"
+import { memo, useEffect } from "react"
 
 interface HomeMovieSectionProps {
     title: string
@@ -84,7 +84,7 @@ function ViewMoreCard({
     )
 }
 
-export function MovieSection({
+export const MovieSection = memo(function MovieSection({
     title,
     icon,
     movies,
@@ -183,4 +183,4 @@ export function MovieSection({
             </section>
         </FocusContext.Provider>
     )
-}
+})

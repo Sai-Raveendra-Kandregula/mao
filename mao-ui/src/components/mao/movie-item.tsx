@@ -3,7 +3,7 @@ import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { Film, Star } from "lucide-react"
 import { useFocusable } from "#lib/spatial-navigation"
-import { useEffect, useRef } from "react"
+import { memo, useEffect, useRef } from "react"
 import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
@@ -29,7 +29,7 @@ export function clearMovieItemClick() {
     lastMovieClick = null
 }
 
-export function MovieItem({
+export const MovieItem = memo(function MovieItem({
     movie,
     index: _index,
     onHoverMovie,
@@ -176,4 +176,4 @@ export function MovieItem({
             }
         </MotionLink>
     )
-}
+})

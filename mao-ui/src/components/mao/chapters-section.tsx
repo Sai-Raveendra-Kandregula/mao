@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { PlayIcon } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
@@ -13,7 +14,7 @@ interface ChapterCardProps {
     fromTrigger?: string
 }
 
-function ChapterCard({ chapter, titleId, mediaFileId, fromTrigger }: ChapterCardProps) {
+const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, fromTrigger }: ChapterCardProps) {
     const navigate = useNavigate()
 
     const handlePlayChapter = () => {
@@ -91,7 +92,7 @@ function ChapterCard({ chapter, titleId, mediaFileId, fromTrigger }: ChapterCard
             </button>
         </CarouselItem>
     )
-}
+})
 
 interface ChaptersSectionProps {
     chapters: ChapterInfo[]
@@ -100,11 +101,11 @@ interface ChaptersSectionProps {
     fromTrigger?: string
 }
 
-export function ChaptersSection({ chapters, titleId, mediaFileId, fromTrigger }: ChaptersSectionProps) {
+export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId, mediaFileId, fromTrigger }: ChaptersSectionProps) {
     if (!chapters || chapters.length === 0) return null
 
     return (
-        <div className="mb-12">
+        <div className="mb-12 [content-visibility:auto] [contain-intrinsic-size:auto_280px]">
             <div className="mb-6 flex items-center justify-between">
                 <div>
                     <h2 className="text-2xl font-bold tracking-tight text-white">Chapters</h2>
@@ -130,4 +131,4 @@ export function ChaptersSection({ chapters, titleId, mediaFileId, fromTrigger }:
             </div>
         </div>
     )
-}
+})

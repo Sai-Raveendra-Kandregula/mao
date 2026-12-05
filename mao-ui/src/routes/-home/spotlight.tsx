@@ -1,7 +1,7 @@
-import { useFocusable, setFocus } from "#lib/spatial-navigation"
+import { useFocusable, setFocus, SpatialFocusGroupContext } from "#lib/spatial-navigation"
 import { useNavigate } from "@tanstack/react-router"
 import { motion } from "motion/react"
-import { useEffect, useRef } from "react"
+import { useContext, useEffect, useRef } from "react"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { useQueryClient } from "@tanstack/react-query"
@@ -45,9 +45,12 @@ export function HeroSpotlight({
         },
     })
 
+    const { focusable: groupFocusable } = useContext(SpatialFocusGroupContext)
+
     useEffect(() => {
+        if (!groupFocusable) return
         focusSelf()
-    }, [focusSelf])
+    }, [focusSelf, groupFocusable])
 
     useEffect(() => {
         if (focused && ref.current) {
