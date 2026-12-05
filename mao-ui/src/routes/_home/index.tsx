@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react'
 import {
   Clock,
@@ -141,17 +141,18 @@ function RouteComponent() {
     }
   }, [isReady, savedScroll])
 
-  // Once rendered, focusable takes charge and restores card focus
+  // Once rendered, focusable takes charge and restores card focus (only when TitlePreview is closed)
+  const { title_id: openTitleId } = useSearch({ from: '/_home' })
   useEffect(() => {
-    if (isReady && savedFocus) {
+    if (isReady && savedFocus && !openTitleId) {
       const timer = setTimeout(() => {
         if (doesFocusableExist(savedFocus)) {
           setFocus(savedFocus)
         }
-      }, 50)
+      }, 5)
       return () => clearTimeout(timer)
     }
-  }, [isReady, savedFocus])
+  }, [isReady, savedFocus, openTitleId])
 
   useEffect(() => {
     setHeaderType('floating')
@@ -171,11 +172,11 @@ function RouteComponent() {
     if (recentlyAdded.length > 0) {
       keys.push('SECTION_RECENTLY_ADDED')
     }
-    if (recentlyReleased.length > 0) {
-      keys.push('SECTION_RECENTLY_RELEASED')
-    }
     if (topRated.length > 0) {
       keys.push('SECTION_TOP_RATED')
+    }
+    if (recentlyReleased.length > 0) {
+      keys.push('SECTION_RECENTLY_RELEASED')
     }
     if (genreMovies.length > 0 || genres.length > 0) {
       keys.push('SECTION_DISCOVER_BY_GENRE')
@@ -185,6 +186,7 @@ function RouteComponent() {
 
   const { ref: homeFocusRef, focusKey: homeFocusKey } = useFocusable({
     focusKey: 'HOME_PAGE',
+    focusable: !openTitleId,
     isFocusBoundary: true,
     focusBoundaryDirections: ['up'],
     saveLastFocusedChild: true,

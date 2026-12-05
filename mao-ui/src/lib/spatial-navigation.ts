@@ -1,6 +1,7 @@
+import { createContext, useContext } from 'react'
 import {
   init,
-  useFocusable,
+  useFocusable as useNoriginFocusable,
   FocusContext,
   setFocus,
   getCurrentFocusKey,
@@ -15,8 +16,25 @@ import {
 import { router } from '../router'
 import { isWebOS } from './platform'
 
+export interface SpatialFocusGroupContextValue {
+  focusable: boolean
+}
+
+export const SpatialFocusGroupContext = createContext<SpatialFocusGroupContextValue>({
+  focusable: true,
+})
+
+export function useFocusable<T = any>(
+  config?: Parameters<typeof useNoriginFocusable<T>>[0]
+) {
+  const { focusable: groupFocusable } = useContext(SpatialFocusGroupContext)
+  return useNoriginFocusable<T>({
+    ...config,
+    focusable: groupFocusable && (config?.focusable ?? true),
+  })
+}
+
 export {
-  useFocusable,
   FocusContext,
   setFocus,
   getCurrentFocusKey,
@@ -231,6 +249,25 @@ export function initSpatialNavigation(): () => void {
           router.navigate({ to: '/library' } as any)
         } else {
           router.navigate({ to: '/' } as any)
+        }
+        return
+      }
+
+      // If TitlePreview modal is open (?title_id=...), close it instead of exiting
+      const currentSearch = (router.state.location?.search || {}) as any
+      if (currentSearch?.title_id) {
+        isNavigatingBack = true
+        if (canGoBackInApp()) {
+          window.history.back()
+        } else {
+          router.navigate({
+            to: currentPath,
+            replace: true,
+            search: (prev: any) => {
+              const { title_id: _tid, fromTrigger: _ft, ...rest } = prev || {}
+              return rest
+            },
+          } as any)
         }
         return
       }

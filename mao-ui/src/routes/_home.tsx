@@ -3,6 +3,7 @@ import { useDocumentTitle } from '#hooks/use-document-title'
 import { AnimatePresence } from 'motion/react'
 import z from 'zod'
 import { TitlePreview } from './_home/-title'
+import { SpatialFocusGroupContext } from '#lib/spatial-navigation'
 
 const qParams = z.object({
     title_id: z.int().optional(),
@@ -20,7 +21,9 @@ function Index() {
   const { title_id } = Route.useSearch()
 
   return <AnimatePresence mode='popLayout'>
-        <Outlet />
+        <SpatialFocusGroupContext.Provider value={{ focusable: !title_id }}>
+          <Outlet />
+        </SpatialFocusGroupContext.Provider>
         {
           title_id && <TitlePreview />
         }

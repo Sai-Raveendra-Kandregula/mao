@@ -1,5 +1,5 @@
 import { useFocusable, setFocus } from "#lib/spatial-navigation"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { useNavigate } from "@tanstack/react-router"
 import { motion } from "motion/react"
 import { useEffect, useRef } from "react"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"

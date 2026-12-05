@@ -632,30 +632,30 @@ function RouteComponent() {
     [chapters]
   )
 
-  const currentChapter = useMemo(
-    () => getChapterAtTime(isSeeking ? seekValue : currentMovieTime),
-    [getChapterAtTime, isSeeking, seekValue, currentMovieTime]
-  )
-
   const seekDisplayChapter = useMemo(
     () => getChapterAtTime(seekValue),
     [getChapterAtTime, seekValue]
   )
-
+  
   // Duration handling: prefer media_file duration_seconds, fallback to movie runtime in seconds
   const fallbackDuration = (activeMediaFile as any)?.duration_seconds || ((movieInfo.data?.runtime || 0) * 60) || 0
   const [duration, setDuration] = useState<number>(fallbackDuration)
   const effectiveDuration = fallbackDuration > 0 ? fallbackDuration : (isFinite(duration) && duration > 0 ? duration : 0)
-
+  
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
-
+  
   const queryClient = useQueryClient()
   const updateProgressMutation = useUpdateWatchProgress()
   const lastReportedTimeRef = useRef(0)
   const currentMovieTimeRef = useRef(currentMovieTime)
   currentMovieTimeRef.current = currentMovieTime
   const reportProgressRef = useRef<((pos: number, force?: boolean, audioId?: number | null, subId?: number | null) => void) | null>(null)
+  
+  const currentChapter = useMemo(
+    () => getChapterAtTime(isSeeking ? seekValue : currentMovieTime),
+    [getChapterAtTime, isSeeking, seekValue, currentMovieTime]
+  )
 
   const reportProgress = useCallback(
     (pos: number, force = false, audioId?: number | null, subId?: number | null) => {
@@ -983,10 +983,12 @@ function RouteComponent() {
       hlsRef.current = hls
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
+        console.error('[HLS Error]', data)
         if (
-          data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
-          data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR ||
-          data.details === Hls.ErrorDetails.BUFFER_APPENDING_ERROR
+          data.fatal &&
+          (data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
+            data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR ||
+            data.details === Hls.ErrorDetails.BUFFER_APPENDING_ERROR)
         ) {
           setPlaybackError({
             title: 'Unsupported Media Format',
@@ -1129,7 +1131,6 @@ function RouteComponent() {
           setStreamStartTime(newSession.start_seconds)
           setCurrentTime(0)
           setPlaybackSession(newSession)
-          reportProgress(startSec, true, selectedAudioTrackId, selectedSubTrackId)
         })
         .catch((err) => {
           if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
@@ -2208,7 +2209,7 @@ function RouteComponent() {
                           </Button>
                           <Dialog open={chaptersDialogOpen} onOpenChange={setChaptersDialogOpen}>
                             <DialogContent
-                              portalContainer={containerRef}
+                              container={containerRef}
                               className="bg-zinc-900 border-zinc-800 text-white max-w-md"
                             >
                               <DialogHeader>

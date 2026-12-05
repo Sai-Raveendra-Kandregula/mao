@@ -1,7 +1,7 @@
 import { PlayIcon } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
-import { useFocusable } from '#lib/spatial-navigation'
+import { useFocusable, setFocus } from '#lib/spatial-navigation'
 import { cn } from 'cn'
 import type { ChapterInfo } from '../../api/generated/types/ChapterInfo'
 import { formatDuration } from '../../utils/time'
@@ -31,6 +31,17 @@ function ChapterCard({ chapter, titleId, mediaFileId, fromTrigger }: ChapterCard
     const { ref, focused } = useFocusable({
         focusKey: `TITLE_CHAPTER_${chapter.index}`,
         onEnterPress: handlePlayChapter,
+        onFocus: () => {
+            ref.current?.focus({ preventScroll: true })
+            ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+        },
+        onArrowPress: (direction) => {
+            if (direction === 'up') {
+                setFocus('TITLE_ACTION_PLAY')
+                return false
+            }
+            return true
+        },
     })
 
     return (

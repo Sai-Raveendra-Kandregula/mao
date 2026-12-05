@@ -6,19 +6,19 @@ import { ArrowLeft, Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw, User } from '
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
 import { ScrollArea } from '#components/ui/scroll-area'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '#components/ui/dialog'
-import { LinkButton } from '#components/linkbutton'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { useFocusable, FocusContext, setFocus } from '#lib/spatial-navigation'
 import { useEffect, useRef, useState } from 'react'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { getMovieWatchProgressQueryOptions } from '../../api/generated/hooks/useGetMovieWatchProgress'
-import { Button } from '#components/ui/button'
 import { formatDuration } from '../../utils/time'
 import { formatBytes } from '../../utils/size'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
 import { ChaptersSection } from '#components/mao/chapters-section'
 import { clearMovieItemClick, shouldAnimateFromMovieItem } from '#components/mao/movie-item'
 import { useQuery } from '@tanstack/react-query'
+import { FocusingButton } from '#components/focus-btn'
+import { useIsWebOS } from '#lib/platform'
 
 
 const viewportHeight = window.innerHeight;
@@ -30,6 +30,8 @@ export function TitlePreview() {
         from: '/_home'
     })
 
+    const isTV = useIsWebOS();
+
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     // Track scroll progress of the modal container
@@ -40,13 +42,15 @@ export function TitlePreview() {
     // Parallax: move image down at half the scroll speed (adjust [0, 500] -> [0, 200] to taste)
     const y = useTransform(scrollY, [0, 500], [0, 200]);
     // Slight scale-up (1.05 to 1.15) prevents empty gaps at the top/bottom edges while translating
-    const scale = useTransform(scrollY, [0, 500], [1.08, 1.18]);
+    const scale = useTransform(scrollY, [0, 500], [1, 1.18]);
     const opacity = useTransform(scrollY, [0, hideHeight], [1, 0]);
     const overlayOpacity = useTransform(scrollY, [hideHeight, hideHeight * 1.01], [1, 0]);
     const filter = useTransform(
         scrollY,
         [0, hideHeight],
-        ['brightness(30%) blur(0px)', 'brightness(30%) blur(10px)']
+        (!isTV ? ['brightness(40%) blur(0px)', 'brightness(40%) blur(10px)'] : 
+            ['brightness(40%)', 'brightness(0%)']
+        )
     );
 
     const id = title_id || 0
@@ -65,6 +69,24 @@ export function TitlePreview() {
 
     const hasSavedProgress = Boolean(progress && !progress.completed && progress.position_seconds > 0)
 
+    const { ref: titleFocusRef, focusKey: titleFocusKey } = useFocusable({
+        focusKey: 'TITLE_PREVIEW',
+        isFocusBoundary: true,
+        trackChildren: true,
+    })
+
+    const handleActionArrowPress = (direction: string) => {
+        if (direction === 'up') {
+            setFocus('TITLE_NAV_BACK')
+            return false
+        }
+        if (direction === 'down') {
+            setFocus('TITLE_CHAPTER_1')
+            return false
+        }
+        return true
+    }
+
     const { ref: actionsRef, focusKey: actionsFocusKey } = useFocusable({
         focusKey: 'TITLE_ACTIONS',
         trackChildren: true,
@@ -77,7 +99,6 @@ export function TitlePreview() {
 
     useDocumentTitle(movie?.title || `Title ${id}`)
 
-    const playButtonRef = useRef<HTMLAnchorElement | null>(null)
     const heroRef = useRef<HTMLDivElement | null>(null)
     const mountTimeRef = useRef(Date.now())
 
@@ -95,55 +116,6 @@ export function TitlePreview() {
         }, 800)
         return () => clearTimeout(timer)
     }, [shouldAnimateLayout])
-
-    const { ref: playFocusRef, focused: playFocused } = useFocusable({
-        focusKey: 'TITLE_ACTION_PLAY',
-        onEnterPress: () => {
-            if (Date.now() - mountTimeRef.current < 400) return
-            navigate({
-                to: '/play',
-                search: { title_id: id, fromTrigger, from_start: false },
-            })
-        },
-        onFocus: () => {
-            const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
-            if (viewport && viewport.scrollTop > 50) {
-                heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-        },
-    })
-
-    const { ref: restartFocusRef, focused: restartFocused } = useFocusable({
-        focusKey: 'TITLE_ACTION_RESTART',
-        focusable: hasSavedProgress,
-        onEnterPress: () => {
-            if (Date.now() - mountTimeRef.current < 400) return
-            navigate({
-                to: '/play',
-                search: { title_id: id, fromTrigger, from_start: true },
-            })
-        },
-        onFocus: () => {
-            const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
-            if (viewport && viewport.scrollTop > 50) {
-                heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-        },
-    })
-
-    const { ref: plusFocusRef, focused: plusFocused } = useFocusable({
-        focusKey: 'TITLE_ACTION_PLUS',
-        onEnterPress: () => {
-            // Future favorite / watchlist action
-        },
-    })
-
-    const { ref: infoFocusRef, focused: infoFocused } = useFocusable({
-        focusKey: 'TITLE_ACTION_INFO',
-        onEnterPress: () => {
-            setInfoOpen(true)
-        },
-    })
 
     const dialogViewportRef = useRef<HTMLDivElement | null>(null)
 
@@ -234,16 +206,27 @@ export function TitlePreview() {
         return null
     }
 
-    return <div
-        className={cn(
-            'fixed top-0 left-0 h-screen w-screen box-border',
-            'z-100',
-            'bg-popover',
-            'transition-[padding] duration-300 ease-out fade-in',
-            "p-0"
-        )}
-    >
-        <Button onClick={() => {
+    return <FocusContext.Provider value={titleFocusKey}>
+        <div
+            ref={titleFocusRef}
+            className={cn(
+                'fixed top-0 left-0 h-screen w-screen box-border',
+                'z-100',
+                'bg-popover',
+                'transition-[padding] duration-300 ease-out fade-in',
+                "p-0"
+            )}
+        >
+        <FocusingButton
+            focusKey='TITLE_NAV_BACK'
+            onArrowPress={(direction) => {
+                if (direction === 'down') {
+                    setFocus('TITLE_ACTION_PLAY')
+                    return false
+                }
+                return true
+            }}
+            onClick={() => {
             if (history.length > 0) {
                 history.back();
             }
@@ -252,7 +235,9 @@ export function TitlePreview() {
                     to: "/"
                 })
             }
-        }} variant={'ghost'} size={'icon-lg'} className={'absolute top-8 left-8 z-100 drop-shadow-lg/75'}> <ArrowLeft className='size-8' /></Button>
+        }} variant={'ghost'} size={'icon-lg'} className={'absolute top-8 left-8 z-100 drop-shadow-lg/75'}> 
+            <ArrowLeft className='size-8' />
+        </FocusingButton>
         <motion.div
             ref={scrollContainerRef}
             layoutId={(!shouldAnimateLayout || isReady) ? undefined : `title-${fromTrigger}-${id}-wrapper`}
@@ -272,7 +257,7 @@ export function TitlePreview() {
                 exit={{ opacity: 0 }}
                 transition={{ type: 'tween', duration: 0.3, ease: 'easeOut' }}
                 // overflow-hidden clips the scaled/translated image cleanly inside the hero bounds
-                className="h-[95%] min-h-0 w-full top-0 left-0 relative overflow-hidden"
+                className="h-[92.5%] min-h-0 w-full top-0 left-0 relative overflow-hidden"
             >
                 {posterUrl ? (
                     <motion.img
@@ -287,7 +272,7 @@ export function TitlePreview() {
                             filter,
                             objectPosition: 'top center',
                         }}
-                        className="object-cover h-full w-full will-change-transform"
+                        className="object-cover h-full w-full max-h-full max-w-full will-change-transform"
                         loading="lazy"
                     />
                 ) : (
@@ -300,7 +285,7 @@ export function TitlePreview() {
                 )}
                 <motion.div
                     style={{ opacity: overlayOpacity }}
-                    className="absolute top-0 h-full w-full bg-linear-to-t from-popover to-30% to-transparent translate-z-0"
+                    className="absolute bottom-0 h-full w-full bg-linear-to-t from-popover to-50% to-transparent translate-z-0"
                 />
                 <AnimatePresence>
                     {
@@ -317,10 +302,10 @@ export function TitlePreview() {
                                 id="title-hero"
                                 data-hero="true"
                                 className={cn(
-                                    'grid h-full max-w-500 mx-auto grid-cols-1 grid-rows-[1fr_auto_auto] gap-10 p-16 snap-start snap-always',
+                                    'grid h-full max-w-500 mx-auto grid-cols-1 items-center grid-rows-[1fr_auto_auto] gap-10 p-16 pb-4 snap-start snap-always',
                                 )}
                             >
-                                <div className="row-start-2 row-end-3">
+                                <div className="row-start-2 row-end-3 flex items-center justify-center">
                                     {logoUrl ? (
                                         <img
                                             alt={movie?.title}
@@ -334,7 +319,7 @@ export function TitlePreview() {
                                     )}
                                 </div>
                                 <div className="row-start-3 space-y-5">
-                                    <div className="flex items-center justify-start gap-2 text-foreground">
+                                    <div className="flex items-center justify-center gap-2 text-foreground">
                                         {movie?.certification && (
                                             <>
                                                 <span className="text-sm px-2 py-px bg-muted border border-foreground text-foreground rounded-sm font-semibold">
@@ -356,7 +341,7 @@ export function TitlePreview() {
                                     </div>
                                     {
                                         movie?.tags && movie?.tags.length > 0 &&
-                                        <div className="flex items-center justify-start gap-2">
+                                        <div className="flex items-center justify-center gap-2">
                                             {
                                                 movie?.tags.map((t) => {
                                                     return (
@@ -367,116 +352,71 @@ export function TitlePreview() {
                                             }
                                         </div>
                                     }
-                                    <div className="grid grid-cols-[62.5%_1fr_auto]">
-                                        <div className="flex flex-col items-start justify-center gap-5">
-                                            {movie?.tagline && (
-                                                <p className="max-w-full leading-8 italic text-foreground">
-                                                    {movie?.tagline}
-                                                </p>
-                                            )}
-                                            <p className="line-clamp-3 max-w-full leading-8 text-foreground">
-                                                {movie?.overview}
-                                            </p>
-                                        </div>
-                                        <div className="col-start-3 flex flex-col gap-2 self-end">
-                                            {directors.length > 0 && (
-                                                <div>
-                                                    <span className="opacity-50">Directed by </span>
-                                                    {directors
-                                                        .slice(0, Math.min(3, directors.length))
-                                                        .map((d) => d.name)
-                                                        .join(' • ')}
-                                                </div>
-                                            )}
-                                            {(movie?.cast || []).length > 0 && (
-                                                <div>
-                                                    <span className="opacity-50">Starring </span>
-                                                    {movie?.cast
-                                                        .slice(0, Math.min(3, movie?.cast.length))
-                                                        .map((d) => d.name)
-                                                        .join(', ')}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
                                     <FocusContext.Provider value={actionsFocusKey}>
                                         <div
                                             ref={actionsRef}
-                                            className="flex items-center justify-start gap-4 *:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105"
+                                            className={
+                                                cn(
+                                                    "flex items-center justify-center gap-4 pt-4",
+                                                    "*:cursor-pointer [&>button]:focus:scale-105 [&>button]:hover:scale-105",
+                                                    "*:scroll-my-4"
+                                                )
+                                            }
                                         >
-                                            <LinkButton
-                                                ref={(el: HTMLAnchorElement | null) => {
-                                                    playFocusRef.current = el
-                                                    playButtonRef.current = el
+                                            <FocusingButton
+                                                focusKey={'TITLE_ACTION_PLAY'}
+                                                focusOnMount
+                                                onArrowPress={handleActionArrowPress}
+                                                onClick={() => {
+                                                    navigate({
+                                                        to: '/play',
+                                                        search: { title_id: id, fromTrigger, from_start: false },
+                                                    })
                                                 }}
-                                                className={cn('text-lg', playFocused && 'ring-2 ring-white scale-105')}
                                                 size={'lg'}
-                                                to='/play'
-                                                search={{ title_id: id, fromTrigger: fromTrigger, from_start: false }}
-                                                onClick={(e) => {
-                                                    // Prevent click event propagation from home screen "More Info" button
-                                                    if (Date.now() - mountTimeRef.current < 400) {
-                                                        e.preventDefault()
-                                                        e.stopPropagation()
-                                                    }
-                                                }}
-                                                onFocus={() => {
-                                                    const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
-                                                    if (viewport && viewport.scrollTop > 50) {
-                                                        heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                                                    }
-                                                }}
+                                                blockScrollPosition={'end'}
                                             >
                                                 <PlayIcon className='fill-current' /> {hasSavedProgress ? 'Continue Watching' : 'Play'}
-                                            </LinkButton>
-                                            {hasSavedProgress && (
-                                                <LinkButton
-                                                    ref={(el: HTMLAnchorElement | null) => {
-                                                        restartFocusRef.current = el
-                                                    }}
-                                                    className={cn('text-lg', restartFocused && 'ring-2 ring-white scale-105')}
-                                                    size={'lg'}
-                                                    variant={'outline'}
-                                                    to='/play'
-                                                    search={{ title_id: id, fromTrigger: fromTrigger, from_start: true }}
-                                                    onClick={(e) => {
-                                                        if (Date.now() - mountTimeRef.current < 400) {
-                                                            e.preventDefault()
-                                                            e.stopPropagation()
-                                                        }
-                                                    }}
-                                                    onFocus={() => {
-                                                        const viewport = heroRef.current?.closest('[data-slot="scroll-area-viewport"]')
-                                                        if (viewport && viewport.scrollTop > 50) {
-                                                            heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                                                        }
-                                                    }}
-                                                >
-                                                    <RotateCcw className="h-5 w-5" /> Watch from Beginning
-                                                </LinkButton>
-                                            )}
-                                            <Button
-                                                ref={plusFocusRef}
+                                            </FocusingButton>
+                                            <FocusingButton
+                                                size={'lg'}
+                                                variant={'outline'}
+                                                focusKey={'TITLE_ACTION_RESTART'}
+                                                className={cn(
+                                                    !hasSavedProgress && "hidden"
+                                                )}
+                                                onArrowPress={handleActionArrowPress}
+                                                onClick={() => {
+                                                    if (Date.now() - mountTimeRef.current < 400) return
+                                                    navigate({
+                                                        to: '/play',
+                                                        search: { title_id: id, fromTrigger, from_start: true },
+                                                    })
+                                                }}
+                                                blockScrollPosition={'end'}
+                                            >
+                                                <RotateCcw className="h-5 w-5" /> Watch from Beginning
+                                            </FocusingButton>
+                                            <FocusingButton
+                                                focusKey={'TITLE_ACTION_PLUS'}
+                                                onArrowPress={handleActionArrowPress}
                                                 size={'icon-lg'}
                                                 variant={'outline'}
-                                                className={cn(plusFocused && 'ring-2 ring-white scale-105 bg-muted text-foreground')}
+                                                blockScrollPosition={'nearest'}
                                             >
                                                 <PlusIcon />
-                                            </Button>
+                                            </FocusingButton>
+                                            <FocusingButton
+                                                focusKey={'TITLE_ACTION_INFO'}
+                                                onArrowPress={handleActionArrowPress}
+                                                size={'icon-lg'}
+                                                variant={'outline'}
+                                                onClick={() => setInfoOpen(true)}
+                                                blockScrollPosition={'end'}
+                                            >
+                                                <InfoIcon />
+                                            </FocusingButton>
                                             <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
-                                                <DialogTrigger
-                                                    render={
-                                                        <Button
-                                                            ref={infoFocusRef}
-                                                            size={'icon-lg'}
-                                                            variant={'outline'}
-                                                            onClick={() => setInfoOpen(true)}
-                                                            className={cn(infoFocused && 'ring-2 ring-white scale-105 bg-muted text-foreground')}
-                                                        >
-                                                            <InfoIcon />
-                                                        </Button>
-                                                    }
-                                                />
                                                 <DialogContent showCloseButton={false} className={'grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted'}>
                                                     <DialogHeader className="shrink min-h-0 p-6">
                                                         <DialogTitle className={'text-2xl font-bold'}>
@@ -576,6 +516,38 @@ export function TitlePreview() {
             <div className='*:max-w-500 *:mx-auto bg-popover min-h-[20%] translate-z-0 -translate-y-1'>
                 {isReady && (
                     <div className="px-16 pb-20 pt-6 snap-start animate-in fade-in">
+                        <div className="flex flex-col *:max-w-2xl gap-6 justify-center text-center">
+                            <div className="flex flex-col self-center items-center justify-center gap-5">
+                                {movie?.tagline && (
+                                    <p className="max-w-full leading-8 italic text-foreground">
+                                        {movie?.tagline}
+                                    </p>
+                                )}
+                                <p className="line-clamp-3 max-w-full leading-8 text-foreground">
+                                    {movie?.overview}
+                                </p>
+                            </div>
+                            <div className="col-start-3 flex flex-col gap-2 self-center">
+                                {directors.length > 0 && (
+                                    <div>
+                                        <span className="opacity-50">Directed by </span>
+                                        {directors
+                                            .slice(0, Math.min(3, directors.length))
+                                            .map((d) => d.name)
+                                            .join(' • ')}
+                                    </div>
+                                )}
+                                {(movie?.cast || []).length > 0 && (
+                                    <div>
+                                        <span className="opacity-50">Starring </span>
+                                        {movie?.cast
+                                            .slice(0, Math.min(3, movie?.cast.length))
+                                            .map((d) => d.name)
+                                            .join(', ')}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
                         {/* Chapters Carousel */}
                         <ChaptersSection
                             chapters={movie?.media_files?.[0]?.chapters || []}
@@ -733,5 +705,6 @@ export function TitlePreview() {
                 )}
             </div>
         </motion.div>
-    </div>
+        </div>
+    </FocusContext.Provider>
 }

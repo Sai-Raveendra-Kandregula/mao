@@ -331,7 +331,7 @@ const RootLayout = () => {
     preferredChildFocusKey: preferredNavKey,
     saveLastFocusedChild: false,
     trackChildren: true,
-    focusable: type !== 'hidden',
+    focusable: type !== 'hidden' && !new URLSearchParams(window.location.search).has('title_id'),
   })
 
   useEffect(() => {
@@ -383,10 +383,9 @@ const RootLayout = () => {
 
   useEffect(() => {
     initNavigationTracking()
-    if (initPlatform()) {
-      const cleanup = initSpatialNavigation()
-      return cleanup
-    }
+    initPlatform()
+    const cleanup = initSpatialNavigation()
+    return cleanup
   }, [])
 
   useEffect(() => {
@@ -404,6 +403,9 @@ const RootLayout = () => {
     if (exitDialogOpen) return
 
     const timer = setTimeout(() => {
+      if (doesFocusableExist('TITLE_PREVIEW') || new URLSearchParams(window.location.search).has('title_id')) {
+        return
+      }
       const cleanPath = pathname.replace(/\/+$/, '') || '/'
       if (cleanPath === '/') {
         const { focusKey: savedFocus } = getSavedHomeScroll()
