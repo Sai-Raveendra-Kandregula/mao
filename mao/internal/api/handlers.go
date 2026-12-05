@@ -195,15 +195,17 @@ func (s *Server) TriggerLibraryScan(c *gin.Context) {
 	}
 
 	var req struct {
-		LibraryID *int `json:"library_id,omitempty"`
+		LibraryID *int  `json:"library_id,omitempty"`
+		Force     *bool `json:"force,omitempty"`
 	}
 	_ = c.ShouldBindJSON(&req)
+	force := req.Force != nil && *req.Force
 
 	go func() {
 		if req.LibraryID != nil && *req.LibraryID > 0 {
-			_ = s.scanner.ScanLibrary(context.Background(), *req.LibraryID)
+			_ = s.scanner.ScanLibraryWithOptions(context.Background(), *req.LibraryID, force)
 		} else {
-			_ = s.scanner.ScanAllLibraries(context.Background())
+			_ = s.scanner.ScanAllLibrariesWithOptions(context.Background(), force)
 		}
 	}()
 
@@ -801,6 +803,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 	updatedAtStr = &uStr
 
 	videoTracks, audioTracks, subtitleTracks := extractTracksFromMediaFile(mf)
+	chapters := extractChaptersFromMediaFile(mf)
 	streamURL := fmt.Sprintf("/api/media/%d/stream", mf.ID)
 	fileTags := mediainfo.DeriveVideoTags(mf)
 
@@ -821,6 +824,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 		AudioTracks:     &audioTracks,
 		SubtitleTracks:  &subtitleTracks,
 		Subtitles:       &subtitleTracks,
+		Chapters:        &chapters,
 		StreamUrl:       &streamURL,
 		Resolution:      ptrOrNil(mf.Resolution),
 		ResolutionLabel: ptrOrNil(mf.ResolutionLabel),
@@ -831,6 +835,32 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 		CreatedAt:       createdAtStr,
 		UpdatedAt:       updatedAtStr,
 	}
+}
+
+func extractChaptersFromMediaFile(mf db.MediaFile) []ChapterInfo {
+	if mf.ChaptersJSON == "" {
+		return nil
+	}
+	var raw []mediainfo.Chapter
+	if err := json.Unmarshal([]byte(mf.ChaptersJSON), &raw); err != nil || len(raw) == 0 {
+		return nil
+	}
+	chapters := make([]ChapterInfo, 0, len(raw))
+	for _, ch := range raw {
+		var thumbPtr *string
+		if ch.ThumbnailURL != "" {
+			t := ch.ThumbnailURL
+			thumbPtr = &t
+		}
+		chapters = append(chapters, ChapterInfo{
+			Index:        ch.Index,
+			Title:        ch.Title,
+			StartSeconds: float32(ch.StartSeconds),
+			EndSeconds:   float32(ch.EndSeconds),
+			ThumbnailUrl: thumbPtr,
+		})
+	}
+	return chapters
 }
 
 func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrackInfo, []SubtitleTrackInfo) {
@@ -1367,6 +1397,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		return
 	}
 
+	chapters := extractChaptersFromMediaFile(*activeMF)
 	resp := PlaybackSessionResponse{
 		StreamId:        session.ID,
 		StreamUrl:       fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
@@ -1376,6 +1407,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		SubtitleTrackId: subTrackIDPtr,
 		StartSeconds:    float32(startSeconds),
 		DurationSeconds: float32(duration),
+		Chapters:        &chapters,
 	}
 
 	c.JSON(http.StatusOK, resp)

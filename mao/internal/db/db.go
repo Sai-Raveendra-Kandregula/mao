@@ -95,6 +95,7 @@ func migrate(db *sql.DB) error {
 		audio_codec TEXT,
 		audio_channels TEXT,
 		duration_seconds INTEGER,
+		chapters_json TEXT,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
@@ -172,6 +173,7 @@ func migrate(db *sql.DB) error {
 	}
 	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN audio_track_id INTEGER NULL;")
 	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN subtitle_track_id INTEGER NULL;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN chapters_json TEXT;")
 	return nil
 }
 
@@ -428,6 +430,7 @@ type MediaFile struct {
 	AudioCodec      string     `json:"audio_codec,omitempty"`
 	AudioChannels   string     `json:"audio_channels,omitempty"`
 	DurationSeconds int        `json:"duration_seconds,omitempty"`
+	ChaptersJSON    string     `json:"chapters_json,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
@@ -438,12 +441,12 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		library_id, file_path, file_name, file_size, extension, mod_time,
 		parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		audio_channels, duration_seconds, updated_at
+		audio_channels, duration_seconds, chapters_json, updated_at
 	) VALUES (
 		?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?,
-		?, ?, CURRENT_TIMESTAMP
+		?, ?, ?, CURRENT_TIMESTAMP
 	)
 	ON CONFLICT(file_path) DO UPDATE SET
 		library_id = excluded.library_id,
@@ -463,6 +466,7 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		audio_codec = excluded.audio_codec,
 		audio_channels = excluded.audio_channels,
 		duration_seconds = excluded.duration_seconds,
+		chapters_json = excluded.chapters_json,
 		updated_at = CURRENT_TIMESTAMP
 	RETURNING id;
 	`
@@ -472,7 +476,7 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		mf.LibraryID, mf.FilePath, mf.FileName, mf.FileSize, mf.Extension, mf.ModTime,
 		mf.ParsedTitle, mf.ParsedYear, mf.MovieID, mf.MatchStatus, mf.MediaInfoJSON,
 		mf.VideoCodec, mf.Resolution, mf.ResolutionLabel, mf.HDRFormat, mf.AudioCodec,
-		mf.AudioChannels, mf.DurationSeconds,
+		mf.AudioChannels, mf.DurationSeconds, mf.ChaptersJSON,
 	).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("failed to upsert media file: %w", err)
@@ -486,7 +490,7 @@ func (d *DB) GetMediaFileByPath(ctx context.Context, path string) (*MediaFile, e
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE file_path = ?`,
 		path,
 	)
@@ -498,7 +502,7 @@ func (d *DB) GetMediaFileByID(ctx context.Context, id int) (*MediaFile, error) {
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE id = ?`,
 		id,
 	)
@@ -510,7 +514,7 @@ func (d *DB) GetMediaFilesForMovie(ctx context.Context, movieID int) ([]MediaFil
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE movie_id = ? ORDER BY file_size DESC`,
 		movieID,
 	)
@@ -542,7 +546,7 @@ func (d *DB) GetUnmatchedMediaFiles(ctx context.Context, limit, offset int) ([]M
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE match_status = 'unmatched'
 		 ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
@@ -560,6 +564,14 @@ func (d *DB) UpdateMediaFileMatch(ctx context.Context, id int, movieID *int, mat
 	_, err := d.conn.ExecContext(ctx,
 		`UPDATE media_files SET movie_id = ?, match_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		movieID, matchStatus, id,
+	)
+	return err
+}
+
+func (d *DB) UpdateMediaFileChapters(ctx context.Context, id int, chaptersJSON string) error {
+	_, err := d.conn.ExecContext(ctx,
+		`UPDATE media_files SET chapters_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		chaptersJSON, id,
 	)
 	return err
 }
@@ -591,13 +603,14 @@ func scanMediaFile(s scannable) (*MediaFile, error) {
 		audioCodec      sql.NullString
 		audioChannels   sql.NullString
 		durationSeconds sql.NullInt64
+		chaptersJSON    sql.NullString
 	)
 
 	err := s.Scan(
 		&mf.ID, &mf.LibraryID, &mf.FilePath, &mf.FileName, &mf.FileSize, &mf.Extension, &mf.ModTime,
 		&parsedTitle, &parsedYear, &movieID, &mf.MatchStatus, &mediainfoJSON,
 		&videoCodec, &resolution, &resolutionLabel, &hdrFormat, &audioCodec,
-		&audioChannels, &durationSeconds, &mf.CreatedAt, &mf.UpdatedAt,
+		&audioChannels, &durationSeconds, &chaptersJSON, &mf.CreatedAt, &mf.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -619,6 +632,9 @@ func scanMediaFile(s scannable) (*MediaFile, error) {
 	}
 	if mediainfoJSON.Valid {
 		mf.MediaInfoJSON = mediainfoJSON.String
+	}
+	if chaptersJSON.Valid {
+		mf.ChaptersJSON = chaptersJSON.String
 	}
 	if videoCodec.Valid {
 		mf.VideoCodec = videoCodec.String

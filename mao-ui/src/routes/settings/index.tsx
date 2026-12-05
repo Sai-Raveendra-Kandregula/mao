@@ -235,8 +235,8 @@ function ManagePage() {
     })
   }
 
-  const handleTriggerScan = () => {
-    triggerScanMutation.mutate({})
+  const handleTriggerScan = (force = false) => {
+    triggerScanMutation.mutate({ body: force ? { force: true } : {} })
   }
 
   const handleSaveConfig = async (e: React.FormEvent) => {
@@ -310,7 +310,7 @@ function ManagePage() {
               variant="outline"
               className="cursor-pointer border-zinc-700 bg-zinc-900/80 hover:border-zinc-500"
               disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
-              onClick={handleTriggerScan}
+              onClick={() => handleTriggerScan(false)}
             >
               <RefreshCw
                 className={cn(
@@ -319,6 +319,22 @@ function ManagePage() {
                 )}
               />
               {scanStatus?.is_scanning ? 'Scanning Filesystem...' : 'Scan All Libraries'}
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              className="cursor-pointer border-zinc-700 bg-zinc-900/80 hover:border-zinc-500"
+              disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
+              onClick={() => handleTriggerScan(true)}
+              title="Re-extract local media metadata and chapters for all files"
+            >
+              <RefreshCw
+                className={cn(
+                  'mr-2 h-4 w-4',
+                  (scanStatus?.is_scanning || triggerScanMutation.isPending) && 'animate-spin text-amber-400',
+                )}
+              />
+              Force Rescan
             </Button>
           </div>
         )}

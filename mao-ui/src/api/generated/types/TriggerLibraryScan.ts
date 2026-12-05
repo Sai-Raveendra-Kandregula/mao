@@ -14,6 +14,11 @@ export type TriggerLibraryScanStatus500 = ErrorResponse;
 
 export type TriggerLibraryScanBody = {
   library_id?: number;
+  /**
+   * @description If true, re-extract local media metadata even if file size and mod time are unchanged
+   * @type boolean | undefined
+   */
+  force?: boolean;
 } | undefined;
 
 export type TriggerLibraryScanOptions = {

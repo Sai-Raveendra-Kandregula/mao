@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { ChapterInfo } from './ChapterInfo'
+
 export type PlaybackSessionResponse = {
   /**
    * @description Unique active HLS stream session ID
@@ -56,4 +58,5 @@ export type PlaybackSessionResponse = {
    * @type number
    */
   duration_seconds: number;
+  chapters?: ChapterInfo[];
 };

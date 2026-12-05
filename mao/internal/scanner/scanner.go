@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -75,6 +76,10 @@ func (s *Scanner) GetStatus() ScanStatus {
 }
 
 func (s *Scanner) ScanAllLibraries(ctx context.Context) error {
+	return s.ScanAllLibrariesWithOptions(ctx, false)
+}
+
+func (s *Scanner) ScanAllLibrariesWithOptions(ctx context.Context, force bool) error {
 	s.mu.Lock()
 	if s.status.IsScanning {
 		s.mu.Unlock()
@@ -102,7 +107,7 @@ func (s *Scanner) ScanAllLibraries(ctx context.Context) error {
 		if !lib.Enabled {
 			continue
 		}
-		if err := s.scanLibraryDir(ctx, lib); err != nil {
+		if err := s.scanLibraryDir(ctx, lib, force); err != nil {
 			log.Printf("[Scanner] Error scanning library %q (%s): %v", lib.Name, lib.Path, err)
 		}
 	}
@@ -111,6 +116,10 @@ func (s *Scanner) ScanAllLibraries(ctx context.Context) error {
 }
 
 func (s *Scanner) ScanLibrary(ctx context.Context, libraryID int) error {
+	return s.ScanLibraryWithOptions(ctx, libraryID, false)
+}
+
+func (s *Scanner) ScanLibraryWithOptions(ctx context.Context, libraryID int, force bool) error {
 	lib, err := s.db.GetLibrary(ctx, libraryID)
 	if err != nil {
 		return err
@@ -137,10 +146,10 @@ func (s *Scanner) ScanLibrary(ctx context.Context, libraryID int) error {
 		s.mu.Unlock()
 	}()
 
-	return s.scanLibraryDir(ctx, *lib)
+	return s.scanLibraryDir(ctx, *lib, force)
 }
 
-func (s *Scanner) scanLibraryDir(ctx context.Context, lib db.Library) error {
+func (s *Scanner) scanLibraryDir(ctx context.Context, lib db.Library, force bool) error {
 	s.mu.Lock()
 	s.status.CurrentLibrary = lib.Name
 	s.mu.Unlock()
@@ -170,7 +179,7 @@ func (s *Scanner) scanLibraryDir(ctx context.Context, lib db.Library) error {
 		default:
 		}
 
-		if err := s.ProcessFile(ctx, lib.ID, filePath); err != nil {
+		if err := s.ProcessFileWithOptions(ctx, lib.ID, filePath, force); err != nil {
 			log.Printf("[Scanner] Error processing file %q: %v", filePath, err)
 		}
 
@@ -185,6 +194,10 @@ func (s *Scanner) scanLibraryDir(ctx context.Context, lib db.Library) error {
 
 // ProcessFile inspects mediainfo, parses candidate title/year, strict-matches TMDB, and upserts in DB
 func (s *Scanner) ProcessFile(ctx context.Context, libraryID int, filePath string) error {
+	return s.ProcessFileWithOptions(ctx, libraryID, filePath, false)
+}
+
+func (s *Scanner) ProcessFileWithOptions(ctx context.Context, libraryID int, filePath string, force bool) error {
 	cleanPath := filepath.Clean(filePath)
 	info, err := os.Stat(cleanPath)
 	if err != nil {
@@ -199,7 +212,7 @@ func (s *Scanner) ProcessFile(ctx context.Context, libraryID int, filePath strin
 	existing, _ := s.db.GetMediaFileByPath(ctx, cleanPath)
 
 	// If file exists, has same size & mod_time, and already has mediainfo, check if we need to do anything
-	if existing != nil && existing.FileSize == fileSize && existing.ModTime.Equal(modTime) && existing.VideoCodec != "" {
+	if !force && existing != nil && existing.FileSize == fileSize && existing.ModTime.Equal(modTime) && existing.VideoCodec != "" {
 		if existing.MatchStatus == "matched" || existing.MatchStatus == "ignored" {
 			return nil // Up-to-date and already resolved
 		}
@@ -215,6 +228,7 @@ func (s *Scanner) ProcessFile(ctx context.Context, libraryID int, filePath strin
 		audioChannels   string
 		durationSeconds int
 		rawMediaJSON    string
+		chaptersJSON    string
 	)
 
 	miSummary, err := s.mediaInfo.Inspect(ctx, cleanPath)
@@ -227,6 +241,11 @@ func (s *Scanner) ProcessFile(ctx context.Context, libraryID int, filePath strin
 		audioChannels = miSummary.AudioChannels
 		durationSeconds = miSummary.DurationSeconds
 		rawMediaJSON = miSummary.RawJSON
+		if len(miSummary.Chapters) > 0 {
+			if b, err := json.Marshal(miSummary.Chapters); err == nil {
+				chaptersJSON = string(b)
+			}
+		}
 	} else if err != nil {
 		log.Printf("[Scanner] MediaInfo failed for %q: %v", cleanPath, err)
 	}
@@ -251,6 +270,7 @@ func (s *Scanner) ProcessFile(ctx context.Context, libraryID int, filePath strin
 		AudioCodec:      audioCodec,
 		AudioChannels:   audioChannels,
 		DurationSeconds: durationSeconds,
+		ChaptersJSON:    chaptersJSON,
 	}
 
 	// 3. Match against TMDB
@@ -288,5 +308,20 @@ func (s *Scanner) ProcessFile(ctx context.Context, libraryID int, filePath strin
 		}
 	}
 
-	return s.db.UpsertMediaFile(ctx, mf)
+	if err := s.db.UpsertMediaFile(ctx, mf); err != nil {
+		return err
+	}
+
+	if miSummary != nil && len(miSummary.Chapters) > 0 && mf.ID > 0 {
+		mediaDir := os.Getenv("MEDIA_DIR")
+		if mediaDir == "" {
+			mediaDir = "./data/media"
+		}
+		updatedChapters := mediainfo.ExtractChapterThumbnails(ctx, cleanPath, miSummary.Chapters, mediaDir, mf.ID, force)
+		if b, err := json.Marshal(updatedChapters); err == nil {
+			_ = s.db.UpdateMediaFileChapters(ctx, mf.ID, string(b))
+		}
+	}
+
+	return nil
 }

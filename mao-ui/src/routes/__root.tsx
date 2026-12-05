@@ -15,6 +15,8 @@ import {
   DialogFooter,
 } from '#components/ui/dialog'
 import { useGetUnmatchedMedia } from '../api/generated/hooks/useGetUnmatchedMedia'
+import { useGetScanStatus } from '../api/generated/hooks/useGetScanStatus'
+import { RefreshCw } from 'lucide-react'
 import { initPlatform, isWebOS } from '../lib/platform'
 import { useAuth } from '../context/auth'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
@@ -306,6 +308,12 @@ const RootLayout = () => {
     { query: { limit: 1 } },
     { query: { enabled: showManage } }
   )
+  const { data: scanStatus } = useGetScanStatus({
+    query: {
+      enabled: showManage,
+      refetchInterval: (query) => (query.state.data?.is_scanning ? 1500 : 8000),
+    },
+  })
   const totalUnmatched = unmatchedData?.total || 0
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
 
@@ -457,6 +465,9 @@ const RootLayout = () => {
                 className="relative inline-flex items-center gap-1.5"
               >
                 <span>Manage</span>
+                {scanStatus?.is_scanning && (
+                  <RefreshCw className="size-3.5 animate-spin text-amber-400" />
+                )}
                 {totalUnmatched > 0 && (
                   <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-zinc-950">
                     {totalUnmatched}

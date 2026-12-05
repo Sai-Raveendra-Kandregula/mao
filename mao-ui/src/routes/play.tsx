@@ -26,6 +26,7 @@ const playSearchSchema = z.object({
   audio: z.coerce.number().optional(),
   sub: z.coerce.number().optional(),
   from_start: z.coerce.boolean().optional(),
+  start_at: z.coerce.number().optional(),
   fromTrigger: z.string().optional(),
 })
 
@@ -81,6 +82,7 @@ export const Route = createFileRoute('/play')({
     if (search?.mediaId) body.media_file_id = Number(search.mediaId)
     if (search?.audio !== undefined) body.audio_track_id = Number(search.audio)
     if (search?.sub !== undefined) body.subtitle_track_id = Number(search.sub)
+    if (search?.start_at !== undefined) body.start_seconds = Number(search.start_at)
 
     const session = await createPlaybackSession({
       path: { id: title_id },
@@ -581,7 +583,8 @@ function RouteComponent() {
   const [audioDialogOpen, setAudioDialogOpen] = useState(false)
   const [subtitleDialogOpen, setSubtitleDialogOpen] = useState(false)
   const [versionDialogOpen, setVersionDialogOpen] = useState(false)
-  const isDialogOpen = audioDialogOpen || subtitleDialogOpen || versionDialogOpen
+  const [chaptersDialogOpen, setChaptersDialogOpen] = useState(false)
+  const isDialogOpen = audioDialogOpen || subtitleDialogOpen || versionDialogOpen || chaptersDialogOpen
 
   // Keep isPlayingRef in sync with isPlaying
   useEffect(() => {
@@ -613,6 +616,31 @@ function RouteComponent() {
   selectedAudioTrackIdRef.current = selectedAudioTrackId
   const selectedSubTrackIdRef = useRef(selectedSubTrackId)
   selectedSubTrackIdRef.current = selectedSubTrackId
+
+  const chapters = useMemo(
+    () => playbackSession.chapters ?? activeMediaFile?.chapters ?? [],
+    [playbackSession.chapters, activeMediaFile?.chapters]
+  )
+
+  const getChapterAtTime = useCallback(
+    (t: number) => {
+      for (let i = chapters.length - 1; i >= 0; i--) {
+        if (t >= chapters[i].start_seconds) return chapters[i]
+      }
+      return chapters[0] ?? null
+    },
+    [chapters]
+  )
+
+  const currentChapter = useMemo(
+    () => getChapterAtTime(isSeeking ? seekValue : currentMovieTime),
+    [getChapterAtTime, isSeeking, seekValue, currentMovieTime]
+  )
+
+  const seekDisplayChapter = useMemo(
+    () => getChapterAtTime(seekValue),
+    [getChapterAtTime, seekValue]
+  )
 
   // Duration handling: prefer media_file duration_seconds, fallback to movie runtime in seconds
   const fallbackDuration = (activeMediaFile as any)?.duration_seconds || ((movieInfo.data?.runtime || 0) * 60) || 0
@@ -1341,6 +1369,19 @@ function RouteComponent() {
     },
   })
 
+  const { ref: chaptersFocusRef, focused: chaptersFocused } = useFocusable({
+    focusKey: 'PLAYER_CHAPTERS',
+    focusable: chapters.length > 0,
+    onEnterPress: () => setChaptersDialogOpen(true),
+    onArrowPress: (direction) => {
+      if (direction === 'up') {
+        setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
   const { ref: fullscreenFocusRef, focused: fullscreenFocused } = useFocusable({
     focusKey: 'PLAYER_FULLSCREEN',
     onEnterPress: toggleFullscreen,
@@ -1999,41 +2040,63 @@ function RouteComponent() {
                       >
                         {isPlaying ? <Pause className="fill-current" /> : <Play className="fill-current" />}
                       </Button>
-                      <Slider
-                        step={10}
-                        value={[isSeeking ? seekValue : currentMovieTime]}
-                        max={effectiveDuration > 0 ? effectiveDuration : 100}
-                        thumbContent={
-                          isSeeking ? (
-                            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
-                              <div className="px-2.5 py-1 rounded bg-black/90 text-white font-mono text-xs tabular-nums shadow-lg border border-white/20 whitespace-nowrap">
-                                {formatTime(seekValue)}
+                      <div className="relative flex-1 flex items-center">
+                        <Slider
+                          step={10}
+                          value={[isSeeking ? seekValue : currentMovieTime]}
+                          max={effectiveDuration > 0 ? effectiveDuration : 100}
+                          thumbContent={
+                            isSeeking ? (
+                              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
+                                <div className="px-2.5 py-1 rounded bg-black/90 text-white font-mono text-xs tabular-nums shadow-lg border border-white/20 whitespace-nowrap flex flex-col items-center gap-0.5">
+                                  {seekDisplayChapter && (
+                                    <span className="font-sans text-[11px] text-white/75 max-w-48 truncate">
+                                      {seekDisplayChapter.title}
+                                    </span>
+                                  )}
+                                  <span>{formatTime(seekValue)}</span>
+                                </div>
+                                <div className="w-0 h-0 border-x-4 border-x-transparent border-t-4 border-t-black/90" />
                               </div>
-                              <div className="w-0 h-0 border-x-4 border-x-transparent border-t-4 border-t-black/90" />
-                            </div>
-                          ) : null
-                        }
-                        onValueChange={(val, details) => {
-                          if (!details || details.reason === 'none') return
-                          const raw = Array.isArray(val) ? val[0] : val
-                          const v = Math.round(raw / 10) * 10
-                          if (!isSeekingRef.current) {
-                            const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
-                            wasPlayingBeforeSeekRef.current = wasPlaying
-                            if (wasPlaying && videoRef.current) {
-                              videoRef.current.pause()
-                            }
+                            ) : null
                           }
-                          setIsSeeking(true)
-                          isSeekingRef.current = true
-                          setSeekValue(v)
-                        }}
-                        onValueCommitted={(val) => {
-                          const raw = Array.isArray(val) ? val[0] : val
-                          const v = Math.round(raw / 10) * 10
-                          seekTo(v)
-                        }}
-                      />
+                          onValueChange={(val, details) => {
+                            if (!details || details.reason === 'none') return
+                            const raw = Array.isArray(val) ? val[0] : val
+                            const v = Math.round(raw / 10) * 10
+                            if (!isSeekingRef.current) {
+                              const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
+                              wasPlayingBeforeSeekRef.current = wasPlaying
+                              if (wasPlaying && videoRef.current) {
+                                videoRef.current.pause()
+                              }
+                            }
+                            setIsSeeking(true)
+                            isSeekingRef.current = true
+                            setSeekValue(v)
+                          }}
+                          onValueCommitted={(val) => {
+                            const raw = Array.isArray(val) ? val[0] : val
+                            const v = Math.round(raw / 10) * 10
+                            seekTo(v)
+                          }}
+                        />
+                        {effectiveDuration > 0 && chapters.length > 0 && (
+                          <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5">
+                            {chapters.map((ch) => {
+                              if (ch.start_seconds <= 0 || ch.start_seconds >= effectiveDuration) return null
+                              const leftPct = (ch.start_seconds / effectiveDuration) * 100
+                              return (
+                                <div
+                                  key={ch.index}
+                                  className="absolute top-0 bottom-0 w-0.5 bg-white/70 rounded-full"
+                                  style={{ left: `${leftPct}%` }}
+                                />
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
                       <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
                         {formatTime(isSeeking ? seekValue : currentMovieTime)} / {formatTime(effectiveDuration)}
                       </span>
@@ -2127,6 +2190,58 @@ function RouteComponent() {
                         selectedSubTrackId={selectedSubTrackId}
                         onSelect={handleSelectSubtitle}
                       />
+
+                      {chapters.length > 0 && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            ref={(el: HTMLButtonElement | null) => {
+                              chaptersFocusRef.current = el
+                            }}
+                            onClick={() => setChaptersDialogOpen(true)}
+                            className={cn(
+                              "cursor-pointer transition-all max-w-56 truncate",
+                              chaptersFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
+                            )}
+                          >
+                            {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
+                          </Button>
+                          <Dialog open={chaptersDialogOpen} onOpenChange={setChaptersDialogOpen}>
+                            <DialogContent
+                              portalContainer={containerRef}
+                              className="bg-zinc-900 border-zinc-800 text-white max-w-md"
+                            >
+                              <DialogHeader>
+                                <DialogTitle>Chapters</DialogTitle>
+                              </DialogHeader>
+                              <div className="max-h-80 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                                {chapters.map((ch) => {
+                                  const isActive = currentChapter?.index === ch.index
+                                  return (
+                                    <Button
+                                      key={ch.index}
+                                      variant={isActive ? 'secondary' : 'ghost'}
+                                      onClick={() => {
+                                        setChaptersDialogOpen(false)
+                                        seekTo(ch.start_seconds)
+                                      }}
+                                      className="justify-between w-full text-left h-auto py-2.5 px-3"
+                                    >
+                                      <span className="flex items-center gap-2.5 min-w-0">
+                                        {isActive ? <Check className="size-4 shrink-0" /> : <span className="w-4 text-xs text-white/50 shrink-0">{ch.index}</span>}
+                                        <span className="truncate">{ch.title}</span>
+                                      </span>
+                                      <span className="font-mono text-xs text-white/60 shrink-0 ml-3">
+                                        {formatTime(ch.start_seconds)}
+                                      </span>
+                                    </Button>
+                                  )
+                                })}
+                              </div>
+                            </DialogContent>
+                          </Dialog>
+                        </>
+                      )}
 
                       <Button
                         ref={(el: HTMLButtonElement | null) => {
