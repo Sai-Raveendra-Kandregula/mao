@@ -53,34 +53,11 @@ function HeaderNavButton({
       }
       navigate({ to: to })
     },
-    onArrowPress: (direction) => {
-      if (direction === 'down') {
-        const cleanPath = (window.location.pathname || '').replace(/\/+$/, '') || '/'
-        if (cleanPath === '/' && doesFocusableExist('HERO_SPOTLIGHT')) {
-          setFocus('HERO_SPOTLIGHT')
-          return false
-        }
-      }
-      return true
-    },
   })
   const matchRoute = useMatchRoute()
   const active = matchRoute({
     to,
   })
-
-  useEffect(() => {
-    if (focused) {
-      const scrollContainer =
-        document.querySelector('[data-slot="scroll-area-viewport"]') ||
-        document.querySelector('main')?.parentElement
-      if (scrollContainer && typeof scrollContainer.scrollTo === 'function') {
-        scrollContainer.scrollTo({ top: 0, behavior: 'smooth' })
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' })
-      }
-    }
-  }, [focused])
 
   return (
     <LinkButton
@@ -331,7 +308,7 @@ const RootLayout = () => {
     preferredChildFocusKey: preferredNavKey,
     saveLastFocusedChild: false,
     trackChildren: true,
-    focusable: type !== 'hidden' && !new URLSearchParams(window.location.search).has('title_id'),
+    focusable: type !== 'hidden' && !new URLSearchParams(window.location.search).has('title_id') && !new URLSearchParams(window.location.search).has('collection_id'),
   })
 
   useEffect(() => {
@@ -403,7 +380,7 @@ const RootLayout = () => {
     if (exitDialogOpen) return
 
     const timer = setTimeout(() => {
-      if (doesFocusableExist('TITLE_PREVIEW') || new URLSearchParams(window.location.search).has('title_id')) {
+      if (doesFocusableExist('TITLE_PREVIEW') || new URLSearchParams(window.location.search).has('title_id') || new URLSearchParams(window.location.search).has('collection_id')) {
         return
       }
       const cleanPath = pathname.replace(/\/+$/, '') || '/'
@@ -439,8 +416,8 @@ const RootLayout = () => {
         ref={headerFocusRef}
         className={cn(
           'grid grid-cols-[1fr_auto_1fr] gap-3',
-          'sticky',
-          type === 'floating' && 'fixed',
+          'relative',
+          type === 'floating' && 'absolute',
           type === 'hidden' && 'hidden',
           'top-0 h-24 px-6 w-full bg-linear-to-b from-black to-transparent z-100'
         )}

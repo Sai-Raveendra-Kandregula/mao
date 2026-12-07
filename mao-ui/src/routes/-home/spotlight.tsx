@@ -1,4 +1,5 @@
 import { useFocusable, setFocus, SpatialFocusGroupContext } from "#lib/spatial-navigation"
+import { getSavedHomeScroll } from "#lib/scroll-memory"
 import { useNavigate } from "@tanstack/react-router"
 import { motion } from "motion/react"
 import { useContext, useEffect, useRef } from "react"
@@ -36,19 +37,14 @@ export function HeroSpotlight({
         onEnterPress: () => {
             handleNavigate()
         },
-        onArrowPress: (direction) => {
-            if (direction === 'up') {
-                setFocus('NAV_HOME')
-                return false
-            }
-            return true
-        },
     })
 
     const { focusable: groupFocusable } = useContext(SpatialFocusGroupContext)
 
     useEffect(() => {
         if (!groupFocusable) return
+        const { focusKey } = getSavedHomeScroll()
+        if (focusKey && focusKey !== 'HERO_SPOTLIGHT') return
         focusSelf()
     }, [focusSelf, groupFocusable])
 
@@ -83,8 +79,8 @@ export function HeroSpotlight({
                     'mb-4 box-border w-full min-h-[75vh] flex flex-col justify-end p-12 relative',
                     'rounded-xl overflow-hidden transition-all duration-200 outline-none',
                     'bg-linear-to-r from-25% from-black via-50% via-black/60 to-85% to-transparent',
-                    focused ? 'ring-4 ring-white' : '',
-                    'ring-2 ring-muted hover:ring-4 hover:ring-white',
+                    'hover:ring-4 hover:ring-white',
+                    focused ? 'ring-4 ring-white' : 'ring-2 ring-muted',
                 )}
             >
                 <div className="absolute -z-1 right-0 top-0 bottom-0 h-full w-3/4">

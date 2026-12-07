@@ -494,7 +494,73 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 		movie.Tags = &tags
 	}
 
+	if cols, err := s.db.GetCollectionsForMovie(c.Request.Context(), id); err == nil && len(cols) > 0 {
+		colSummaries := make([]CollectionSummary, 0, len(cols))
+		for _, col := range cols {
+			colSummaries = append(colSummaries, toCollectionSummary(col))
+		}
+		movie.Collections = &colSummaries
+	}
+
 	c.JSON(http.StatusOK, movie)
+}
+
+func toCollectionSummary(c db.Collection) CollectionSummary {
+	return CollectionSummary{
+		Id:          c.ID,
+		Name:        c.Name,
+		Overview:    ptrOrNil(c.Overview),
+		PosterUrl:   ptrOrNil(c.PosterURL),
+		BackdropUrl: ptrOrNil(c.BackdropURL),
+		MovieCount:  c.MovieCount,
+	}
+}
+
+func (s *Server) ListCollections(c *gin.Context) {
+	cols, err := s.db.ListCollections(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list collections"})
+		return
+	}
+	res := make([]CollectionSummary, 0, len(cols))
+	for _, col := range cols {
+		res = append(res, toCollectionSummary(col))
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (s *Server) GetCollectionById(c *gin.Context, id int) {
+	col, movieIDs, err := s.db.GetCollectionByID(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to load collection"})
+		return
+	}
+	if col == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Collection not found"})
+		return
+	}
+
+	movies := make([]MovieSummary, 0, len(movieIDs))
+	for _, mid := range movieIDs {
+		rawBytes, err := s.db.GetMovieRaw(c.Request.Context(), mid)
+		if err != nil || rawBytes == nil {
+			continue
+		}
+		var m MovieSummary
+		if err := json.Unmarshal(rawBytes, &m); err == nil {
+			movies = append(movies, m)
+		}
+	}
+
+	c.JSON(http.StatusOK, CollectionDetail{
+		Id:          col.ID,
+		Name:        col.Name,
+		Overview:    ptrOrNil(col.Overview),
+		PosterUrl:   ptrOrNil(col.PosterURL),
+		BackdropUrl: ptrOrNil(col.BackdropURL),
+		MovieCount:  col.MovieCount,
+		Movies:      movies,
+	})
 }
 
 func (s *Server) SyncMovieById(c *gin.Context, id int) {
@@ -528,6 +594,14 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 	}
 	tags := mediainfo.DeriveDisplayTags(mfs)
 	movie.Tags = &tags
+
+	if cols, err := s.db.GetCollectionsForMovie(c.Request.Context(), id); err == nil && len(cols) > 0 {
+		colSummaries := make([]CollectionSummary, 0, len(cols))
+		for _, col := range cols {
+			colSummaries = append(colSummaries, toCollectionSummary(col))
+		}
+		movie.Collections = &colSummaries
+	}
 
 	c.JSON(http.StatusOK, movie)
 }
@@ -582,7 +656,11 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		go func() {
 			defer wg.Done()
 			fullLogo := "https://image.tmdb.org/t/p/w500" + fetched.LogoPath
-			lURL, err := s.mediaStore.SaveMovieImage(ctx, fullLogo, id, "logo.png")
+			logoExt := strings.ToLower(filepath.Ext(fetched.LogoPath))
+			if logoExt == "" {
+				logoExt = ".png"
+			}
+			lURL, err := s.mediaStore.SaveMovieImage(ctx, fullLogo, id, "logo"+logoExt)
 			if err == nil {
 				logoURL = lURL
 			}
@@ -746,7 +824,28 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		"crew": crew,
 	}
 
-	return s.db.SaveMovie(ctx, id, rawMap)
+	if err := s.db.SaveMovie(ctx, id, rawMap); err != nil {
+		return err
+	}
+
+	if col := fetched.Detail.BelongsToCollection; col != nil && col.ID > 0 {
+		var colPosterURL, colBackdropURL string
+		if col.PosterPath != "" {
+			if u, err := s.mediaStore.SaveImage(ctx, "https://image.tmdb.org/t/p/w780"+col.PosterPath, fmt.Sprintf("collections/%d/poster.jpg", col.ID)); err == nil {
+				colPosterURL = u
+			}
+		}
+		if col.BackdropPath != "" {
+			if u, err := s.mediaStore.SaveImage(ctx, "https://image.tmdb.org/t/p/w1280"+col.BackdropPath, fmt.Sprintf("collections/%d/backdrop.jpg", col.ID)); err == nil {
+				colBackdropURL = u
+			}
+		}
+		if colID, err := s.db.UpsertTMDBCollection(ctx, col.ID, col.Name, "", colPosterURL, colBackdropURL); err == nil {
+			_ = s.db.AddMovieToCollection(ctx, id, colID, 0)
+		}
+	}
+
+	return nil
 }
 
 // SetupRouter configures Gin router with CORS, static images, OpenAPI validation, and API routes
@@ -765,6 +864,19 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	r.Use(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/images/") {
 			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+			if strings.HasSuffix(c.Request.URL.Path, "/logo.png") {
+				rel := strings.TrimPrefix(c.Request.URL.Path, "/images/")
+				diskPath := filepath.Join(mediaDir, filepath.FromSlash(rel))
+				if f, err := os.Open(diskPath); err == nil {
+					var buf [64]byte
+					n, _ := f.Read(buf[:])
+					_ = f.Close()
+					head := strings.TrimSpace(string(buf[:n]))
+					if strings.HasPrefix(head, "<?xml") || strings.HasPrefix(head, "<svg") {
+						c.Header("Content-Type", "image/svg+xml")
+					}
+				}
+			}
 		}
 		c.Next()
 	})

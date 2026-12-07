@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
-import { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   Clock,
   Calendar,
@@ -30,6 +30,8 @@ import {
 } from '#lib/spatial-navigation'
 import { HeroSpotlight } from '../-home/spotlight'
 import { MovieSection } from '#components/mao/movie-section'
+import { CollectionsSection } from '#components/mao/collections-section'
+import { useListCollections } from '../../api/generated/hooks/useListCollections'
 
 export const Route = createFileRoute('/_home/')({
   component: RouteComponent,
@@ -99,29 +101,11 @@ function RouteComponent() {
     recentlyReleased.length > 0 ||
     topRated.length > 0
 
-  const { scrollTop: savedScroll, focusKey: savedFocus } = getSavedHomeScroll()
+  const { focusKey: savedFocus } = getSavedHomeScroll()
 
   // Offload heavy curated sections from the first paint
   const [isReady, setIsReady] = useState(false)
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
-
-  // Attach ref and restore scroll position immediately before paint
-  const setScrollRef = (el: HTMLDivElement | null) => {
-    scrollContainerRef.current = el
-    if (el && savedScroll > 0) {
-      el.scrollTop = savedScroll
-    }
-  }
-
-  // Restore scroll position synchronously before browser paint
-  useLayoutEffect(() => {
-    if (savedScroll > 0) {
-      const el = scrollContainerRef.current || document.getElementById('home-scroll-container')
-      if (el) {
-        el.scrollTop = savedScroll
-      }
-    }
-  }, [savedScroll])
+  const { data: collectionsData } = useListCollections()
 
   // Mount below-the-fold content right after the first paint
   useEffect(() => {
@@ -131,28 +115,18 @@ function RouteComponent() {
     return () => clearTimeout(timer)
   }, [])
 
-  // Re-verify and maintain scroll position when ready
+  // Once rendered, focusable takes charge and restores card focus (only when TitlePreview and CollectionPreview are closed)
+  const { title_id: openTitleId, collection_id: openCollectionId } = useSearch({ from: '/_home' })
   useEffect(() => {
-    if (isReady && savedScroll > 0) {
-      const el = scrollContainerRef.current || document.getElementById('home-scroll-container')
-      if (el && Math.abs(el.scrollTop - savedScroll) > 5) {
-        el.scrollTop = savedScroll
-      }
-    }
-  }, [isReady, savedScroll])
-
-  // Once rendered, focusable takes charge and restores card focus (only when TitlePreview is closed)
-  const { title_id: openTitleId } = useSearch({ from: '/_home' })
-  useEffect(() => {
-    if (isReady && savedFocus && !openTitleId) {
+    if (isReady && savedFocus && !openTitleId && !openCollectionId) {
       const timer = setTimeout(() => {
         if (doesFocusableExist(savedFocus)) {
           setFocus(savedFocus)
         }
-      }, 5)
+      }, 50)
       return () => clearTimeout(timer)
     }
-  }, [isReady, savedFocus, openTitleId])
+  }, [isReady, savedFocus, openTitleId, openCollectionId, collectionsData])
 
   useEffect(() => {
     setHeaderType('floating')
@@ -178,17 +152,18 @@ function RouteComponent() {
     if (recentlyReleased.length > 0) {
       keys.push('SECTION_RECENTLY_RELEASED')
     }
+    if (collectionsData && collectionsData.length > 0) {
+      keys.push('COLLECTIONS_SECTION')
+    }
     if (genreMovies.length > 0 || genres.length > 0) {
       keys.push('SECTION_DISCOVER_BY_GENRE')
     }
     return keys
-  }, [inProgressList.length, recentlyAdded.length, recentlyReleased.length, topRated.length, genreMovies.length, genres.length])
+  }, [inProgressList.length, recentlyAdded.length, recentlyReleased.length, topRated.length, collectionsData?.length, genreMovies.length, genres.length])
 
   const { ref: homeFocusRef, focusKey: homeFocusKey } = useFocusable({
     focusKey: 'HOME_PAGE',
     focusable: !openTitleId,
-    isFocusBoundary: true,
-    focusBoundaryDirections: ['up'],
     saveLastFocusedChild: true,
     trackChildren: true,
     nextFocusResolver: (direction, currentFocusKey, siblings) => {
@@ -279,6 +254,10 @@ function RouteComponent() {
                   viewMoreSearch={{ sort: 'recently_released' }}
                 />
 
+                {collectionsData && collectionsData.length > 0 && (
+                  <CollectionsSection collections={collectionsData} fromTrigger="home_collection" />
+                )}
+
                 {/* Discover by Genre Section */}
                 <MovieSection
                   title="Discover by Genre"
@@ -317,7 +296,6 @@ function RouteComponent() {
     return (
       <div
         id="home-scroll-container"
-        ref={setScrollRef}
         className={cn(
           "relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scrollbar-none transform-gpu",
         )}
@@ -330,7 +308,6 @@ function RouteComponent() {
   return (
     <ScrollArea
       id="home-scroll-container"
-      viewportRef={setScrollRef}
       viewportClassName="scroll-auto"
       className={cn(
         "relative h-screen w-full overflow-x-hidden text-white",
@@ -443,7 +420,7 @@ function ContinueWatchingSection({ items }: { items: WatchProgressItem[] }) {
             }}
             className="w-full max-w-screen"
           >
-            <CarouselContent className="py-4 overflow-visible first:ml-8 last:mr-8">
+            <CarouselContent className="py-4 overflow-visible first:ml-8 after:block after:w-8 after:shrink-0 lg:after:w-16">
               {items.map((item) => (
                 <ContinueWatchingItem key={`${item.movie_id}-${item.media_file_id}`} item={item} />
               ))}

@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { PlayIcon } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
-import { useFocusable, setFocus } from '#lib/spatial-navigation'
+import { FocusContext, useFocusable } from '#lib/spatial-navigation'
 import { cn } from 'cn'
 import type { ChapterInfo } from '../../api/generated/types/ChapterInfo'
 import { formatDuration } from '../../utils/time'
@@ -35,13 +35,6 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
         onFocus: () => {
             ref.current?.focus({ preventScroll: true })
             ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
-        },
-        onArrowPress: (direction) => {
-            if (direction === 'up') {
-                setFocus('TITLE_ACTION_PLAY')
-                return false
-            }
-            return true
         },
     })
 
@@ -102,10 +95,16 @@ interface ChaptersSectionProps {
 }
 
 export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId, mediaFileId, fromTrigger }: ChaptersSectionProps) {
+    const { ref: sectionFocusRef, focusKey: sectionFocusKey } = useFocusable({
+        focusKey: 'CHAPTERS_SECTION',
+        trackChildren: true,
+    })
+
     if (!chapters || chapters.length === 0) return null
 
     return (
-        <div className="mb-12 [content-visibility:auto] [contain-intrinsic-size:auto_280px]">
+        <FocusContext.Provider value={sectionFocusKey}>
+            <div ref={sectionFocusRef} className="mb-12">
             <div className="mb-6 flex items-center justify-between">
                 <div>
                     <h2 className="text-2xl font-bold tracking-tight text-white">Chapters</h2>
@@ -129,6 +128,7 @@ export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId
                     <CarouselNext className="-right-5 hidden border-zinc-700 bg-zinc-900/90 text-white hover:bg-zinc-800 md:flex" />
                 </Carousel>
             </div>
-        </div>
+            </div>
+        </FocusContext.Provider>
     )
 })

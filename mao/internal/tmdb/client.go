@@ -55,7 +55,13 @@ type RawMovieDetail struct {
 	Status           string               `json:"status"`
 	VoteAverage      float64              `json:"vote_average"`
 	VoteCount        int                  `json:"vote_count"`
-	PosterPath       string               `json:"poster_path"`
+	PosterPath          string `json:"poster_path"`
+	BelongsToCollection *struct {
+		ID           int    `json:"id"`
+		Name         string `json:"name"`
+		PosterPath   string `json:"poster_path"`
+		BackdropPath string `json:"backdrop_path"`
+	} `json:"belongs_to_collection"`
 	BackdropPath     string               `json:"backdrop_path"`
 	OriginalLanguage string               `json:"original_language"`
 	Genres           []struct {
@@ -131,24 +137,29 @@ func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFet
 		return nil, fmt.Errorf("failed to fetch images from TMDB: %w", err)
 	}
 
-	// Pick the best logo (prioritize original language, then english, then first available)
-	var selectedLogoPath string
-	for _, logo := range images.Logos {
-		if logo.Iso6391 != nil && strings.EqualFold(*logo.Iso6391, detail.OriginalLanguage) {
-			selectedLogoPath = logo.FilePath
-			break
-		}
-	}
-	if selectedLogoPath == "" {
+	// Pick the best logo (prioritize original language, then english, then first available; prefer raster over SVG within each tier)
+	pickLogo := func(lang string) string {
+		var svgFallback string
 		for _, logo := range images.Logos {
-			if logo.Iso6391 != nil && strings.EqualFold(*logo.Iso6391, "en") {
-				selectedLogoPath = logo.FilePath
-				break
+			if lang != "" && (logo.Iso6391 == nil || !strings.EqualFold(*logo.Iso6391, lang)) {
+				continue
+			}
+			if !strings.HasSuffix(strings.ToLower(logo.FilePath), ".svg") {
+				return logo.FilePath
+			}
+			if svgFallback == "" {
+				svgFallback = logo.FilePath
 			}
 		}
+		return svgFallback
 	}
-	if selectedLogoPath == "" && len(images.Logos) > 0 {
-		selectedLogoPath = images.Logos[0].FilePath
+
+	selectedLogoPath := pickLogo(detail.OriginalLanguage)
+	if selectedLogoPath == "" {
+		selectedLogoPath = pickLogo("en")
+	}
+	if selectedLogoPath == "" {
+		selectedLogoPath = pickLogo("")
 	}
 
 	return &MovieFetchResult{

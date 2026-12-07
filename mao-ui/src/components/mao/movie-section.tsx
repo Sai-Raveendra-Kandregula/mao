@@ -155,7 +155,7 @@ export const MovieSection = memo(function MovieSection({
                             }}
                             className="w-full max-w-screen"
                         >
-                            <CarouselContent className="py-4 overflow-visible first:ml-8 last:mr-8">
+                            <CarouselContent className="py-4 overflow-visible first:ml-8 after:block after:w-8 after:shrink-0 lg:after:w-16">
                                 {movies.map((movie, index) => (
                                     <CarouselItem
                                         key={movie.id}

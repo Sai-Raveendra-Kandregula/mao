@@ -278,11 +278,9 @@ func ExtractChapterThumbnails(ctx context.Context, filePath string, chapters []C
 		outPath := filepath.Join(outDir, fileName)
 		relURL := fmt.Sprintf("/images/chapters/%d/%s", mediaFileID, fileName)
 
-		if !force {
-			if _, err := os.Stat(outPath); err == nil {
-				ch.ThumbnailURL = relURL
-				continue
-			}
+		if _, err := os.Stat(outPath); err == nil {
+			ch.ThumbnailURL = relURL
+			continue
 		}
 
 		seekSec := ch.StartSeconds

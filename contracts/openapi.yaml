@@ -6,6 +6,42 @@ info:
 servers:
   - url: /
 paths:
+  /api/collections:
+    get:
+      summary: List all collections
+      description: Returns all collections that contain at least one synced movie
+      operationId: listCollections
+      responses:
+        '200':
+          description: List of collections
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CollectionSummary'
+
+  /api/collections/{id}:
+    get:
+      summary: Get collection details
+      description: Returns a collection and all movies belonging to it
+      operationId: getCollectionById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Collection details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionDetail'
+        '404':
+          description: Collection not found
+
   /api/genres:
     get:
       summary: List all distinct movie genres
@@ -1195,6 +1231,45 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MediaFileItem'
+        collections:
+          type: array
+          items:
+            $ref: '#/components/schemas/CollectionSummary'
+
+    CollectionSummary:
+      type: object
+      required:
+        - id
+        - name
+        - movie_count
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        overview:
+          type: string
+          nullable: true
+        poster_url:
+          type: string
+          nullable: true
+        backdrop_url:
+          type: string
+          nullable: true
+        movie_count:
+          type: integer
+
+    CollectionDetail:
+      allOf:
+        - $ref: '#/components/schemas/CollectionSummary'
+        - type: object
+          required:
+            - movies
+          properties:
+            movies:
+              type: array
+              items:
+                $ref: '#/components/schemas/MovieSummary'
 
     Library:
       type: object

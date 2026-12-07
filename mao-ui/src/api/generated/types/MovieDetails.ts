@@ -4,6 +4,7 @@
 */
 
 import type { CastMember } from './CastMember'
+import type { CollectionSummary } from './CollectionSummary'
 import type { CrewMember } from './CrewMember'
 import type { Genre } from './Genre'
 import type { MediaFileItem } from './MediaFileItem'
@@ -38,4 +39,5 @@ export type MovieDetails = {
    */
   stream_url?: string | null;
   media_files?: MediaFileItem[];
+  collections?: CollectionSummary[];
 };

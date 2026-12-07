@@ -38,6 +38,7 @@ export const MovieItem = memo(function MovieItem({
     showRating = false,
     prefetch = false,
     from,
+    saveScrollState = true,
 }: {
     movie: MovieSummary
     index?: number
@@ -47,6 +48,7 @@ export const MovieItem = memo(function MovieItem({
     showRating?: boolean
     prefetch?: boolean
     from: string
+    saveScrollState?: boolean
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -58,14 +60,16 @@ export const MovieItem = memo(function MovieItem({
         const now = Date.now()
         if (now - lastNavRef.current < 400) return
         lastNavRef.current = now
-        const container = document.getElementById('home-scroll-container') ||
-            document.querySelector('[data-slot="scroll-area-viewport"]') ||
-            document.querySelector('main')?.parentElement
-        if (container) {
-            setSavedHomeScroll(container.scrollTop, itemFocusKey)
+        if (saveScrollState) {
+            const container = document.getElementById('home-scroll-container') ||
+                document.querySelector('[data-slot="scroll-area-viewport"]') ||
+                document.querySelector('main')?.parentElement
+            if (container) {
+                setSavedHomeScroll(container.scrollTop, itemFocusKey)
+            }
         }
         markMovieItemClick(movie.id, from)
-        navigate({ to: '.', search: { title_id: movie.id, fromTrigger: from } })
+        navigate({ to: '.', search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
     }
 
     const { ref, focused } = useFocusable({
@@ -96,7 +100,7 @@ export const MovieItem = memo(function MovieItem({
             layoutId={`title-${from}-${movie.id}-wrapper`}
             ref={ref}
             to="."
-            search={{ fromTrigger: from, title_id: movie.id }}
+            search={(prev) => ({ ...prev, fromTrigger: from, title_id: movie.id })}
             onClick={(e) => {
                 e.preventDefault()
                 handleNavigate()

@@ -6,6 +6,7 @@ import { isWebOS } from "#lib/platform"
 type FocusingButtonProps = {
   focusKey: string
   focusOnMount?: boolean
+  focusable?: boolean
   onArrowPress?: (direction: string) => boolean
   blockScrollPosition ?: ScrollLogicalPosition 
 } & ComponentPropsWithoutRef<typeof Button>
@@ -13,6 +14,7 @@ type FocusingButtonProps = {
 export function FocusingButton({
   focusKey,
   focusOnMount = false,
+  focusable = true,
   onArrowPress,
   blockScrollPosition = 'center',
   className,
@@ -20,6 +22,7 @@ export function FocusingButton({
 }: FocusingButtonProps) {
   const { ref, focused, focusSelf } = useFocusable<unknown, HTMLButtonElement>({
     focusKey,
+    focusable,
     onEnterPress: () => {
       ref.current?.click()
     },

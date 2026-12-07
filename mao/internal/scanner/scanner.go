@@ -211,8 +211,25 @@ func (s *Scanner) ProcessFileWithOptions(ctx context.Context, libraryID int, fil
 
 	existing, _ := s.db.GetMediaFileByPath(ctx, cleanPath)
 
-	// If file exists, has same size & mod_time, and already has mediainfo, check if we need to do anything
+	// If file exists, has same size & mod_time, and already has mediainfo, backfill any missing metadata
 	if !force && existing != nil && existing.FileSize == fileSize && existing.ModTime.Equal(modTime) && existing.VideoCodec != "" {
+		if existing.MatchStatus == "matched" && existing.MovieID != nil && s.syncMovie != nil {
+			if cols, err := s.db.GetCollectionsForMovie(ctx, *existing.MovieID); err == nil && len(cols) == 0 {
+				_ = s.syncMovie(ctx, *existing.MovieID)
+			}
+		}
+		if existing.ChaptersJSON == "" {
+			if chapters := mediainfo.ExtractChapters(ctx, cleanPath); len(chapters) > 0 {
+				mediaDir := os.Getenv("MEDIA_DIR")
+				if mediaDir == "" {
+					mediaDir = "./data/media"
+				}
+				updatedChapters := mediainfo.ExtractChapterThumbnails(ctx, cleanPath, chapters, mediaDir, existing.ID, false)
+				if b, err := json.Marshal(updatedChapters); err == nil {
+					_ = s.db.UpdateMediaFileChapters(ctx, existing.ID, string(b))
+				}
+			}
+		}
 		if existing.MatchStatus == "matched" || existing.MatchStatus == "ignored" {
 			return nil // Up-to-date and already resolved
 		}
