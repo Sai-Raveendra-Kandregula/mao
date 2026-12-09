@@ -231,3 +231,21 @@ segment_0001.m4s
 		t.Errorf("expected fallback playlist to have ENDLIST appended when done, got:\n%s", body)
 	}
 }
+
+func TestBuildFfmpegArgs_MKVOnlyFmp4(t *testing.T) {
+	mkvArgs := strings.Join(buildFfmpegArgs(&Session{
+		Dir:      "/tmp/hls",
+		FilePath: "/media/Movie.MKV",
+	}), " ")
+	if !strings.Contains(mkvArgs, "-hls_segment_type fmp4") || !strings.Contains(mkvArgs, "init.mp4") || !strings.Contains(mkvArgs, "segment_%04d.m4s") {
+		t.Fatalf("expected MKV args to use fmp4/init.mp4/m4s, got: %s", mkvArgs)
+	}
+
+	mp4Args := strings.Join(buildFfmpegArgs(&Session{
+		Dir:      "/tmp/hls",
+		FilePath: "/media/Movie.mp4",
+	}), " ")
+	if strings.Contains(mp4Args, "fmp4") || strings.Contains(mp4Args, "init.mp4") || !strings.Contains(mp4Args, "segment_%04d.ts") {
+		t.Fatalf("expected non-MKV args to omit fmp4/init.mp4 and use .ts segments, got: %s", mp4Args)
+	}
+}

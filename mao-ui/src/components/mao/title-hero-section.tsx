@@ -55,6 +55,9 @@ export function TitleHeroSection({
         ...getMovieWatchProgressQueryOptions({ path: { movieId: movie.id } }),
         enabled: showActions && movie.id > 0,
         retry: (failureCount, error) => (error as { status?: number })?.status !== 404 && failureCount < 1,
+        staleTime: 0,
+        gcTime: 0,
+        refetchOnMount: 'always',
     })
 
     const hasSavedProgress = Boolean(progress && !progress.completed && progress.position_seconds > 0)
@@ -231,7 +234,8 @@ export function TitleHeroSection({
                                                 blockScrollPosition="end"
                                             >
                                                 <PlayIcon className="fill-current" />{' '}
-                                                {hasSavedProgress ? 'Continue Watching' : 'Play'}
+                                                {hasSavedProgress ? 'Continue Watching' :
+                                                    (progress?.completed ? 'Watch Again' : 'Play')}
                                             </FocusingButton>
                                             <FocusingButton
                                                 size="lg"

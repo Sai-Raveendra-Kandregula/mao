@@ -22,6 +22,7 @@ import (
 	"mao/internal/db"
 	"mao/internal/media"
 	"mao/internal/mediainfo"
+	"mao/internal/recommendations"
 	"mao/internal/scanner"
 	"mao/internal/stream"
 	"mao/internal/tmdb"
@@ -420,28 +421,74 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 
 	summaries := make([]MovieSummary, 0, len(rows))
 	for _, r := range rows {
-		var img MovieImages
-		if r.ImagesJSON != "" {
-			_ = json.Unmarshal([]byte(r.ImagesJSON), &img)
-		}
-		if img.PosterThumbUrl == nil && img.PosterUrl != nil {
-			if thumb, _ := s.mediaStore.EnsurePosterThumbnail(r.ID); thumb != "" {
-				img.PosterThumbUrl = &thumb
-			} else {
-				img.PosterThumbUrl = img.PosterUrl
-			}
-		}
-		summaries = append(summaries, MovieSummary{
-			Id:          r.ID,
-			Title:       r.Title,
-			Overview:    r.Overview,
-			ReleaseDate: r.ReleaseDate,
-			VoteAverage: ptr(float32(r.VoteAverage)),
-			Images:      img,
-		})
+		summaries = append(summaries, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
 	}
 
 	c.JSON(http.StatusOK, summaries)
+}
+
+func (s *Server) buildMovieSummary(id int, title, overview, releaseDate string, voteAverage float64, imagesJSON string) MovieSummary {
+	var img MovieImages
+	if imagesJSON != "" {
+		_ = json.Unmarshal([]byte(imagesJSON), &img)
+	}
+	if img.PosterThumbUrl == nil && img.PosterUrl != nil {
+		if thumb, _ := s.mediaStore.EnsurePosterThumbnail(id); thumb != "" {
+			img.PosterThumbUrl = &thumb
+		} else {
+			img.PosterThumbUrl = img.PosterUrl
+		}
+	}
+	return MovieSummary{
+		Id:          id,
+		Title:       title,
+		Overview:    overview,
+		ReleaseDate: releaseDate,
+		VoteAverage: ptr(float32(voteAverage)),
+		Images:      img,
+	}
+}
+
+func (s *Server) GetRecommendedMovies(c *gin.Context, params GetRecommendedMoviesParams) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusOK, RecommendedMoviesResponse{
+			Recommended: []MovieSummary{},
+			WatchAgain:  []MovieSummary{},
+		})
+		return
+	}
+
+	limit := 15
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+		if limit > 50 {
+			limit = 50
+		}
+	}
+
+	res, err := recommendations.RecommendForProfile(c.Request.Context(), s.db, profile.ID, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to compute movie recommendations",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	recommended := make([]MovieSummary, 0, len(res.Recommended))
+	for _, r := range res.Recommended {
+		recommended = append(recommended, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+	watchAgain := make([]MovieSummary, 0, len(res.WatchAgain))
+	for _, r := range res.WatchAgain {
+		watchAgain = append(watchAgain, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+
+	c.JSON(http.StatusOK, RecommendedMoviesResponse{
+		Recommended: recommended,
+		WatchAgain:  watchAgain,
+	})
 }
 
 func (s *Server) GetMovieById(c *gin.Context, id int) {
@@ -1486,6 +1533,23 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		startSeconds = 0
 	} else if savedProgress != nil && !savedProgress.Completed && savedProgress.PositionSeconds > 0 {
 		startSeconds = float64(savedProgress.PositionSeconds)
+	}
+
+	ext := strings.ToLower(filepath.Ext(activeMF.FilePath))
+	if ext != ".mkv" && ext != ".mp4" && ext != ".m4v" {
+		chapters := extractChaptersFromMediaFile(*activeMF)
+		c.JSON(http.StatusOK, PlaybackSessionResponse{
+			StreamId:        fmt.Sprintf("direct_%d_%d", id, activeMF.ID),
+			StreamUrl:       fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
+			MovieId:         id,
+			MediaFileId:     activeMF.ID,
+			AudioTrackId:    audioTrackIDPtr,
+			SubtitleTrackId: subTrackIDPtr,
+			StartSeconds:    float32(startSeconds),
+			DurationSeconds: float32(duration),
+			Chapters:        &chapters,
+		})
+		return
 	}
 
 	clientKey := getClientKey(c)

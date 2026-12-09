@@ -131,6 +131,7 @@ func migrate(db *sql.DB) error {
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	INSERT OR IGNORE INTO server_config (key, value) VALUES ('completion_threshold_percent', '90');
+	INSERT OR IGNORE INTO server_config (key, value) VALUES ('watch_again_cooldown_days', '7');
 
 	-- User accounts table
 	CREATE TABLE IF NOT EXISTS users (
@@ -186,6 +187,26 @@ func migrate(db *sql.DB) error {
 		PRIMARY KEY (profile_id, movie_id)
 	);
 	CREATE INDEX IF NOT EXISTS idx_watch_progress_profile ON watch_progress(profile_id, updated_at DESC);
+
+	-- Profile-scoped watch history sessions table
+	CREATE TABLE IF NOT EXISTS watch_history (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+		media_file_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+		started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		last_watched_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		position_seconds INTEGER NOT NULL DEFAULT 0,
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		completed BOOLEAN NOT NULL DEFAULT 0
+	);
+	CREATE INDEX IF NOT EXISTS idx_watch_history_profile_recent ON watch_history(profile_id, last_watched_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_watch_history_profile_movie ON watch_history(profile_id, movie_id, last_watched_at DESC);
+
+	INSERT INTO watch_history (profile_id, movie_id, media_file_id, started_at, last_watched_at, position_seconds, duration_seconds, completed)
+	SELECT profile_id, movie_id, media_file_id, updated_at, updated_at, position_seconds, duration_seconds, completed
+	FROM watch_progress
+	WHERE NOT EXISTS (SELECT 1 FROM watch_history);
 	`
 	_, err := db.Exec(schema)
 	if err != nil {
@@ -839,6 +860,95 @@ func scanMediaFiles(rows *sql.Rows) ([]MediaFile, error) {
 		if mf != nil {
 			results = append(results, *mf)
 		}
+	}
+	return results, rows.Err()
+}
+
+// MovieRecommendationRow holds movie summary and content features used by the recommendation engine.
+type MovieRecommendationRow struct {
+	ID           int
+	Title        string
+	Overview     string
+	ReleaseDate  string
+	VoteAverage  float64
+	ImagesJSON   string
+	CollectionID *int
+	Genres       []string
+	Directors    []string
+	TopCast      []string
+}
+
+// ListMoviesForRecommendation returns all cached movies with extracted metadata features.
+func (d *DB) ListMoviesForRecommendation(ctx context.Context) ([]MovieRecommendationRow, error) {
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT m.id, COALESCE(m.title, ''), COALESCE(m.overview, ''), COALESCE(m.release_date, ''), COALESCE(m.data->>'vote_average', 0), m.data->'images',
+		       (SELECT mc.collection_id FROM movie_collections mc WHERE mc.movie_id = m.id LIMIT 1), m.data
+		FROM movies m
+		ORDER BY m.created_at DESC, m.id DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type movieFeatureJSON struct {
+		Genres []struct {
+			Name string `json:"name"`
+		} `json:"genres"`
+		Cast []struct {
+			Name string `json:"name"`
+		} `json:"cast"`
+		Crew []struct {
+			Name string `json:"name"`
+			Job  string `json:"job"`
+		} `json:"crew"`
+	}
+
+	var results []MovieRecommendationRow
+	for rows.Next() {
+		var r MovieRecommendationRow
+		var voteAvg sql.NullFloat64
+		var imagesJSON sql.NullString
+		var collectionID sql.NullInt64
+		var rawData string
+		if err := rows.Scan(&r.ID, &r.Title, &r.Overview, &r.ReleaseDate, &voteAvg, &imagesJSON, &collectionID, &rawData); err != nil {
+			return nil, err
+		}
+		if voteAvg.Valid {
+			r.VoteAverage = voteAvg.Float64
+		}
+		if imagesJSON.Valid {
+			r.ImagesJSON = imagesJSON.String
+		}
+		if collectionID.Valid {
+			cid := int(collectionID.Int64)
+			r.CollectionID = &cid
+		}
+
+		var feat movieFeatureJSON
+		if rawData != "" && json.Unmarshal([]byte(rawData), &feat) == nil {
+			for _, g := range feat.Genres {
+				if g.Name != "" {
+					r.Genres = append(r.Genres, g.Name)
+				}
+			}
+			for _, cr := range feat.Crew {
+				if strings.EqualFold(cr.Job, "Director") && cr.Name != "" {
+					r.Directors = append(r.Directors, cr.Name)
+				}
+			}
+			maxCast := 5
+			if len(feat.Cast) < maxCast {
+				maxCast = len(feat.Cast)
+			}
+			for i := 0; i < maxCast; i++ {
+				if feat.Cast[i].Name != "" {
+					r.TopCast = append(r.TopCast, feat.Cast[i].Name)
+				}
+			}
+		}
+
+		results = append(results, r)
 	}
 	return results, rows.Err()
 }

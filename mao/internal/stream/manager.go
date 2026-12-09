@@ -165,7 +165,7 @@ func (m *Manager) GetOrCreateSession(
 	// Launch FFmpeg
 	go m.startFfmpeg(ctx, session)
 
-	// Wait up to 5 seconds for init.mp4 to be generated
+	// Wait up to 5 seconds for initial HLS artifacts to be generated
 	select {
 	case <-session.Ready:
 		if session.Err != nil {
@@ -173,9 +173,12 @@ func (m *Manager) GetOrCreateSession(
 		}
 		return session, nil
 	case <-time.After(5 * time.Second):
-		// Check if init.mp4 exists despite timeout
-		initPath := filepath.Join(sessionDir, "init.mp4")
-		if fileExists(initPath) {
+		// Check if initial segment exists despite timeout
+		checkPath := filepath.Join(sessionDir, "segment_0000.ts")
+		if isMKV(filePath) {
+			checkPath = filepath.Join(sessionDir, "init.mp4")
+		}
+		if fileExists(checkPath) && fileExists(filepath.Join(sessionDir, "stream.m3u8")) {
 			return session, nil
 		}
 		return nil, fmt.Errorf("timed out waiting for HLS stream generation")
@@ -222,7 +225,11 @@ func (m *Manager) StopSession(sessionID string) {
 	}
 }
 
-func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
+func isMKV(filePath string) bool {
+	return strings.EqualFold(filepath.Ext(filePath), ".mkv")
+}
+
+func buildFfmpegArgs(s *Session) []string {
 	args := []string{
 		"-hide_banner",
 		"-loglevel", "warning",
@@ -256,11 +263,26 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		"-hls_playlist_type", "event",
 		"-hls_list_size", "0",
 		"-hls_flags", "append_list+temp_file+independent_segments",
-		"-hls_segment_type", "fmp4",
-		"-hls_fmp4_init_filename", "init.mp4",
-		"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.m4s"),
-		filepath.Join(s.Dir, "stream.m3u8"),
 	)
+
+	if isMKV(s.FilePath) {
+		args = append(args,
+			"-hls_segment_type", "fmp4",
+			"-hls_fmp4_init_filename", "init.mp4",
+			"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.m4s"),
+		)
+	} else {
+		args = append(args,
+			"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.ts"),
+		)
+	}
+
+	args = append(args, filepath.Join(s.Dir, "stream.m3u8"))
+	return args
+}
+
+func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
+	args := buildFfmpegArgs(s)
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	s.Cmd = cmd
@@ -278,18 +300,27 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		return
 	}
 
-	// Poll for init.mp4, stream.m3u8, and segment_0000.m4s before marking ready
+	// Poll for stream.m3u8 and initial segment (plus init.mp4 for MKV fmp4) before marking ready
 	go func() {
+		mkv := isMKV(s.FilePath)
 		initPath := filepath.Join(s.Dir, "init.mp4")
 		m3u8Path := filepath.Join(s.Dir, "stream.m3u8")
-		seg0Path := filepath.Join(s.Dir, "segment_0000.m4s")
+		seg0Path := filepath.Join(s.Dir, "segment_0000.ts")
+		if mkv {
+			seg0Path = filepath.Join(s.Dir, "segment_0000.m4s")
+		}
 
 		for i := 0; i < 100; i++ {
-			if fileExists(initPath) && fileExists(m3u8Path) && fileExists(seg0Path) {
-				fi1, err1 := os.Stat(initPath)
+			ready := fileExists(m3u8Path) && fileExists(seg0Path) && (!mkv || fileExists(initPath))
+			if ready {
 				fi2, err2 := os.Stat(m3u8Path)
 				fi3, err3 := os.Stat(seg0Path)
-				if err1 == nil && fi1.Size() > 0 && err2 == nil && fi2.Size() > 0 && err3 == nil && fi3.Size() > 0 {
+				initOK := true
+				if mkv {
+					fi1, err1 := os.Stat(initPath)
+					initOK = err1 == nil && fi1.Size() > 0
+				}
+				if initOK && err2 == nil && fi2.Size() > 0 && err3 == nil && fi3.Size() > 0 {
 					select {
 					case <-s.Ready:
 					default:
@@ -483,6 +514,9 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 		c.Header("Cache-Control", "public, max-age=3600")
 	case strings.HasSuffix(cleanName, ".m4s"):
 		c.Header("Content-Type", "video/iso.segment")
+		c.Header("Cache-Control", "public, max-age=3600")
+	case strings.HasSuffix(cleanName, ".ts"):
+		c.Header("Content-Type", "video/mp2t")
 		c.Header("Cache-Control", "public, max-age=3600")
 	}
 

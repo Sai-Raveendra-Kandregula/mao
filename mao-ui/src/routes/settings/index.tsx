@@ -143,6 +143,7 @@ function ManagePage() {
   })
   const [configServerName, setConfigServerName] = useState('')
   const [completionThreshold, setCompletionThreshold] = useState(90)
+  const [watchAgainCooldownDays, setWatchAgainCooldownDays] = useState(7)
   const [configStatus, setConfigStatus] = useState<string | null>(null)
 
   useEffect(() => {
@@ -150,6 +151,9 @@ function ManagePage() {
       if (serverConfig.server_name) setConfigServerName(serverConfig.server_name)
       if (serverConfig.completion_threshold_percent) {
         setCompletionThreshold(serverConfig.completion_threshold_percent)
+      }
+      if (serverConfig.watch_again_cooldown_days !== undefined) {
+        setWatchAgainCooldownDays(serverConfig.watch_again_cooldown_days)
       }
     }
   }, [serverConfig])
@@ -247,6 +251,7 @@ function ManagePage() {
         body: {
           server_name: configServerName.trim() || undefined,
           completion_threshold_percent: Number(completionThreshold),
+          watch_again_cooldown_days: Number(watchAgainCooldownDays),
         },
       })
       setConfigStatus('Configuration saved successfully!')
@@ -913,6 +918,31 @@ function ManagePage() {
                     step="1"
                     value={completionThreshold}
                     onChange={(e) => setCompletionThreshold(Number(e.target.value))}
+                    className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-zinc-800 accent-violet-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+                    Watch Again Cooldown
+                  </label>
+                  <span className="font-mono text-sm font-bold text-violet-400">
+                    {watchAgainCooldownDays === 0 ? 'Off' : `${watchAgainCooldownDays} ${watchAgainCooldownDays === 1 ? 'day' : 'days'}`}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-zinc-500">
+                  Days to wait after completing a movie before it can reappear in the Watch Again section.
+                </p>
+                <div className="mt-3">
+                  <input
+                    type="range"
+                    min="0"
+                    max="60"
+                    step="1"
+                    value={watchAgainCooldownDays}
+                    onChange={(e) => setWatchAgainCooldownDays(Number(e.target.value))}
                     className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-zinc-800 accent-violet-500"
                   />
                 </div>

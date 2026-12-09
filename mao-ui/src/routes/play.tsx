@@ -211,7 +211,12 @@ function AudioTrackDialog({
               const isSelected = selectedAudioTrackId === a.id
               const isFocused = activeIndex === idx
               const lang = formatLanguageName(a.language)
-              const label = a.track_name || [lang, a.codec, a.channels].filter(Boolean).join(' ') || `Track ${a.id}`
+              const fallbackDetails = [a.codec, a.channels].filter(Boolean).join(' ')
+              const titleOrDetails = a.track_name || fallbackDetails
+              const label =
+                lang && titleOrDetails
+                  ? `${lang} • ${titleOrDetails}`
+                  : lang || titleOrDetails || `Track ${a.id}`
               return (
                 <Button
                   key={a.id}
@@ -518,7 +523,10 @@ function RouteComponent() {
   const createPlaybackSessionMutation = useCreatePlaybackSession()
 
   const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse>(initialSession)
-  const [streamStartTime, setStreamStartTime] = useState<number>(initialSession.start_seconds)
+  const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
+  const [streamStartTime, setStreamStartTime] = useState<number>(
+    initialSession.stream_url && !initialSession.stream_url.includes('.m3u8') ? 0 : initialSession.start_seconds
+  )
 
   const streamIdRef = useRef(playbackSession.stream_id)
   streamIdRef.current = playbackSession.stream_id
@@ -532,7 +540,8 @@ function RouteComponent() {
 
   useEffect(() => {
     setPlaybackSession(initialSession)
-    setStreamStartTime(initialSession.start_seconds)
+    const direct = Boolean(initialSession.stream_url && !initialSession.stream_url.includes('.m3u8'))
+    setStreamStartTime(direct ? 0 : initialSession.start_seconds)
   }, [initialSession])
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -646,7 +655,21 @@ function RouteComponent() {
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
   
   const queryClient = useQueryClient()
-  const updateProgressMutation = useUpdateWatchProgress()
+  const updateProgressMutation = useUpdateWatchProgress({
+    mutation: {
+      onSuccess: () => {
+        queryClient.invalidateQueries({
+          predicate: (query) => {
+            const key = query.queryKey?.[0] as any
+            return (
+              typeof key?.url === 'string' &&
+              (key.url.startsWith('/api/user/progress') || key.url === '/api/movies/recommended')
+            )
+          },
+        })
+      },
+    },
+  })
   const lastReportedTimeRef = useRef(0)
   const currentMovieTimeRef = useRef(currentMovieTime)
   currentMovieTimeRef.current = currentMovieTime
@@ -954,6 +977,37 @@ function RouteComponent() {
     setIsPlaybackRunning(false)
     setPlaybackError(null)
 
+    if (isDirectStream) {
+      if (hlsRef.current) {
+        hlsRef.current.stopLoad()
+        hlsRef.current.detachMedia()
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+
+      const initialStart = playbackSession.start_seconds || 0
+      const applyStartAndPlay = () => {
+        if (initialStart > 0) {
+          video.currentTime = initialStart
+          setCurrentTime(initialStart)
+        }
+        if (shouldPlay) {
+          video.play().catch(() => { })
+        }
+      }
+
+      video.src = hlsUrl
+      if (video.readyState >= 1) {
+        applyStartAndPlay()
+      } else {
+        video.addEventListener('loadedmetadata', applyStartAndPlay, { once: true })
+      }
+
+      return () => {
+        video.removeEventListener('loadedmetadata', applyStartAndPlay)
+      }
+    }
+
     if ((isWebOS()) && video.canPlayType('application/vnd.apple.mpegurl')) {
       // Native HLS: webOS TV, Safari
       video.src = hlsUrl
@@ -1054,7 +1108,7 @@ function RouteComponent() {
         hlsRef.current = null
       }
     }
-  }, [hlsUrl])
+  }, [hlsUrl, isDirectStream])
 
   const seekTo = (targetSeconds: number) => {
     if (seekDebounceTimerRef.current) {
@@ -1066,6 +1120,19 @@ function RouteComponent() {
     if (!video) return
 
     const clampedTarget = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, targetSeconds))
+
+    if (isDirectStream) {
+      video.currentTime = clampedTarget
+      setCurrentTime(clampedTarget)
+      isSeekingRef.current = false
+      setIsSeeking(false)
+      pendingSeekTargetRef.current = null
+      if (wasPlayingBeforeSeekRef.current) {
+        video.play().catch(() => { })
+        wasPlayingBeforeSeekRef.current = false
+      }
+      return
+    }
 
     // Lock seeking state until playback of new position actually starts
     setIsSeeking(true)

@@ -126,12 +126,15 @@ export function TitlePreview() {
         },
     })
 
-    // When Info dialog opens, immediately focus the dialog content
+    // When Info dialog opens, reset scroll to top and focus the dialog content
     useEffect(() => {
         if (infoOpen) {
             const timer = setTimeout(() => {
+                if (dialogViewportRef.current) {
+                    dialogViewportRef.current.scrollTop = 0
+                }
                 setFocus('TITLE_INFO_CONTENT')
-                dialogViewportRef.current?.focus()
+                dialogViewportRef.current?.focus({ preventScroll: true })
             }, 50)
             return () => clearTimeout(timer)
         }
@@ -360,7 +363,6 @@ export function TitlePreview() {
                                                                             {(movie?.media_files || []).map((file) => (
                                                                                 <div
                                                                                     key={file.id}
-                                                                                    tabIndex={0}
                                                                                     className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-4 transition-colors hover:border-zinc-700"
                                                                                 >
                                                                                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

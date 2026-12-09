@@ -22,9 +22,9 @@
 ---
 
 ## 4. Watch History & Recommendations Algorithm
-- [ ] **Database (`db.go`)**: Expand watch data into a proper `watch_history` table (tracking each watch event/session, timestamps, and watch count per profile/title)
-- [ ] **Recommendations Engine**: Build backend recommendation algorithm that suggests unwatched/new movies from the DB weighted by watched titles' genres and watch frequency, and also watch again recommendations.
-- [ ] **API & Home UI**: Expose `GET /api/movies/recommended` and display a **Recommended for You** section on Home
+- [x] **Database (`db.go`)**: Expand watch data into a proper `watch_history` table (tracking each watch event/session, timestamps, and watch count per profile/title)
+- [x] **Recommendations Engine**: Build backend recommendation algorithm that suggests unwatched/new movies from the DB weighted by watched titles' genres and watch frequency, and also watch again recommendations.
+- [x] **API & Home UI**: Expose `GET /api/movies/recommended` and display **Recommended for You** and **Watch Again** sections on Home
 
 ---
 

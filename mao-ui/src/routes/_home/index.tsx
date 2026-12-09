@@ -6,6 +6,8 @@ import {
   Sparkles,
   Play,
   Film,
+  Heart,
+  RotateCcw,
 } from 'lucide-react'
 import {
   Carousel,
@@ -15,6 +17,7 @@ import {
 import { useGetMovies } from '../../api/generated/hooks/useGetMovies'
 import { useGetGenres } from '../../api/generated/hooks/useGetGenres'
 import { useGetWatchProgress } from '../../api/generated/hooks/useGetWatchProgress'
+import { useGetRecommendedMovies } from '../../api/generated/hooks/useGetRecommendedMovies'
 import type { WatchProgressItem } from '../../api/generated/types/WatchProgressItem'
 import { useHeaderContext } from '../../context/header'
 import { cn } from 'cn'
@@ -74,6 +77,16 @@ function RouteComponent() {
     (item) => !item.completed && item.position_seconds > 0
   )
 
+  const {
+    data: recommendationsData,
+    isLoading: isRecommendationsLoading,
+  } = useGetRecommendedMovies(
+    { query: { limit: 15 } },
+    { query: { refetchOnMount: 'always' } }
+  )
+  const recommendedMovies = recommendationsData?.recommended ?? []
+  const watchAgainMovies = recommendationsData?.watch_again ?? []
+
   const defaultHeroMovie = recentlyAdded[0] || recentlyReleased[0] || topRated[0] || null
   const featuredMovie = defaultHeroMovie
 
@@ -128,6 +141,36 @@ function RouteComponent() {
         key: 'SECTION_CONTINUE_WATCHING',
         title: 'Continue Watching',
         component: <ContinueWatchingSection items={inProgressList} />,
+      })
+    }
+
+    if (recommendedMovies.length > 0) {
+      sections.push({
+        key: 'SECTION_RECOMMENDED_FOR_YOU',
+        title: 'Recommended for You',
+        component: (
+          <MovieSection
+            title="Recommended for You"
+            icon={<Heart className="h-5 w-5 text-amber-400" />}
+            movies={recommendedMovies}
+            isLoading={isRecommendationsLoading}
+          />
+        ),
+      })
+    }
+
+    if (watchAgainMovies.length > 0) {
+      sections.push({
+        key: 'SECTION_WATCH_AGAIN',
+        title: 'Watch Again',
+        component: (
+          <MovieSection
+            title="Watch Again"
+            icon={<RotateCcw className="h-5 w-5 text-amber-400" />}
+            movies={watchAgainMovies}
+            isLoading={isRecommendationsLoading}
+          />
+        ),
       })
     }
 
@@ -199,6 +242,9 @@ function RouteComponent() {
     return sections
   }, [
     inProgressList,
+    recommendedMovies,
+    watchAgainMovies,
+    isRecommendationsLoading,
     recentlyAdded,
     isRecentlyAddedLoading,
     topRated,
