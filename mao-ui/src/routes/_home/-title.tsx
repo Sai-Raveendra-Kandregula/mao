@@ -1,37 +1,29 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { AnimatePresence, motion, useMotionValueEvent, useScroll, useTransform } from 'motion/react'
+import { motion, useMotionValueEvent, useScroll } from 'motion/react'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
-import { ArrowLeft, Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw, User } from 'lucide-react'
+import { User } from 'lucide-react'
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
 import { ScrollArea } from '#components/ui/scroll-area'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#components/ui/dialog'
-import { useFocusable, FocusContext, SpatialNavigation, setFocus } from '#lib/spatial-navigation'
-import { useEffect, useRef, useState } from 'react'
+import { useFocusable, SpatialNavigation, setFocus } from '#lib/spatial-navigation'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDocumentTitle } from '#hooks/use-document-title'
-import { getMovieWatchProgressQueryOptions } from '../../api/generated/hooks/useGetMovieWatchProgress'
 import { formatDuration } from '../../utils/time'
 import { formatBytes } from '../../utils/size'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
 import { ChaptersSection } from '#components/mao/chapters-section'
 import { CollectionMoviesRow } from '#components/mao/collections-section'
 import { clearMovieItemClick, shouldAnimateFromMovieItem } from '#components/mao/movie-item'
-import { useQuery } from '@tanstack/react-query'
-import { FocusingButton } from '#components/focus-btn'
-import { useIsWebOS } from '#lib/platform'
-
-
-const viewportHeight = window.innerHeight;
-const hideHeight = viewportHeight / 1.5;
+import { OverlayContainer } from '#components/mao/overlay-container'
+import { TitleHeroSection } from '#components/mao/title-hero-section'
 
 export function TitlePreview() {
     const navigate = useNavigate();
     const { fromTrigger, title_id } = useSearch({
         from: '/_home'
     })
-
-    const isTV = useIsWebOS();
 
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -44,43 +36,13 @@ export function TitlePreview() {
         setIsScrolled(latest > 0)
     })
 
-    // Parallax: move image down at half the scroll speed (adjust [0, 500] -> [0, 200] to taste)
-    const y = useTransform(scrollY, [0, 500], [0, 200]);
-    // Slight scale-up (1.05 to 1.15) prevents empty gaps at the top/bottom edges while translating
-    const scale = useTransform(scrollY, [0, 500], [1, 1.18]);
-    const opacity = useTransform(scrollY, [0, hideHeight], [1, 0]);
-    const overlayOpacity = useTransform(scrollY, [hideHeight, hideHeight * 1.01], [1, 0]);
-    const filter = useTransform(
-        scrollY,
-        [0, hideHeight],
-        (!isTV ? ['brightness(40%) blur(0px)', 'brightness(40%) blur(10px)'] :
-            ['brightness(40%)', 'brightness(0%)']
-        )
-    );
-
     const id = title_id || 0
-
-    const { data: progress } = useQuery(
-        {
-            ...getMovieWatchProgressQueryOptions({ path: { movieId: id } }),
-            enabled: id > 0,
-        }
-    )
 
     const isFromOverlay = fromTrigger === 'home_collection' || fromTrigger === 'home_genre'
     const [shouldAnimateLayout] = useState(() => !isFromOverlay && shouldAnimateFromMovieItem(id, fromTrigger))
     const [isReady, setIsReady] = useState(!shouldAnimateLayout)
     const [infoOpen, setInfoOpen] = useState(false)
     const prevInfoOpenRef = useRef(false)
-
-    const hasSavedProgress = Boolean(progress && !progress.completed && progress.position_seconds > 0)
-
-    const { ref: titleFocusRef, focusKey: titleFocusKey } = useFocusable({
-        focusKey: 'TITLE_PREVIEW',
-        isFocusBoundary: true,
-        focusable: false,
-        trackChildren: true,
-    })
 
     // const { ref: actionsRef, focusKey: actionsFocusKey, hasFocusedChild: actionsHasFocus } = useFocusable({
     //     focusKey: 'TITLE_ACTIONS',
@@ -94,13 +56,7 @@ export function TitlePreview() {
 
     useDocumentTitle(movie?.title || `Title ${id}`)
 
-    const heroRef = useRef<HTMLDivElement | null>(null)
     const mountTimeRef = useRef(Date.now())
-
-    const posterUrl = movie?.images.backdrop_url
-
-    const directors = (movie?.crew || []).filter((c) => c.job.toLowerCase() === 'director')
-    const logoUrl = movie?.images.logo_url
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -221,70 +177,56 @@ export function TitlePreview() {
         prevInfoOpenRef.current = infoOpen
     }, [infoOpen])
 
-    // Listen for mao:close-dialog event (e.g. Back button / Escape pressed while dialog open)
+    const handleClose = useCallback(() => {
+        if (history.length > 0) {
+            history.back()
+        } else {
+            navigate({
+                to: '/',
+            })
+        }
+    }, [navigate])
+
+    // Listen for mao:close-dialog event when Info dialog is open
     useEffect(() => {
-        const handleClose = () => {
+        const handleInfoClose = () => {
             if (infoOpen) {
                 setInfoOpen(false)
-                return
-            }
-            if (history.length > 1) {
-                history.back()
-            } else {
-                navigate({
-                    to: '.',
-                    search: (prev) => ({ ...prev, title_id: undefined, fromTrigger: undefined }),
-                })
             }
         }
-        window.addEventListener('mao:close-dialog', handleClose)
-        return () => window.removeEventListener('mao:close-dialog', handleClose)
-    }, [infoOpen, navigate])
+        window.addEventListener('mao:close-dialog', handleInfoClose)
+        return () => window.removeEventListener('mao:close-dialog', handleInfoClose)
+    }, [infoOpen])
 
     if (id === 0) {
         return null
     }
 
-    return <FocusContext.Provider value={titleFocusKey}>
-        <div
-            ref={titleFocusRef}
-            role={infoOpen ? undefined : 'dialog'}
-            aria-modal={infoOpen ? undefined : 'true'}
-            className={cn(
-                'fixed top-0 left-0 h-screen w-screen box-border',
-                'z-100',
-                'bg-popover',
-                'transition-[padding] duration-300 ease-out fade-in',
-                "p-0"
-            )}
+    return (
+        <OverlayContainer
+            focusKey="TITLE_PREVIEW"
+            focusable={false}
+            backFocusKey="TITLE_NAV_BACK"
+            showBackButton={!isScrolled}
+            isDialogActive={!infoOpen}
+            onBackArrowPress={(direction) => {
+                if (direction === 'down') {
+                    setFocus('TITLE_ACTION_PLAY')
+                    return false
+                }
+                return true
+            }}
+            onClose={handleClose}
+            className="box-border bg-popover transition-[padding] duration-300 ease-out fade-in p-0"
         >
-            {!isScrolled && (
-                <FocusingButton
-                    focusKey='TITLE_NAV_BACK'
-                    onArrowPress={(direction) => {
-                        if (direction === 'down') {
-                            setFocus('TITLE_ACTION_PLAY');
-                            return false;
-                        }
-                        return true;
-                    }}
-                    onClick={() => {
-                        if (history.length > 0) {
-                            history.back();
-                        }
-                        else {
-                            navigate({
-                                to: "/"
-                            })
-                        }
-                    }} variant={'ghost'} size={'icon-lg'} className={'fixed top-8 left-8 z-100 drop-shadow-lg/75'}>
-                    <ArrowLeft className='size-8' />
-                </FocusingButton>
-            )}
             <motion.div
                 ref={scrollContainerRef}
                 layoutId={(!shouldAnimateLayout || isReady) ? undefined : `title-${fromTrigger}-${id}-wrapper`}
                 onLayoutAnimationComplete={handleWrapperLayoutComplete}
+                initial={!shouldAnimateLayout && !isFromOverlay ? { opacity: 0, y: 32 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={!shouldAnimateLayout && !isFromOverlay ? { opacity: 0, y: 20 } : { opacity: 0 }}
+                transition={{ duration: 0.25, ease: 'easeOut' }}
                 className={cn(
                     'mx-auto w-full h-full min-h-full overflow-y-auto overflow-x-hidden scrollbar-none',
                     'bg-popover',
@@ -294,179 +236,30 @@ export function TitlePreview() {
                     e.stopPropagation();
                 }}
             >
-                <motion.div
-                    id="title-hero-section"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ type: 'tween', duration: 0.3, ease: 'easeOut' }}
-                    // overflow-hidden clips the scaled/translated image cleanly inside the hero bounds
-                    className="h-screen min-h-0 w-full top-0 left-0 relative overflow-hidden"
-                >
-                    {posterUrl ? (
-                        <motion.img
-                            key={`title-${fromTrigger}-${movie.id}-backdrop`}
-                            layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-backdrop` : undefined}
-                            src={posterUrl}
-                            alt={movie.title}
-                            decoding="async"
-                            style={{
-                                y,
-                                scale,
-                                opacity,
-                                filter,
-                                objectPosition: 'top center'
-                            }}
-                            className="object-cover h-screen w-full max-h-full max-w-full will-change-transform"
-                            loading="lazy"
-                        />
-                    ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center">
-                            <Film className="h-10 w-10 text-zinc-600" />
-                            <span className="mt-2 text-xs font-medium text-zinc-400">
-                                {movie?.title}
-                            </span>
-                        </div>
-                    )}
-                    <motion.div
-                        style={{ opacity: overlayOpacity }}
-                        className="absolute top-0 h-screen w-full bg-linear-to-t from-popover to-50% to-transparent translate-z-0"
+                {movie && (
+                    <TitleHeroSection
+                        movie={movie}
+                        fromTrigger={fromTrigger}
+                        isFromOverlay={isFromOverlay}
+                        isReady={isReady}
+                        animateFromBelow={!shouldAnimateLayout && !isFromOverlay}
+                        scrollY={scrollY}
+                        onPlay={() => {
+                            navigate({
+                                to: '/play',
+                                search: { title_id: id, fromTrigger, from_start: false },
+                            })
+                        }}
+                        onRestart={() => {
+                            if (Date.now() - mountTimeRef.current < 400) return
+                            navigate({
+                                to: '/play',
+                                search: { title_id: id, fromTrigger, from_start: true },
+                            })
+                        }}
+                        onInfo={() => setInfoOpen(true)}
                     />
-                    <AnimatePresence>
-                        {
-                            isReady &&
-                            <motion.div
-                                initial={{ opacity: 0 }}
-                                animate={{ opacity: 1 }}
-                                exit={{ opacity: 0 }}
-                                transition={{ type: 'tween', duration: 0.25, ease: 'easeOut' }}
-                                className='absolute top-0 h-full w-full drop-shadow-lg/50'
-                            >
-                                <div
-                                    ref={heroRef}
-                                    id="title-hero"
-                                    data-hero="true"
-                                    className={cn(
-                                        'h-full max-w-500 mx-auto grid-cols-1 flex flex-col items-center justify-end gap-4 p-16 snap-start snap-always',
-                                    )}
-                                >
-                                    <motion.div
-                                        layout="position"
-                                        layoutId={isFromOverlay && movie ? `title-${fromTrigger}-${movie.id}-info` : undefined}
-                                        className="flex flex-col items-center gap-4"
-                                    >
-                                        <div className="row-start-2 row-end-3 flex items-center justify-center">
-                                            {logoUrl ? (
-                                                <img
-                                                    alt={movie?.title}
-                                                    className="max-h-36 max-w-md"
-                                                    src={logoUrl}
-                                                />
-                                            ) : (
-                                                <h1 className="max-w-1/2 text-5xl font-semibold">
-                                                    {movie?.title}
-                                                </h1>
-                                            )}
-                                        </div>
-                                        <div className="row-start-3 space-y-5">
-                                            <div className="flex items-center justify-center gap-2 text-foreground">
-                                                {movie?.certification && (
-                                                    <>
-                                                        <span className="text-sm px-2 py-px bg-muted border border-foreground text-foreground rounded-sm font-semibold">
-                                                            {movie?.certification}
-                                                        </span>
-                                                        {" • "}
-                                                    </>
-                                                )}
-                                                {movie?.release_date && (
-                                                    <span>{movie?.release_date.split('-')[0]} • </span>
-                                                )}
-                                                {movie?.runtime ? `${movie?.runtime} mins • ` : ''}
-                                                <span>
-                                                    {(movie?.genres || [])
-                                                        .slice(0, Math.min(2, movie?.genres.length || 0))
-                                                        .map((g) => g.name)
-                                                        .join(' • ')}
-                                                </span>
-                                            </div>
-                                            {
-                                                movie?.tags && movie?.tags.length > 0 &&
-                                                <div className="flex items-center justify-center gap-2">
-                                                    {
-                                                        movie?.tags.map((t) => {
-                                                            return (
-                                                                <span key={t} className="bg-foreground text-muted rounded-sm px-2 font-semibold">
-                                                                    {t}
-                                                                </span>)
-                                                        })
-                                                    }
-                                                </div>
-                                            }
-                                        </div>
-                                    </motion.div>
-                                            <div
-                                                className={
-                                                    cn(
-                                                        "flex items-center justify-center gap-4 pt-4",
-                                                        "*:cursor-pointer [&>button]:hover:scale-105",
-                                                        "*:scroll-my-4"
-                                                    )
-                                                }
-                                            >
-                                                <FocusingButton
-                                                    focusKey={'TITLE_ACTION_PLAY'}
-                                                    focusOnMount
-                                                    onArrowPress={undefined}
-                                                    onClick={() => {
-                                                        navigate({
-                                                            to: '/play',
-                                                            search: { title_id: id, fromTrigger, from_start: false },
-                                                        })
-                                                    }}
-                                                    size={'lg'}
-                                                    blockScrollPosition={'end'}
-                                                >
-                                                    <PlayIcon className='fill-current' /> {hasSavedProgress ? 'Continue Watching' : 'Play'}
-                                                </FocusingButton>
-                                                <FocusingButton
-                                                    size={'lg'}
-                                                    variant={'outline'}
-                                                    focusKey={'TITLE_ACTION_RESTART'}
-                                                    className={cn(
-                                                        !hasSavedProgress && "hidden"
-                                                    )}
-                                                    focusable={hasSavedProgress}
-                                                    onArrowPress={undefined}
-                                                    onClick={() => {
-                                                        if (Date.now() - mountTimeRef.current < 400) return
-                                                        navigate({
-                                                            to: '/play',
-                                                            search: { title_id: id, fromTrigger, from_start: true },
-                                                        })
-                                                    }}
-                                                    blockScrollPosition={'end'}
-                                                >
-                                                    <RotateCcw className="h-5 w-5" /> Watch from Beginning
-                                                </FocusingButton>
-                                                <FocusingButton
-                                                    focusKey={'TITLE_ACTION_PLUS'}
-                                                    onArrowPress={undefined}
-                                                    size={'icon-lg'}
-                                                    variant={'outline'}
-                                                    blockScrollPosition={'nearest'}
-                                                >
-                                                    <PlusIcon />
-                                                </FocusingButton>
-                                                <FocusingButton
-                                                    focusKey={'TITLE_ACTION_INFO'}
-                                                    onArrowPress={undefined}
-                                                    size={'icon-lg'}
-                                                    variant={'outline'}
-                                                    onClick={() => setInfoOpen(true)}
-                                                    blockScrollPosition={'end'}
-                                                >
-                                                    <InfoIcon />
-                                                </FocusingButton>
+                )}
                                                 <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
                                                     <DialogContent showCloseButton={false} className={'grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted'}>
                                                         <DialogHeader className="shrink min-h-0 p-6">
@@ -631,44 +424,6 @@ export function TitlePreview() {
                                                         </div>
                                                     </DialogContent>
                                                 </Dialog>
-                                            </div>
-                                    {movie?.tagline && (
-                                        <p className="max-w-full leading-8 italic text-foreground">
-                                            {movie?.tagline}
-                                        </p>
-                                    )}
-                                    <div className="flex *:max-w-2xl gap-6 justify-center">
-                                        <div className="flex flex-col items-center justify-center gap-5">
-                                            <p className="line-clamp-2 max-w-full leading-8 text-foreground">
-                                                {movie?.overview}
-                                            </p>
-                                        </div>
-                                        <div className="col-start-3 flex flex-col gap-2 self-center">
-                                            {directors.length > 0 && (
-                                                <div>
-                                                    <span className="opacity-50">Directed by </span>
-                                                    {directors
-                                                        .slice(0, Math.min(3, directors.length))
-                                                        .map((d) => d.name)
-                                                        .join(' • ')}
-                                                </div>
-                                            )}
-                                            {(movie?.cast || []).length > 0 && (
-                                                <div>
-                                                    <span className="opacity-50">Starring </span>
-                                                    {movie?.cast
-                                                        .slice(0, Math.min(3, movie?.cast.length))
-                                                        .map((d) => d.name)
-                                                        .join(', ')}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                            </motion.div>
-                        }
-                    </AnimatePresence>
-                </motion.div>
 
                 {/* Bottom Section: Top Cast & Details (deferred until transition completes) */}
                 <div className='*:max-w-500 *:mx-auto min-h-[20%] translate-z-0 -translate-y-1'>
@@ -765,6 +520,6 @@ export function TitlePreview() {
                     )}
                 </div>
             </motion.div>
-        </div>
-    </FocusContext.Provider>
+        </OverlayContainer>
+    )
 }

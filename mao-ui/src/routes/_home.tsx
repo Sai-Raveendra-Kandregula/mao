@@ -24,26 +24,26 @@ function Index() {
 
   const { title_id, collection_id, genre_name } = Route.useSearch()
 
-  return <AnimatePresence>
-        <SpatialFocusGroupContext.Provider value={{ focusable: !title_id && !collection_id && !genre_name }}>
+  return <AnimatePresence mode='popLayout'>
+        <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: !title_id && !collection_id && !genre_name }}>
           <Outlet />
         </SpatialFocusGroupContext.Provider>
         {
           collection_id && (
-            <SpatialFocusGroupContext.Provider value={{ focusable: !title_id }}>
+            <SpatialFocusGroupContext.Provider key="collection-overlay" value={{ focusable: !title_id }}>
               <CollectionPreview />
             </SpatialFocusGroupContext.Provider>
           )
         }
         {
           genre_name && (
-            <SpatialFocusGroupContext.Provider value={{ focusable: !title_id }}>
+            <SpatialFocusGroupContext.Provider key="genre-overlay" value={{ focusable: !title_id }}>
               <GenrePreview />
             </SpatialFocusGroupContext.Provider>
           )
         }
         {
-          title_id && <TitlePreview />
+          title_id && <TitlePreview key="title-overlay" />
         }
       </AnimatePresence>
 }
