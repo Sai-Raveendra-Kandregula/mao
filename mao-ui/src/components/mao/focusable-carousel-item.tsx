@@ -39,8 +39,8 @@ export function FocusableCarouselItem({
         'group block w-full select-none text-left focus:outline-none! cursor-pointer',
         'scroll-ml-8 lg:scroll-ml-16 scroll-mr-8 lg:scroll-mr-16',
         'will-change-transform transition-transform duration-250 ease-out transform-gpu',
-        'focus:scale-104',
-        focused && 'scale-104',
+        'focus:scale-106 hover:scale-106',
+        focused && 'scale-106',
         innerClassName
     )
 

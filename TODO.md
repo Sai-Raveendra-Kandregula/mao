@@ -9,8 +9,8 @@
 ---
 
 ## 2. Genres Section Redesign
-- [ ] **Home / Genres UI**: Replace genre pills with **genre cards** directly
-- [ ] **Inline Genre Section**: Selecting a genre card opens/renders the corresponding genre movie section below it (with spatial navigation support)
+- [x] **Home / Genres UI**: Replace genre pills with **genre cards** directly
+- [x] **Inline Genre Section**: Selecting a genre card opens/renders the corresponding genre movie section as an overlay, like we do for collections
 
 ---
 
@@ -23,7 +23,7 @@
 
 ## 4. Watch History & Recommendations Algorithm
 - [ ] **Database (`db.go`)**: Expand watch data into a proper `watch_history` table (tracking each watch event/session, timestamps, and watch count per profile/title)
-- [ ] **Recommendations Engine**: Build backend recommendation algorithm that suggests unwatched/new movies from the DB weighted by watched titles' genres and watch frequency
+- [ ] **Recommendations Engine**: Build backend recommendation algorithm that suggests unwatched/new movies from the DB weighted by watched titles' genres and watch frequency, and also watch again recommendations.
 - [ ] **API & Home UI**: Expose `GET /api/movies/recommended` and display a **Recommended for You** section on Home
 
 ---

@@ -1,10 +1,9 @@
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, Fragment, type ReactNode } from 'react'
 import {
   Clock,
   Calendar,
   Sparkles,
-  Compass,
   Play,
   Film,
 } from 'lucide-react'
@@ -31,6 +30,7 @@ import {
 import { HeroSpotlight } from '../-home/spotlight'
 import { MovieSection } from '#components/mao/movie-section'
 import { CollectionsSection } from '#components/mao/collections-section'
+import { GenresSection } from '#components/mao/genres-section'
 import { useListCollections } from '../../api/generated/hooks/useListCollections'
 
 export const Route = createFileRoute('/_home/')({
@@ -65,24 +65,6 @@ function RouteComponent() {
   })
 
   const { data: genres = [] } = useGetGenres()
-  const [selectedGenres, setSelectedGenres] = useState<string[]>([])
-
-  useEffect(() => {
-    if (selectedGenres.length === 0 && genres.length > 0) {
-      setSelectedGenres([genres[0]])
-    }
-  }, [genres, selectedGenres.length])
-
-  const {
-    data: genreMovies = [],
-    isLoading: isGenreMoviesLoading,
-  } = useGetMovies({
-    query: {
-      genre: selectedGenres.length > 0 ? selectedGenres : undefined,
-      sort: 'rating',
-      limit: 15,
-    },
-  })
 
   const { data: watchProgress = [] } = useGetWatchProgress(
     { query: { limit: 10 } },
@@ -115,10 +97,10 @@ function RouteComponent() {
     return () => clearTimeout(timer)
   }, [])
 
-  // Once rendered, focusable takes charge and restores card focus (only when TitlePreview and CollectionPreview are closed)
-  const { title_id: openTitleId, collection_id: openCollectionId } = useSearch({ from: '/_home' })
+  // Once rendered, focusable takes charge and restores card focus (only when overlays are closed)
+  const { title_id: openTitleId, collection_id: openCollectionId, genre_name: openGenre } = useSearch({ from: '/_home' })
   useEffect(() => {
-    if (isReady && savedFocus && !openTitleId && !openCollectionId) {
+    if (isReady && savedFocus && !openTitleId && !openCollectionId && !openGenre) {
       const timer = setTimeout(() => {
         if (doesFocusableExist(savedFocus)) {
           setFocus(savedFocus)
@@ -126,7 +108,7 @@ function RouteComponent() {
       }, 50)
       return () => clearTimeout(timer)
     }
-  }, [isReady, savedFocus, openTitleId, openCollectionId, collectionsData])
+  }, [isReady, savedFocus, openTitleId, openCollectionId, openGenre, collectionsData])
 
   useEffect(() => {
     setHeaderType('floating')
@@ -138,28 +120,99 @@ function RouteComponent() {
   // Active movie for hero backdrop: either currently hovered card or first movie in library
   const backdropUrl = featuredMovie?.images?.backdrop_url || ''
 
-  const sectionKeys = useMemo(() => {
-    const keys: string[] = ['HERO_SPOTLIGHT']
+  const curatedSections = useMemo(() => {
+    const sections: Array<{ key: string; title: string; component: ReactNode }> = []
+
     if (inProgressList.length > 0) {
-      keys.push('SECTION_CONTINUE_WATCHING')
+      sections.push({
+        key: 'SECTION_CONTINUE_WATCHING',
+        title: 'Continue Watching',
+        component: <ContinueWatchingSection items={inProgressList} />,
+      })
     }
+
     if (recentlyAdded.length > 0) {
-      keys.push('SECTION_RECENTLY_ADDED')
+      sections.push({
+        key: 'SECTION_RECENTLY_ADDED',
+        title: 'Recently Added',
+        component: (
+          <MovieSection
+            title="Recently Added"
+            icon={<Clock className="h-5 w-5 text-amber-400" />}
+            movies={recentlyAdded}
+            isLoading={isRecentlyAddedLoading}
+            viewMoreSearch={{ sort: 'recently_added' }}
+          />
+        ),
+      })
     }
+
     if (topRated.length > 0) {
-      keys.push('SECTION_TOP_RATED')
+      sections.push({
+        key: 'SECTION_TOP_RATED',
+        title: 'Top Rated',
+        component: (
+          <MovieSection
+            title="Top Rated"
+            icon={<Sparkles className="h-5 w-5 text-amber-400" />}
+            movies={topRated}
+            isLoading={isTopRatedLoading}
+            viewMoreSearch={{ sort: 'rating' }}
+            showRating
+          />
+        ),
+      })
     }
+
     if (recentlyReleased.length > 0) {
-      keys.push('SECTION_RECENTLY_RELEASED')
+      sections.push({
+        key: 'SECTION_RECENTLY_RELEASED',
+        title: 'Recently Released',
+        component: (
+          <MovieSection
+            title="Recently Released"
+            icon={<Calendar className="h-5 w-5 text-amber-400" />}
+            movies={recentlyReleased}
+            isLoading={isRecentlyReleasedLoading}
+            viewMoreSearch={{ sort: 'recently_released' }}
+          />
+        ),
+      })
     }
+
     if (collectionsData && collectionsData.length > 0) {
-      keys.push('COLLECTIONS_SECTION')
+      sections.push({
+        key: 'COLLECTIONS_SECTION',
+        title: 'Collections',
+        component: <CollectionsSection collections={collectionsData} fromTrigger="home_collection" />,
+      })
     }
-    if (genreMovies.length > 0 || genres.length > 0) {
-      keys.push('SECTION_DISCOVER_BY_GENRE')
+
+    if (genres.length > 0) {
+      sections.push({
+        key: 'GENRES_SECTION',
+        title: 'Genres',
+        component: <GenresSection genres={genres} fromTrigger="home_genre" />,
+      })
     }
-    return keys
-  }, [inProgressList.length, recentlyAdded.length, recentlyReleased.length, topRated.length, collectionsData?.length, genreMovies.length, genres.length])
+
+    return sections
+  }, [
+    inProgressList,
+    recentlyAdded,
+    isRecentlyAddedLoading,
+    topRated,
+    isTopRatedLoading,
+    recentlyReleased,
+    isRecentlyReleasedLoading,
+    collectionsData,
+    genres,
+  ])
+
+  const sectionKeys = useMemo(
+    () => ['HERO_SPOTLIGHT', ...curatedSections.map((section) => section.key)],
+    [curatedSections]
+  )
 
   const { ref: homeFocusRef, focusKey: homeFocusKey } = useFocusable({
     focusKey: 'HOME_PAGE',
@@ -221,69 +274,9 @@ function RouteComponent() {
           >
             {isReady && (
               <div className="flex flex-col gap-10 animate-home-fade-in">
-                {/* Continue Watching Section */}
-                {inProgressList.length > 0 && (
-                  <ContinueWatchingSection items={inProgressList} />
-                )}
-
-                {/* Recently Added Section */}
-                <MovieSection
-                  title="Recently Added"
-                  icon={<Clock className="h-5 w-5 text-amber-400" />}
-                  movies={recentlyAdded}
-                  isLoading={isRecentlyAddedLoading}
-                  viewMoreSearch={{ sort: 'recently_added' }}
-                />
-
-                {/* Top Rated Section */}
-                <MovieSection
-                  title="Top Rated"
-                  icon={<Sparkles className="h-5 w-5 text-amber-400" />}
-                  movies={topRated}
-                  isLoading={isTopRatedLoading}
-                  viewMoreSearch={{ sort: 'rating' }}
-                  showRating
-                />
-
-                {/* Recently Released Section */}
-                <MovieSection
-                  title="Recently Released"
-                  icon={<Calendar className="h-5 w-5 text-amber-400" />}
-                  movies={recentlyReleased}
-                  isLoading={isRecentlyReleasedLoading}
-                  viewMoreSearch={{ sort: 'recently_released' }}
-                />
-
-                {collectionsData && collectionsData.length > 0 && (
-                  <CollectionsSection collections={collectionsData} fromTrigger="home_collection" />
-                )}
-
-                {/* Discover by Genre Section */}
-                <MovieSection
-                  title="Discover by Genre"
-                  icon={<Compass className="h-5 w-5 text-amber-400" />}
-                  movies={genreMovies}
-                  isLoading={isGenreMoviesLoading}
-                  viewMoreSearch={selectedGenres.length > 0 ? { genre: selectedGenres } : undefined}
-                >
-                  {/* Genre Pills */}
-                  {genres.length > 0 && (
-                    <GenrePillsContainer
-                      genres={genres}
-                      selectedGenres={selectedGenres}
-                      onToggleGenre={(genre) => {
-                        setSelectedGenres((prev) => {
-                          const exists = prev.includes(genre)
-                          if (exists) {
-                            if (prev.length === 1) return prev
-                            return prev.filter((g) => g !== genre)
-                          }
-                          return [...prev, genre]
-                        })
-                      }}
-                    />
-                  )}
-                </MovieSection>
+                {curatedSections.map((section) => (
+                  <Fragment key={section.key}>{section.component}</Fragment>
+                ))}
               </div>
             )}
           </div>
@@ -315,79 +308,6 @@ function RouteComponent() {
     >
       {content}
     </ScrollArea>
-  )
-}
-
-
-function GenrePill({
-  genre,
-  isSelected,
-  onToggle,
-}: {
-  genre: string
-  isSelected: boolean
-  onToggle: () => void
-}) {
-  const { ref, focused } = useFocusable({
-    onEnterPress: onToggle,
-  })
-
-  useEffect(() => {
-    if (focused && ref.current) {
-      ref.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'nearest',
-      })
-    }
-  }, [focused, ref])
-
-  return (
-    <button
-      ref={ref}
-      type="button"
-      onClick={onToggle}
-      className={cn(
-        'shrink-0 cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-all duration-200 outline-none',
-        isSelected
-          ? 'bg-amber-400 text-black shadow-sm shadow-amber-400/20 font-semibold'
-          : 'bg-zinc-800/80 text-zinc-300 hover:bg-zinc-700 hover:text-white',
-        focused && 'ring-2 ring-white scale-105'
-      )}
-    >
-      {genre}
-    </button>
-  )
-}
-
-function GenrePillsContainer({
-  genres,
-  selectedGenres,
-  onToggleGenre,
-}: {
-  genres: string[]
-  selectedGenres: string[]
-  onToggleGenre: (genre: string) => void
-}) {
-  const { ref, focusKey } = useFocusable({
-    focusKey: 'GENRE_PILLS',
-    saveLastFocusedChild: true,
-    trackChildren: true,
-  })
-
-  return (
-    <FocusContext.Provider value={focusKey}>
-      <div ref={ref} className="mb-3 flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-        {genres.map((genre) => (
-          <GenrePill
-            key={genre}
-            genre={genre}
-            isSelected={selectedGenres.includes(genre)}
-            onToggle={() => onToggleGenre(genre)}
-          />
-        ))}
-      </div>
-    </FocusContext.Provider>
   )
 }
 

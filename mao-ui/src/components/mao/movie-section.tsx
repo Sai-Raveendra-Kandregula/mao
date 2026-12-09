@@ -74,9 +74,8 @@ function ViewMoreCard({
                     </div>
                     <div>
                         <span className="block text-sm font-semibold text-white group-hover:text-amber-400 transition-colors">
-                            View More
+                            View All
                         </span>
-                        <span className="mt-0.5 block text-xs text-zinc-400">Explore All</span>
                     </div>
                 </div>
             </Link>

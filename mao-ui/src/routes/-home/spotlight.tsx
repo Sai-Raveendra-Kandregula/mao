@@ -1,5 +1,5 @@
 import { useFocusable, setFocus, SpatialFocusGroupContext } from "#lib/spatial-navigation"
-import { getSavedHomeScroll } from "#lib/scroll-memory"
+import { getSavedHomeScroll, setSavedHomeScroll } from "#lib/scroll-memory"
 import { useNavigate } from "@tanstack/react-router"
 import { motion } from "motion/react"
 import { useContext, useEffect, useRef } from "react"
@@ -25,6 +25,11 @@ export function HeroSpotlight({
         const now = Date.now()
         if (now - lastNavRef.current < 400) return
         lastNavRef.current = now
+        const container =
+            document.getElementById('home-scroll-container') ||
+            document.querySelector('[data-slot="scroll-area-viewport"]') ||
+            document.querySelector('main')?.parentElement
+        setSavedHomeScroll(container?.scrollTop ?? 0, 'HERO_SPOTLIGHT')
         markMovieItemClick(movie.id, 'spotlight')
         navigate({ to: '.', search: { title_id: movie.id, fromTrigger: 'spotlight' } })
     }

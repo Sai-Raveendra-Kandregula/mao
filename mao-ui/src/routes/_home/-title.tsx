@@ -67,8 +67,8 @@ export function TitlePreview() {
         }
     )
 
-    const isFromCollection = fromTrigger === 'home_collection'
-    const [shouldAnimateLayout] = useState(() => !isFromCollection && shouldAnimateFromMovieItem(id, fromTrigger))
+    const isFromOverlay = fromTrigger === 'home_collection' || fromTrigger === 'home_genre'
+    const [shouldAnimateLayout] = useState(() => !isFromOverlay && shouldAnimateFromMovieItem(id, fromTrigger))
     const [isReady, setIsReady] = useState(!shouldAnimateLayout)
     const [infoOpen, setInfoOpen] = useState(false)
     const prevInfoOpenRef = useRef(false)
@@ -119,15 +119,33 @@ export function TitlePreview() {
         }
     }, [isReady, id])
 
+    const readyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
     useEffect(() => {
         clearMovieItemClick()
         if (!shouldAnimateLayout) return
-        // Wait for the 0.75s backdrop layout transition to complete before rendering and fading in title info
-        const timer = setTimeout(() => {
+        // Safety fallback if onLayoutAnimationComplete doesn't fire
+        readyTimerRef.current = setTimeout(() => {
             setIsReady(true)
-        }, 800)
-        return () => clearTimeout(timer)
+        }, 700)
+        return () => {
+            if (readyTimerRef.current) {
+                clearTimeout(readyTimerRef.current)
+                readyTimerRef.current = null
+            }
+        }
     }, [shouldAnimateLayout])
+
+    const handleWrapperLayoutComplete = () => {
+        if (!shouldAnimateLayout || isReady) return
+        if (readyTimerRef.current) {
+            clearTimeout(readyTimerRef.current)
+        }
+        readyTimerRef.current = setTimeout(() => {
+            readyTimerRef.current = null
+            setIsReady(true)
+        }, 100)
+    }
 
     const dialogViewportRef = useRef<HTMLDivElement | null>(null)
 
@@ -203,16 +221,25 @@ export function TitlePreview() {
         prevInfoOpenRef.current = infoOpen
     }, [infoOpen])
 
-    // Listen for mao:close-dialog event (e.g. Back button pressed while dialog open)
+    // Listen for mao:close-dialog event (e.g. Back button / Escape pressed while dialog open)
     useEffect(() => {
         const handleClose = () => {
             if (infoOpen) {
                 setInfoOpen(false)
+                return
+            }
+            if (history.length > 1) {
+                history.back()
+            } else {
+                navigate({
+                    to: '.',
+                    search: (prev) => ({ ...prev, title_id: undefined, fromTrigger: undefined }),
+                })
             }
         }
         window.addEventListener('mao:close-dialog', handleClose)
         return () => window.removeEventListener('mao:close-dialog', handleClose)
-    }, [infoOpen])
+    }, [infoOpen, navigate])
 
     if (id === 0) {
         return null
@@ -221,6 +248,8 @@ export function TitlePreview() {
     return <FocusContext.Provider value={titleFocusKey}>
         <div
             ref={titleFocusRef}
+            role={infoOpen ? undefined : 'dialog'}
+            aria-modal={infoOpen ? undefined : 'true'}
             className={cn(
                 'fixed top-0 left-0 h-screen w-screen box-border',
                 'z-100',
@@ -255,6 +284,7 @@ export function TitlePreview() {
             <motion.div
                 ref={scrollContainerRef}
                 layoutId={(!shouldAnimateLayout || isReady) ? undefined : `title-${fromTrigger}-${id}-wrapper`}
+                onLayoutAnimationComplete={handleWrapperLayoutComplete}
                 className={cn(
                     'mx-auto w-full h-full min-h-full overflow-y-auto overflow-x-hidden scrollbar-none',
                     'bg-popover',
@@ -276,7 +306,7 @@ export function TitlePreview() {
                     {posterUrl ? (
                         <motion.img
                             key={`title-${fromTrigger}-${movie.id}-backdrop`}
-                            layoutId={isFromCollection ? `title-${fromTrigger}-${movie.id}-backdrop` : undefined}
+                            layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-backdrop` : undefined}
                             src={posterUrl}
                             alt={movie.title}
                             decoding="async"
@@ -309,7 +339,7 @@ export function TitlePreview() {
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
                                 exit={{ opacity: 0 }}
-                                transition={{ type: 'tween', duration: 0.6, ease: 'easeOut', delay: 0.2 }}
+                                transition={{ type: 'tween', duration: 0.25, ease: 'easeOut' }}
                                 className='absolute top-0 h-full w-full drop-shadow-lg/50'
                             >
                                 <div
@@ -322,7 +352,7 @@ export function TitlePreview() {
                                 >
                                     <motion.div
                                         layout="position"
-                                        layoutId={isFromCollection && movie ? `title-${fromTrigger}-${movie.id}-info` : undefined}
+                                        layoutId={isFromOverlay && movie ? `title-${fromTrigger}-${movie.id}-info` : undefined}
                                         className="flex flex-col items-center gap-4"
                                     >
                                         <div className="row-start-2 row-end-3 flex items-center justify-center">
