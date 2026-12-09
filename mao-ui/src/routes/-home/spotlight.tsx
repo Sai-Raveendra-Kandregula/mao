@@ -1,4 +1,4 @@
-import { useFocusable, setFocus, SpatialFocusGroupContext } from "#lib/spatial-navigation"
+import { useFocusable, SpatialFocusGroupContext } from "#lib/spatial-navigation"
 import { getSavedHomeScroll, setSavedHomeScroll } from "#lib/scroll-memory"
 import { useNavigate } from "@tanstack/react-router"
 import { motion } from "motion/react"

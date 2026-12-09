@@ -20,7 +20,7 @@ export function FocusingButton({
   className,
   ...buttonProps
 }: FocusingButtonProps) {
-  const { ref, focused, focusSelf } = useFocusable<unknown, HTMLButtonElement>({
+  const { ref, focused } = useFocusable<unknown, HTMLButtonElement>({
     focusKey,
     focusable,
     onEnterPress: () => {

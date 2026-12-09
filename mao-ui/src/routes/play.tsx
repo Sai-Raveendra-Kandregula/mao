@@ -201,12 +201,12 @@ function AudioTrackDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
         <DialogHeader>
           <DialogTitle>Audio Tracks</DialogTitle>
         </DialogHeader>
-        <div>
-          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
+          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
             {tracks.map((a, idx) => {
               const isSelected = selectedAudioTrackId === a.id
               const isFocused = activeIndex === idx
@@ -225,11 +225,12 @@ function AudioTrackDialog({
                   size="list-item"
                   onClick={() => onSelect(a.id)}
                   className={cn(
-                    'cursor-pointer transition-all justify-start',
+                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
                     isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
                   )}
                 >
-                  {isSelected && <Check className="mr-2" />} {label}
+                  {isSelected && <Check className="mr-2 shrink-0" />}
+                  <span className="truncate">{label}</span>
                 </Button>
               )
             })}
@@ -332,23 +333,24 @@ function SubtitleTrackDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
         <DialogHeader>
           <DialogTitle>Subtitle Tracks</DialogTitle>
         </DialogHeader>
-        <div>
-          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
+          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
             <Button
               ref={(el) => { itemRefs.current[0] = el }}
               variant="ghost"
               size="list-item"
               onClick={() => onSelect(undefined)}
               className={cn(
-                'cursor-pointer transition-all justify-start',
+                'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
                 activeIndex === 0 && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
               )}
             >
-              {selectedSubTrackId === undefined && <Check className="mr-2" />} Off
+              {selectedSubTrackId === undefined && <Check className="mr-2 shrink-0" />}
+              <span className="truncate">Off</span>
             </Button>
             {tracks.map((s, idx) => {
               const itemIndex = idx + 1
@@ -364,11 +366,14 @@ function SubtitleTrackDialog({
                   size="list-item"
                   onClick={() => onSelect(s.id)}
                   className={cn(
-                    'cursor-pointer transition-all justify-start',
+                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
                     isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
                   )}
                 >
-                  {isSelected && <Check className="mr-2" />} {label} {s.is_sdh ? '(SDH)' : ''}
+                  {isSelected && <Check className="mr-2 shrink-0" />}
+                  <span className="truncate">
+                    {label} {s.is_sdh ? '(SDH)' : ''}
+                  </span>
                 </Button>
               )
             })}
@@ -490,6 +495,136 @@ function VersionDialog({
                 >
                   <span className="max-w-full truncate inline-flex gap-1 items-center">
                     {isSelected && <Check className="mr-2" />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
+                  </span>
+                </Button>
+              )
+            })}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ChaptersDialog({
+  open,
+  onOpenChange,
+  containerRef,
+  chapters,
+  currentChapterIndex,
+  onSelect,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  containerRef: React.RefObject<HTMLDivElement | null>
+  chapters: Array<{ index: number; title: string; start_seconds: number }>
+  currentChapterIndex?: number
+  onSelect: (startSeconds: number) => void
+}) {
+  const initialIndex = Math.max(0, chapters.findIndex((ch) => ch.index === currentChapterIndex))
+  const [activeIndex, setActiveIndex] = useState(initialIndex)
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  useEffect(() => {
+    if (open) {
+      const idx = Math.max(0, chapters.findIndex((ch) => ch.index === currentChapterIndex))
+      setActiveIndex(idx)
+      const timer = setTimeout(() => {
+        itemRefs.current[idx]?.focus()
+        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [open, currentChapterIndex, chapters.length])
+
+  useEffect(() => {
+    if (!open) return
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const keyCode = e.keyCode
+
+      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        onOpenChange(false)
+        return
+      }
+
+      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.min(chapters.length - 1, prev + 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setActiveIndex((prev) => {
+          const next = Math.max(0, prev - 1)
+          itemRefs.current[next]?.focus()
+          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+          return next
+        })
+        return
+      }
+
+      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        if (chapters[activeIndex]) {
+          onSelect(chapters[activeIndex].start_seconds)
+        }
+        return
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [open, activeIndex, chapters, onSelect, onOpenChange])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
+        <DialogHeader>
+          <DialogTitle>Chapters</DialogTitle>
+        </DialogHeader>
+        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
+          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
+            {chapters.map((ch, idx) => {
+              const isSelected = ch.index === currentChapterIndex
+              const isFocused = activeIndex === idx
+              return (
+                <Button
+                  key={ch.index}
+                  ref={(el) => { itemRefs.current[idx] = el }}
+                  variant="ghost"
+                  size="list-item"
+                  onClick={() => onSelect(ch.start_seconds)}
+                  className={cn(
+                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-between',
+                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
+                  )}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    {isSelected ? (
+                      <Check className="mr-1 shrink-0" />
+                    ) : (
+                      <span className="w-4 text-xs text-white/50 shrink-0 text-center">{ch.index}</span>
+                    )}
+                    <span className="truncate">{ch.title}</span>
+                  </span>
+                  <span className="font-mono text-xs text-white/60 shrink-0 ml-3">
+                    {formatTime(ch.start_seconds)}
                   </span>
                 </Button>
               )
@@ -1265,6 +1400,7 @@ function RouteComponent() {
   const versionButtonRef = useRef<HTMLButtonElement | null>(null)
   const audioButtonRef = useRef<HTMLButtonElement | null>(null)
   const subButtonRef = useRef<HTMLButtonElement | null>(null)
+  const chaptersButtonRef = useRef<HTMLButtonElement | null>(null)
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null)
 
   // Norigin Spatial Navigation setup for TV Mode
@@ -1512,6 +1648,7 @@ function RouteComponent() {
   const prevAudioOpenRef = useRef(false)
   const prevSubOpenRef = useRef(false)
   const prevVersionOpenRef = useRef(false)
+  const prevChaptersOpenRef = useRef(false)
 
   useEffect(() => {
     if (prevAudioOpenRef.current && !audioDialogOpen) {
@@ -1550,16 +1687,28 @@ function RouteComponent() {
     prevVersionOpenRef.current = versionDialogOpen
   }, [versionDialogOpen, playbackError])
 
+  useEffect(() => {
+    if (prevChaptersOpenRef.current && !chaptersDialogOpen) {
+      const timer = setTimeout(() => {
+        setFocus('PLAYER_CHAPTERS')
+        chaptersButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevChaptersOpenRef.current = chaptersDialogOpen
+  }, [chaptersDialogOpen])
+
   // Dismiss open dialogs on mao:close-dialog (e.g. TV remote Back button)
   useEffect(() => {
     const handleClose = () => {
       if (audioDialogOpen) setAudioDialogOpen(false)
       if (subtitleDialogOpen) setSubtitleDialogOpen(false)
       if (versionDialogOpen) setVersionDialogOpen(false)
+      if (chaptersDialogOpen) setChaptersDialogOpen(false)
     }
     window.addEventListener('mao:close-dialog', handleClose)
     return () => window.removeEventListener('mao:close-dialog', handleClose)
-  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen])
+  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen, chaptersDialogOpen])
 
   useEffect(() => {
     return () => {
@@ -2263,49 +2412,29 @@ function RouteComponent() {
                             variant="ghost"
                             ref={(el: HTMLButtonElement | null) => {
                               chaptersFocusRef.current = el
+                              chaptersButtonRef.current = el
                             }}
                             onClick={() => setChaptersDialogOpen(true)}
                             className={cn(
-                              "cursor-pointer transition-all max-w-56 truncate",
+                              "cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden",
                               chaptersFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                             )}
                           >
-                            {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
+                            <span className="truncate">
+                              {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
+                            </span>
                           </Button>
-                          <Dialog open={chaptersDialogOpen} onOpenChange={setChaptersDialogOpen}>
-                            <DialogContent
-                              container={containerRef}
-                              className="bg-zinc-900 border-zinc-800 text-white max-w-md"
-                            >
-                              <DialogHeader>
-                                <DialogTitle>Chapters</DialogTitle>
-                              </DialogHeader>
-                              <div className="max-h-80 overflow-y-auto flex flex-col gap-1.5 pr-1">
-                                {chapters.map((ch) => {
-                                  const isActive = currentChapter?.index === ch.index
-                                  return (
-                                    <Button
-                                      key={ch.index}
-                                      variant={isActive ? 'secondary' : 'ghost'}
-                                      onClick={() => {
-                                        setChaptersDialogOpen(false)
-                                        seekTo(ch.start_seconds)
-                                      }}
-                                      className="justify-between w-full text-left h-auto py-2.5 px-3"
-                                    >
-                                      <span className="flex items-center gap-2.5 min-w-0">
-                                        {isActive ? <Check className="size-4 shrink-0" /> : <span className="w-4 text-xs text-white/50 shrink-0">{ch.index}</span>}
-                                        <span className="truncate">{ch.title}</span>
-                                      </span>
-                                      <span className="font-mono text-xs text-white/60 shrink-0 ml-3">
-                                        {formatTime(ch.start_seconds)}
-                                      </span>
-                                    </Button>
-                                  )
-                                })}
-                              </div>
-                            </DialogContent>
-                          </Dialog>
+                          <ChaptersDialog
+                            open={chaptersDialogOpen}
+                            onOpenChange={setChaptersDialogOpen}
+                            containerRef={containerRef}
+                            chapters={chapters}
+                            currentChapterIndex={currentChapter?.index}
+                            onSelect={(startSeconds) => {
+                              setChaptersDialogOpen(false)
+                              seekTo(startSeconds)
+                            }}
+                          />
                         </>
                       )}
 

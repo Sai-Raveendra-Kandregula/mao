@@ -94,6 +94,34 @@ export const MovieItem = memo(function MovieItem({
     }, [focused, ref])
 
     const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
+    const backdropUrl = movie.images?.backdrop_url || movie.images?.poster_url
+    const logoUrl = movie.images?.logo_url
+
+    useEffect(() => {
+        const urlsToPreload = [backdropUrl, logoUrl].filter((url): url is string => Boolean(url))
+        if (!focused || urlsToPreload.length === 0) return
+
+        const controller = new AbortController()
+        // Delay briefly so rapid focus movement across items doesn't trigger unnecessary fetches
+        const timer = setTimeout(() => {
+            for (const url of urlsToPreload) {
+                fetch(url, {
+                    signal: controller.signal,
+                    mode: 'no-cors',
+                })
+                    .then((res) => (res.ok || res.type === 'opaque' ? res.blob() : null))
+                    .catch(() => {
+                        // Best-effort preload; ignore abort and network errors
+                    })
+            }
+        }, 120)
+
+        return () => {
+            clearTimeout(timer)
+            controller.abort()
+        }
+    }, [focused, backdropUrl, logoUrl])
+
     return (
         <MotionLink
             layout

@@ -23,7 +23,7 @@ import { useHeaderContext } from '../../context/header'
 import { cn } from 'cn'
 import { ScrollArea } from '#components/ui/scroll-area'
 import { useIsWebOS } from '#lib/platform'
-import { getSavedHomeScroll } from '#lib/scroll-memory'
+import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
   useFocusable,
   FocusContext,
@@ -117,6 +117,7 @@ function RouteComponent() {
       const timer = setTimeout(() => {
         if (doesFocusableExist(savedFocus)) {
           setFocus(savedFocus)
+          clearSavedHomeScroll()
         }
       }, 50)
       return () => clearTimeout(timer)
