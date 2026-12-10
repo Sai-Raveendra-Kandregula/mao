@@ -281,7 +281,8 @@ function RouteComponent() {
   const content = (
     <>
       <FocusContext.Provider value={homeFocusKey}>
-        <main ref={homeFocusRef} className="relative z-10 grid grid-cols-1 gap-10 pt-24 pb-20">
+        <div className="relative z-10 pt-24 pb-20">
+          <main ref={homeFocusRef} className="grid grid-cols-1 gap-10">
           {/* Hero Spotlight Section */}
           {isReady && featuredMovie ? (
             <HeroSpotlight movie={featuredMovie} backdropUrl={backdropUrl} />
@@ -320,7 +321,8 @@ function RouteComponent() {
               </div>
             )}
           </div>
-        </main>
+          </main>
+        </div>
       </FocusContext.Provider>
     </>
   )
