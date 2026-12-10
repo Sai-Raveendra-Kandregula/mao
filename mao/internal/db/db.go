@@ -39,7 +39,12 @@ func Open(dbPath string) (*DB, error) {
 		return nil, fmt.Errorf("failed to migrate schema: %w", err)
 	}
 
-	return &DB{conn: db}, nil
+	d := &DB{conn: db}
+	if err := d.backfillMediaFilterMeta(context.Background()); err != nil {
+		return nil, fmt.Errorf("failed to backfill media filter metadata: %w", err)
+	}
+
+	return d, nil
 }
 
 func (d *DB) Close() error {
@@ -215,6 +220,15 @@ func migrate(db *sql.DB) error {
 	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN audio_track_id INTEGER NULL;")
 	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN subtitle_track_id INTEGER NULL;")
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN chapters_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN has_chapters BOOLEAN NOT NULL DEFAULT 0;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN has_subs BOOLEAN NOT NULL DEFAULT 0;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_track_count INTEGER NOT NULL DEFAULT 0;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_formats_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_channels_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_languages_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN subtitle_languages_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN hdr_tags_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN video_codec_norm TEXT;")
 	return nil
 }
 
@@ -477,17 +491,24 @@ type MediaFile struct {
 }
 
 func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
+	meta := ExtractMediaFilterMeta(mf.MediaInfoJSON, mf.ChaptersJSON, mf.HDRFormat, mf.VideoCodec, mf.AudioCodec, mf.AudioChannels)
 	query := `
 	INSERT INTO media_files (
 		library_id, file_path, file_name, file_size, extension, mod_time,
 		parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		audio_channels, duration_seconds, chapters_json, updated_at
+		audio_channels, duration_seconds, chapters_json,
+		has_chapters, has_subs, audio_track_count, audio_formats_json,
+		audio_channels_json, audio_languages_json, subtitle_languages_json,
+		hdr_tags_json, video_codec_norm, updated_at
 	) VALUES (
 		?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?,
-		?, ?, ?, CURRENT_TIMESTAMP
+		?, ?, ?,
+		?, ?, ?, ?,
+		?, ?, ?,
+		?, ?, CURRENT_TIMESTAMP
 	)
 	ON CONFLICT(file_path) DO UPDATE SET
 		library_id = excluded.library_id,
@@ -508,6 +529,15 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		audio_channels = excluded.audio_channels,
 		duration_seconds = excluded.duration_seconds,
 		chapters_json = excluded.chapters_json,
+		has_chapters = excluded.has_chapters,
+		has_subs = excluded.has_subs,
+		audio_track_count = excluded.audio_track_count,
+		audio_formats_json = excluded.audio_formats_json,
+		audio_channels_json = excluded.audio_channels_json,
+		audio_languages_json = excluded.audio_languages_json,
+		subtitle_languages_json = excluded.subtitle_languages_json,
+		hdr_tags_json = excluded.hdr_tags_json,
+		video_codec_norm = excluded.video_codec_norm,
 		updated_at = CURRENT_TIMESTAMP
 	RETURNING id;
 	`
@@ -518,6 +548,9 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		mf.ParsedTitle, mf.ParsedYear, mf.MovieID, mf.MatchStatus, mf.MediaInfoJSON,
 		mf.VideoCodec, mf.Resolution, mf.ResolutionLabel, mf.HDRFormat, mf.AudioCodec,
 		mf.AudioChannels, mf.DurationSeconds, mf.ChaptersJSON,
+		meta.HasChapters, meta.HasSubs, meta.AudioTrackCount, meta.AudioFormatsJSON,
+		meta.AudioChannelsJSON, meta.AudioLanguagesJSON, meta.SubtitleLanguagesJSON,
+		meta.HDRTagsJSON, meta.VideoCodecNorm,
 	).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("failed to upsert media file: %w", err)

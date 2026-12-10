@@ -16,6 +16,14 @@ export const getMoviesSort = {
 
 export type GetMoviesSortKey = (typeof getMoviesSort)[keyof typeof getMoviesSort];
 
+export const getMoviesWatchStatus = {
+  unwatched: 'unwatched',
+  in_progress: 'in_progress',
+  watched: 'watched',
+} as const;
+
+export type GetMoviesWatchStatusKey = (typeof getMoviesWatchStatus)[keyof typeof getMoviesWatchStatus];
+
 export type GetMoviesQuery = {
   /**
    * @description Search term to filter by title
@@ -27,6 +35,86 @@ export type GetMoviesQuery = {
    * @type array | undefined
    */
   genre?: string[];
+  /**
+   * @description Filter by whether the title has chapters
+   * @type boolean | undefined
+   */
+  has_chapters?: boolean;
+  /**
+   * @description Filter by whether the title has subtitle tracks
+   * @type boolean | undefined
+   */
+  has_subs?: boolean;
+  /**
+   * @description Filter by whether the title has multiple audio tracks
+   * @type boolean | undefined
+   */
+  multi_audio?: boolean;
+  /**
+   * @description Filter by whether the title has multiple media files
+   * @type boolean | undefined
+   */
+  multiple_files?: boolean;
+  /**
+   * @description Filter by Dolby Vision presence
+   * @type boolean | undefined
+   */
+  dolby_vision?: boolean;
+  /**
+   * @description Filter by file container extension(s)
+   * @type array | undefined
+   */
+  container?: string[];
+  /**
+   * @description Filter by resolution label(s)
+   * @type array | undefined
+   */
+  resolution?: string[];
+  /**
+   * @description Filter by HDR format(s)
+   * @type array | undefined
+   */
+  hdr?: string[];
+  /**
+   * @description Filter by video codec(s)
+   * @type array | undefined
+   */
+  video_codec?: string[];
+  /**
+   * @description Filter by normalized audio track format(s)
+   * @type array | undefined
+   */
+  audio_format?: string[];
+  /**
+   * @description Filter by audio channel layout(s)
+   * @type array | undefined
+   */
+  audio_channels?: string[];
+  /**
+   * @description Filter by audio track language(s)
+   * @type array | undefined
+   */
+  audio_lang?: string[];
+  /**
+   * @description Filter by subtitle track language(s)
+   * @type array | undefined
+   */
+  sub_lang?: string[];
+  /**
+   * @description Filter by active profile watch status
+   * @type string | undefined
+   */
+  watch_status?: GetMoviesWatchStatusKey;
+  /**
+   * @description Filter by release decade(s)
+   * @type array | undefined
+   */
+  decade?: string[];
+  /**
+   * @description Minimum TMDB rating
+   * @type number | undefined
+   */
+  min_rating?: number;
   /**
    * @description Sort criteria and direction
    * @default 'recently_added'

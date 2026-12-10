@@ -215,40 +215,14 @@ export function initSpatialNavigation(): () => void {
         } else {
           const prevSearch = (router.state.location?.search || {}) as any
           const from = prevSearch?.fromTrigger || ''
-          const fallbackTo = from === 'library' || from.startsWith('library') ? '/library' : '/'
           router.navigate({
-            to: fallbackTo,
+            to: '/',
             replace: true,
             search: {
               ...(prevSearch?.title_id ? { title_id: prevSearch.title_id } : {}),
               ...(from ? { fromTrigger: from } : {}),
             },
           } as any)
-        }
-        return
-      }
-
-      // On Title details page (/library/title/$id)
-      if (currentPath.includes('/library/title/')) {
-        isNavigatingBack = true
-        while (navStack.length > 0) {
-          const candidate = navStack.pop()!
-          if (candidate.pathname !== currentPath && !candidate.pathname.endsWith('/play')) {
-            router.navigate({
-              to: candidate.pathname,
-              search: candidate.search,
-            } as any)
-            return
-          }
-        }
-
-        // Direct fallback: check fromTrigger to return to Library or Home
-        const search = router.state.location?.search as any
-        const from = search?.fromTrigger || ''
-        if (from === 'library' || from.startsWith('library')) {
-          router.navigate({ to: '/library' } as any)
-        } else {
-          router.navigate({ to: '/' } as any)
         }
         return
       }
@@ -328,8 +302,6 @@ export function initSpatialNavigation(): () => void {
         setFocus('HERO_SPOTLIGHT')
       } else if (doesFocusableExist('NAV_HOME')) {
         setFocus('NAV_HOME')
-      } else if (doesFocusableExist('NAV_LIBRARY')) {
-        setFocus('NAV_LIBRARY')
       } else {
         setFocus(ROOT_FOCUS_KEY)
       }
@@ -345,12 +317,6 @@ export function initSpatialNavigation(): () => void {
 
     // If inside dialog or modal, never scroll outer page
     if (target.closest('[role="dialog"], [data-slot="dialog-content"]')) {
-      return
-    }
-
-    // Never center-scroll elements on the title details page (hero is 100vh snap-start)
-    const currentPath = (window.location.pathname || router.state.location?.pathname || '/')
-    if (currentPath.includes('/library/title/')) {
       return
     }
 

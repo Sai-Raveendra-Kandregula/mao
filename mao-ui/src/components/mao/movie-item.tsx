@@ -38,6 +38,7 @@ export const MovieItem = memo(function MovieItem({
     showRating = false,
     prefetch = false,
     from,
+    linkTo = '.',
     saveScrollState = true,
 }: {
     movie: MovieSummary
@@ -48,6 +49,7 @@ export const MovieItem = memo(function MovieItem({
     showRating?: boolean
     prefetch?: boolean
     from: string
+    linkTo?: '.' | '/'
     saveScrollState?: boolean
 }) {
     const navigate = useNavigate()
@@ -64,7 +66,7 @@ export const MovieItem = memo(function MovieItem({
             saveCurrentHomeScroll(itemFocusKey)
         }
         markMovieItemClick(movie.id, from)
-        navigate({ to: '.', search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
+        navigate({ to: linkTo, search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
     }
 
     const { ref, focused } = useFocusable({
@@ -122,7 +124,7 @@ export const MovieItem = memo(function MovieItem({
             layout
             layoutId={`title-${from}-${movie.id}-wrapper`}
             ref={ref}
-            to="."
+            to={linkTo}
             search={(prev) => ({ ...prev, fromTrigger: from, title_id: movie.id })}
             onClick={(e) => {
                 e.preventDefault()

@@ -104,9 +104,9 @@ function RouteComponent() {
   }, [])
 
   // Once rendered, focusable takes charge and restores card focus (only when overlays are closed)
-  const { title_id: openTitleId, collection_id: openCollectionId, genre_name: openGenre } = useSearch({ from: '/_home' })
+  const { title_id: openTitleId, collection_id: openCollectionId, genre_name: openGenre, view_all_sort: openViewAllSort } = useSearch({ from: '/_home' })
   useEffect(() => {
-    if (isReady && savedFocus && !openTitleId && !openCollectionId && !openGenre) {
+    if (isReady && savedFocus && !openTitleId && !openCollectionId && !openGenre && !openViewAllSort) {
       const timer = setTimeout(() => {
         if (doesFocusableExist(savedFocus)) {
           setFocus(savedFocus)
@@ -115,7 +115,7 @@ function RouteComponent() {
       }, 50)
       return () => clearTimeout(timer)
     }
-  }, [isReady, savedFocus, openTitleId, openCollectionId, openGenre, collectionsData])
+  }, [isReady, savedFocus, openTitleId, openCollectionId, openGenre, openViewAllSort, collectionsData])
 
   useEffect(() => {
     setHeaderType('floating')

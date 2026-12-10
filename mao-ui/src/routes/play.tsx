@@ -45,7 +45,7 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
     } else {
       const from = params.fromTrigger || ''
       navigate({
-        to: from === 'library' || from.startsWith('library') ? '/library' : '/',
+        to: '/',
         replace: true,
         search: {
           title_id: params.title_id,
@@ -920,7 +920,7 @@ function RouteComponent() {
     } else {
       const from = search.fromTrigger || ''
       navigate({
-        to: from === 'library' || from.startsWith('library') ? '/library' : '/',
+        to: '/',
         replace: true,
         search: {
           title_id: search.title_id,

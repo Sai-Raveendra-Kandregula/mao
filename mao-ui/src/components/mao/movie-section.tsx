@@ -8,6 +8,7 @@ import { Carousel, CarouselContent, CarouselItem } from "#components/ui/carousel
 import { cn } from "cn"
 import { MovieItem } from "./movie-item"
 import { memo, useEffect } from "react"
+import { saveCurrentHomeScroll } from "#lib/scroll-memory"
 
 interface HomeMovieSectionProps {
     title: string
@@ -24,16 +25,30 @@ interface HomeMovieSectionProps {
 
 function ViewMoreCard({
     viewMoreSearch,
+    sectionTitle,
     index: _index,
 }: {
     viewMoreSearch: { sort?: GetMoviesSortKey; genre?: string[] }
+    sectionTitle: string
     index?: number
 }) {
     const navigate = useNavigate()
+    const focusKey = `VIEW_MORE_${sectionTitle.replace(/\s+/g, '_').toUpperCase()}`
+    const openViewAll = () => {
+        saveCurrentHomeScroll(focusKey)
+        navigate({
+            to: '.',
+            search: (prev) => ({
+                ...prev,
+                view_all_sort: viewMoreSearch.sort,
+                fromTrigger: `view_all_${viewMoreSearch.sort || 'all'}`,
+            }),
+        })
+    }
+
     const { ref, focused } = useFocusable({
-        onEnterPress: () => {
-            navigate({ to: '/library', search: viewMoreSearch })
-        },
+        focusKey,
+        onEnterPress: openViewAll,
     })
 
     useEffect(() => {
@@ -56,8 +71,16 @@ function ViewMoreCard({
         >
             <Link
                 ref={ref}
-                to="/library"
-                search={viewMoreSearch}
+                to="."
+                search={(prev) => ({
+                    ...prev,
+                    view_all_sort: viewMoreSearch.sort,
+                    fromTrigger: `view_all_${viewMoreSearch.sort || 'all'}`,
+                })}
+                onClick={(e) => {
+                    e.preventDefault()
+                    openViewAll()
+                }}
                 className="group block h-full select-none outline-none! focus:outline-none"
             >
                 <div
@@ -109,8 +132,15 @@ export const MovieSection = memo(function MovieSection({
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-4 px-8 lg:px-16">
                     {!isWebOS() && viewMoreSearch ? (
                         <Link
-                            to="/library"
-                            search={viewMoreSearch}
+                            to="."
+                            search={(prev) => ({
+                                ...prev,
+                                view_all_sort: viewMoreSearch.sort,
+                                fromTrigger: `view_all_${viewMoreSearch.sort || 'all'}`,
+                            })}
+                            onClick={() => {
+                                saveCurrentHomeScroll(`VIEW_MORE_${title.replace(/\s+/g, '_').toUpperCase()}`)
+                            }}
                             className="group inline-flex items-center gap-2.5 text-white transition-colors hover:text-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg pr-2 py-0.5 cursor-pointer"
                         >
                             {icon}
@@ -172,6 +202,7 @@ export const MovieSection = memo(function MovieSection({
                                 {viewMoreSearch && (
                                     <ViewMoreCard
                                         viewMoreSearch={viewMoreSearch}
+                                        sectionTitle={title}
                                         index={movies.length}
                                     />
                                 )}

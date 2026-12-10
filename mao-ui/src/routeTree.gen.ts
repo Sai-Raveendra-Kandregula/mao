@@ -16,7 +16,6 @@ import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthSetupRouteImport } from './routes/auth/setup'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
-import { Route as HomeLibraryIndexRouteImport } from './routes/_home/library/index'
 
 const HomeRoute = HomeRouteImport.update({
   id: '/_home',
@@ -52,11 +51,6 @@ const SettingsIndexRoute = SettingsIndexRouteImport.update({
   path: '/settings/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const HomeLibraryIndexRoute = HomeLibraryIndexRouteImport.update({
-  id: '/library/',
-  path: '/library/',
-  getParentRoute: () => HomeRoute,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof HomeIndexRoute
@@ -65,7 +59,6 @@ export interface FileRoutesByFullPath {
   '/auth/setup': typeof AuthSetupRoute
   '/profiles/': typeof ProfilesIndexRoute
   '/settings/': typeof SettingsIndexRoute
-  '/library/': typeof HomeLibraryIndexRoute
 }
 export interface FileRoutesByTo {
   '/play': typeof PlayRoute
@@ -74,7 +67,6 @@ export interface FileRoutesByTo {
   '/': typeof HomeIndexRoute
   '/profiles': typeof ProfilesIndexRoute
   '/settings': typeof SettingsIndexRoute
-  '/library': typeof HomeLibraryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -85,27 +77,13 @@ export interface FileRoutesById {
   '/_home/': typeof HomeIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
   '/settings/': typeof SettingsIndexRoute
-  '/_home/library/': typeof HomeLibraryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | '/'
-    | '/play'
-    | '/auth/login'
-    | '/auth/setup'
-    | '/profiles/'
-    | '/settings/'
-    | '/library/'
+    '/' | '/play' | '/auth/login' | '/auth/setup' | '/profiles/' | '/settings/'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/play'
-    | '/auth/login'
-    | '/auth/setup'
-    | '/'
-    | '/profiles'
-    | '/settings'
-    | '/library'
+  to: '/play' | '/auth/login' | '/auth/setup' | '/' | '/profiles' | '/settings'
   id:
     | '__root__'
     | '/_home'
@@ -115,7 +93,6 @@ export interface FileRouteTypes {
     | '/_home/'
     | '/profiles/'
     | '/settings/'
-    | '/_home/library/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -178,24 +155,15 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_home/library/': {
-      id: '/_home/library/'
-      path: '/library'
-      fullPath: '/library/'
-      preLoaderRoute: typeof HomeLibraryIndexRouteImport
-      parentRoute: typeof HomeRoute
-    }
   }
 }
 
 interface HomeRouteChildren {
   HomeIndexRoute: typeof HomeIndexRoute
-  HomeLibraryIndexRoute: typeof HomeLibraryIndexRoute
 }
 
 const HomeRouteChildren: HomeRouteChildren = {
   HomeIndexRoute: HomeIndexRoute,
-  HomeLibraryIndexRoute: HomeLibraryIndexRoute,
 }
 
 const HomeRouteWithChildren = HomeRoute._addFileChildren(HomeRouteChildren)

@@ -51,6 +51,13 @@ const (
 	TitleDesc        GetMoviesParamsSort = "title_desc"
 )
 
+// Defines values for GetMoviesParamsWatchStatus.
+const (
+	WatchStatusUnwatched  GetMoviesParamsWatchStatus = "unwatched"
+	WatchStatusInProgress GetMoviesParamsWatchStatus = "in_progress"
+	WatchStatusWatched    GetMoviesParamsWatchStatus = "watched"
+)
+
 // Valid indicates whether the value is a known member of the GetMoviesParamsSort enum.
 func (e GetMoviesParamsSort) Valid() bool {
 	switch e {
@@ -655,6 +662,54 @@ type GetMoviesParams struct {
 	// Genre Filter by genre name(s)
 	Genre *[]string `form:"genre,omitempty" json:"genre,omitempty"`
 
+	// HasChapters Filter by whether the title has chapters
+	HasChapters *bool `form:"has_chapters,omitempty" json:"has_chapters,omitempty"`
+
+	// HasSubs Filter by whether the title has subtitle tracks
+	HasSubs *bool `form:"has_subs,omitempty" json:"has_subs,omitempty"`
+
+	// MultiAudio Filter by whether the title has multiple audio tracks
+	MultiAudio *bool `form:"multi_audio,omitempty" json:"multi_audio,omitempty"`
+
+	// MultipleFiles Filter by whether the title has multiple media files
+	MultipleFiles *bool `form:"multiple_files,omitempty" json:"multiple_files,omitempty"`
+
+	// DolbyVision Filter by Dolby Vision presence
+	DolbyVision *bool `form:"dolby_vision,omitempty" json:"dolby_vision,omitempty"`
+
+	// Container Filter by file container extension(s)
+	Container *[]string `form:"container,omitempty" json:"container,omitempty"`
+
+	// Resolution Filter by resolution label(s)
+	Resolution *[]string `form:"resolution,omitempty" json:"resolution,omitempty"`
+
+	// Hdr Filter by HDR format(s)
+	Hdr *[]string `form:"hdr,omitempty" json:"hdr,omitempty"`
+
+	// VideoCodec Filter by video codec(s)
+	VideoCodec *[]string `form:"video_codec,omitempty" json:"video_codec,omitempty"`
+
+	// AudioFormat Filter by normalized audio track format(s)
+	AudioFormat *[]string `form:"audio_format,omitempty" json:"audio_format,omitempty"`
+
+	// AudioChannels Filter by audio channel layout(s)
+	AudioChannels *[]string `form:"audio_channels,omitempty" json:"audio_channels,omitempty"`
+
+	// AudioLang Filter by audio track language(s)
+	AudioLang *[]string `form:"audio_lang,omitempty" json:"audio_lang,omitempty"`
+
+	// SubLang Filter by subtitle track language(s)
+	SubLang *[]string `form:"sub_lang,omitempty" json:"sub_lang,omitempty"`
+
+	// WatchStatus Filter by active profile watch status
+	WatchStatus *GetMoviesParamsWatchStatus `form:"watch_status,omitempty" json:"watch_status,omitempty"`
+
+	// Decade Filter by release decade(s)
+	Decade *[]string `form:"decade,omitempty" json:"decade,omitempty"`
+
+	// MinRating Minimum TMDB rating
+	MinRating *float32 `form:"min_rating,omitempty" json:"min_rating,omitempty"`
+
 	// Sort Sort criteria and direction
 	Sort *GetMoviesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 
@@ -663,6 +718,23 @@ type GetMoviesParams struct {
 
 	// Offset Number of movies to skip
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// GetMoviesParamsWatchStatus defines parameters for GetMovies.
+type GetMoviesParamsWatchStatus string
+
+// MovieFiltersResponse defines model for MovieFiltersResponse.
+type MovieFiltersResponse struct {
+	AudioChannels     []string `json:"audio_channels"`
+	AudioFormats      []string `json:"audio_formats"`
+	AudioLanguages    []string `json:"audio_languages"`
+	Containers        []string `json:"containers"`
+	Decades           []string `json:"decades"`
+	Genres            []string `json:"genres"`
+	HdrFormats        []string `json:"hdr_formats"`
+	Resolutions       []string `json:"resolutions"`
+	SubtitleLanguages []string `json:"subtitle_languages"`
+	VideoCodecs       []string `json:"video_codecs"`
 }
 
 // GetMoviesParamsSort defines parameters for GetMovies.
@@ -789,6 +861,9 @@ type ServerInterface interface {
 	// GetMovies List or search cached movies
 	// (GET /api/movies)
 	GetMovies(c *gin.Context, params GetMoviesParams)
+	// GetMovieFilters List available library filter options
+	// (GET /api/movies/filters)
+	GetMovieFilters(c *gin.Context)
 	// GetRecommendedMovies Get personalized movie recommendations
 	// (GET /api/movies/recommended)
 	GetRecommendedMovies(c *gin.Context, params GetRecommendedMoviesParams)
@@ -1210,6 +1285,118 @@ func (siw *ServerInterfaceWrapper) GetMovies(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "has_chapters" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "has_chapters", c.Request.URL.Query(), &params.HasChapters, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter has_chapters: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "has_subs" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "has_subs", c.Request.URL.Query(), &params.HasSubs, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter has_subs: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "multi_audio" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "multi_audio", c.Request.URL.Query(), &params.MultiAudio, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter multi_audio: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "multiple_files" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "multiple_files", c.Request.URL.Query(), &params.MultipleFiles, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter multiple_files: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "dolby_vision" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "dolby_vision", c.Request.URL.Query(), &params.DolbyVision, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter dolby_vision: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "container" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "container", c.Request.URL.Query(), &params.Container, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter container: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "resolution" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "resolution", c.Request.URL.Query(), &params.Resolution, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter resolution: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "hdr" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "hdr", c.Request.URL.Query(), &params.Hdr, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter hdr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "video_codec" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "video_codec", c.Request.URL.Query(), &params.VideoCodec, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter video_codec: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "audio_format" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "audio_format", c.Request.URL.Query(), &params.AudioFormat, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter audio_format: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "audio_channels" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "audio_channels", c.Request.URL.Query(), &params.AudioChannels, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter audio_channels: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "audio_lang" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "audio_lang", c.Request.URL.Query(), &params.AudioLang, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter audio_lang: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "sub_lang" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sub_lang", c.Request.URL.Query(), &params.SubLang, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter sub_lang: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "watch_status" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "watch_status", c.Request.URL.Query(), &params.WatchStatus, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter watch_status: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "decade" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "decade", c.Request.URL.Query(), &params.Decade, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter decade: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "min_rating" -------------
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "min_rating", c.Request.URL.Query(), &params.MinRating, runtime.BindQueryParameterOptions{Type: "number", Format: "float"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter min_rating: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	// ------------- Optional query parameter "sort" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", c.Request.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -1242,6 +1429,18 @@ func (siw *ServerInterfaceWrapper) GetMovies(c *gin.Context) {
 	}
 
 	siw.Handler.GetMovies(c, params)
+}
+
+// GetMovieFilters operation middleware
+func (siw *ServerInterfaceWrapper) GetMovieFilters(c *gin.Context) {
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMovieFilters(c)
 }
 
 // GetRecommendedMovies operation middleware
@@ -1728,6 +1927,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/collections/:id", wrapper.GetCollectionById)
 	router.GET(options.BaseURL+"/api/genres", wrapper.GetGenres)
 	router.GET(options.BaseURL+"/api/movies/recommended", wrapper.GetRecommendedMovies)
+	router.GET(options.BaseURL+"/api/movies/filters", wrapper.GetMovieFilters)
 	router.GET(options.BaseURL+"/api/movies", wrapper.GetMovies)
 	router.GET(options.BaseURL+"/api/movies/:id", wrapper.GetMovieById)
 	router.POST(options.BaseURL+"/api/movies/:id/sync", wrapper.SyncMovieById)

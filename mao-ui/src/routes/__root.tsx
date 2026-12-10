@@ -297,9 +297,7 @@ const RootLayout = () => {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const cleanPath = pathname.replace(/\/+$/, '') || '/'
 
-  const preferredNavKey = cleanPath.startsWith('/library')
-    ? 'NAV_LIBRARY'
-    : cleanPath.startsWith('/settings') && showManage
+  const preferredNavKey = cleanPath.startsWith('/settings') && showManage
     ? 'NAV_MANAGE'
     : 'NAV_HOME'
 
@@ -395,10 +393,6 @@ const RootLayout = () => {
         } else if (doesFocusableExist('NAV_HOME')) {
           setFocus('NAV_HOME')
         }
-      } else if (cleanPath === '/library') {
-        if (doesFocusableExist('NAV_LIBRARY')) {
-          setFocus('NAV_LIBRARY')
-        }
       }
     }, 60)
     return () => clearTimeout(timer)
@@ -433,9 +427,6 @@ const RootLayout = () => {
           >
             <HeaderNavButton to="/" focusKey="NAV_HOME">
               Home
-            </HeaderNavButton>
-            <HeaderNavButton to="/library" focusKey="NAV_LIBRARY">
-              Library
             </HeaderNavButton>
             {showManage && (
               <HeaderNavButton

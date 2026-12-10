@@ -381,21 +381,49 @@ func (s *Server) GetGenres(c *gin.Context) {
 	c.JSON(http.StatusOK, genres)
 }
 
+func normalizeCommaValues(input *[]string) []string {
+	if input == nil {
+		return nil
+	}
+	var out []string
+	for _, item := range *input {
+		for _, part := range strings.Split(item, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) GetMovieFilters(c *gin.Context) {
+	opts, err := s.db.GetMovieFilterOptions(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to fetch library filter options",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, MovieFiltersResponse{
+		Genres:            opts.Genres,
+		Containers:        opts.Containers,
+		Resolutions:       opts.Resolutions,
+		HdrFormats:        opts.HDRFormats,
+		VideoCodecs:       opts.VideoCodecs,
+		AudioFormats:      opts.AudioFormats,
+		AudioChannels:     opts.AudioChannels,
+		AudioLanguages:    opts.AudioLanguages,
+		SubtitleLanguages: opts.SubtitleLanguages,
+		Decades:           opts.Decades,
+	})
+}
+
 func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	query := ""
 	if params.Query != nil {
 		query = *params.Query
-	}
-	var genres []string
-	if params.Genre != nil {
-		for _, g := range *params.Genre {
-			for _, part := range strings.Split(g, ",") {
-				part = strings.TrimSpace(part)
-				if part != "" {
-					genres = append(genres, part)
-				}
-			}
-		}
 	}
 	sort := ""
 	if params.Sort != nil {
@@ -409,8 +437,44 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	if params.Offset != nil {
 		offset = *params.Offset
 	}
+	watchStatus := ""
+	if params.WatchStatus != nil {
+		watchStatus = string(*params.WatchStatus)
+	}
+	var minRating *float64
+	if params.MinRating != nil {
+		v := float64(*params.MinRating)
+		minRating = &v
+	}
+	profileID := 0
+	if profile := GetCurrentProfile(c); profile != nil {
+		profileID = profile.ID
+	}
 
-	rows, err := s.db.ListMovies(c.Request.Context(), query, genres, sort, limit, offset)
+	rows, err := s.db.ListMoviesFiltered(c.Request.Context(), db.MovieFilterParams{
+		Query:             query,
+		Genres:            normalizeCommaValues(params.Genre),
+		HasChapters:       params.HasChapters,
+		HasSubs:           params.HasSubs,
+		MultiAudio:        params.MultiAudio,
+		MultipleFiles:     params.MultipleFiles,
+		DolbyVision:       params.DolbyVision,
+		Containers:        normalizeCommaValues(params.Container),
+		Resolutions:       normalizeCommaValues(params.Resolution),
+		HDR:               normalizeCommaValues(params.Hdr),
+		VideoCodecs:       normalizeCommaValues(params.VideoCodec),
+		AudioFormats:      normalizeCommaValues(params.AudioFormat),
+		AudioChannels:     normalizeCommaValues(params.AudioChannels),
+		AudioLanguages:    normalizeCommaValues(params.AudioLang),
+		SubtitleLanguages: normalizeCommaValues(params.SubLang),
+		WatchStatus:       watchStatus,
+		ProfileID:         profileID,
+		Decades:           normalizeCommaValues(params.Decade),
+		MinRating:         minRating,
+		Sort:              sort,
+		Limit:             limit,
+		Offset:            offset,
+	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error:   "Failed to list movies from database",
