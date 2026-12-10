@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw } from 'lucide-react'
 import { AnimatePresence, motion, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
+import { FocusContext, useFocusable } from '#lib/spatial-navigation'
 import { useIsWebOS } from '#lib/platform'
 import { cn } from 'cn'
 import { useQuery } from '@tanstack/react-query'
@@ -50,6 +51,13 @@ export function TitleHeroSection({
     const isTV = useIsWebOS()
     const fallbackScrollY = useMotionValue(0)
     const scrollY = externalScrollY ?? fallbackScrollY
+
+    const { ref: actionsRef, focusKey: actionsFocusKey } = useFocusable({
+        focusKey: 'TITLE_ACTIONS',
+        focusable: showActions && isReady,
+        saveLastFocusedChild: true,
+        trackChildren: true,
+    })
 
     const { data: progress, isPending: isProgressLoading } = useQuery({
         ...getMovieWatchProgressQueryOptions({ path: { movieId: movie.id } }),
@@ -207,16 +215,18 @@ export function TitleHeroSection({
                             </motion.div>
 
                             {showActions && (
-                                <motion.div
-                                    initial={isFromOverlay ? { opacity: 0 } : false}
-                                    animate={{ opacity: 1 }}
-                                    transition={{ duration: 0.25, delay: isFromOverlay ? 0.1 : 0, ease: 'easeOut' }}
-                                    className={cn(
-                                        'flex items-center justify-center gap-4 pt-4',
-                                        '*:cursor-pointer [&>button]:hover:scale-105',
-                                        '*:scroll-my-4'
-                                    )}
-                                >
+                                <FocusContext.Provider value={actionsFocusKey}>
+                                    <motion.div
+                                        ref={actionsRef}
+                                        initial={isFromOverlay ? { opacity: 0 } : false}
+                                        animate={{ opacity: 1 }}
+                                        transition={{ duration: 0.25, delay: isFromOverlay ? 0.1 : 0, ease: 'easeOut' }}
+                                        className={cn(
+                                            'flex items-center justify-center gap-4 pt-4',
+                                            '*:cursor-pointer [&>button]:hover:scale-105',
+                                            '*:scroll-my-4'
+                                        )}
+                                    >
                                     {isProgressLoading ? (
                                         <>
                                             <div className="h-14 w-36 animate-pulse rounded-md bg-white/15" />
@@ -255,7 +265,7 @@ export function TitleHeroSection({
                                                 onClick={onPlus}
                                                 size="icon-lg"
                                                 variant="outline"
-                                                blockScrollPosition="nearest"
+                                                blockScrollPosition="end"
                                             >
                                                 <PlusIcon />
                                             </FocusingButton>
@@ -271,7 +281,8 @@ export function TitleHeroSection({
                                             </FocusingButton>
                                         </>
                                     )}
-                                </motion.div>
+                                    </motion.div>
+                                </FocusContext.Provider>
                             )}
 
                             <motion.div

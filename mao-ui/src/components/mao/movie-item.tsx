@@ -7,7 +7,7 @@ import { memo, useEffect, useRef } from "react"
 import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
-import { setSavedHomeScroll } from "#lib/scroll-memory"
+import { saveCurrentHomeScroll } from "#lib/scroll-memory"
 import { MotionLink } from "#components/motion-components"
 
 let lastMovieClick: { id: number; from: string; time: number } | null = null
@@ -61,12 +61,7 @@ export const MovieItem = memo(function MovieItem({
         if (now - lastNavRef.current < 400) return
         lastNavRef.current = now
         if (saveScrollState) {
-            const container = document.getElementById('home-scroll-container') ||
-                document.querySelector('[data-slot="scroll-area-viewport"]') ||
-                document.querySelector('main')?.parentElement
-            if (container) {
-                setSavedHomeScroll(container.scrollTop, itemFocusKey)
-            }
+            saveCurrentHomeScroll(itemFocusKey)
         }
         markMovieItemClick(movie.id, from)
         navigate({ to: '.', search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })

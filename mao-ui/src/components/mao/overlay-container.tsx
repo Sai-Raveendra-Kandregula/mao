@@ -3,11 +3,13 @@ import { ArrowLeft } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
 import { FocusContext, useFocusable } from '#lib/spatial-navigation'
+import type { NextFocusResolver } from '@noriginmedia/norigin-spatial-navigation'
 import { cn } from 'cn'
 
 export interface OverlayContainerProps {
     focusKey: string
     focusable?: boolean
+    nextFocusResolver?: NextFocusResolver
     backFocusKey?: string
     onBackArrowPress?: (direction: string) => boolean
     showBackButton?: boolean
@@ -22,6 +24,7 @@ export interface OverlayContainerProps {
 export function OverlayContainer({
     focusKey,
     focusable = true,
+    nextFocusResolver,
     backFocusKey,
     onBackArrowPress,
     showBackButton = true,
@@ -37,6 +40,7 @@ export function OverlayContainer({
         isFocusBoundary: true,
         focusable,
         trackChildren: true,
+        nextFocusResolver,
     })
 
     useEffect(() => {

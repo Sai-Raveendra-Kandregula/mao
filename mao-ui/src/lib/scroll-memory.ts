@@ -51,6 +51,19 @@ export function setSavedHomeScroll(scrollTop: number, focusKey?: string | null) 
   persist()
 }
 
+export function saveCurrentHomeScroll(focusKey?: string | null) {
+  if (typeof document === 'undefined') return
+  const container =
+    document.getElementById('home-scroll-container') ||
+    document.querySelector('[data-slot="scroll-area-viewport"]') ||
+    document.querySelector('main')?.parentElement
+  if (container) {
+    setSavedHomeScroll(container.scrollTop, focusKey)
+  } else if (focusKey !== undefined) {
+    setSavedHomeScroll(0, focusKey)
+  }
+}
+
 export function getSavedHomeScroll() {
   ensureInitialized()
   return {

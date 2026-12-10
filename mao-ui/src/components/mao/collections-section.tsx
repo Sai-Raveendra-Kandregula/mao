@@ -3,7 +3,7 @@ import { Layers } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
 import { FocusContext, useFocusable } from '#lib/spatial-navigation'
-import { setSavedHomeScroll } from '#lib/scroll-memory'
+import { saveCurrentHomeScroll } from '#lib/scroll-memory'
 import { FocusableCarouselItem } from './focusable-carousel-item'
 import { cn } from 'cn'
 import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
@@ -75,12 +75,15 @@ export const CollectionMoviesRow = memo(function CollectionMoviesRow({
         { query: { enabled: collectionId > 0 } }
     )
 
+    const movies = (detail?.movies || []).filter((m) => m.id !== excludeMovieId)
+
     const { ref: rowFocusRef, focusKey: rowFocusKey } = useFocusable({
         focusKey: `COLLECTION_ROW_${collectionId}`,
+        focusable: Boolean(detail && movies.length > 0),
+        saveLastFocusedChild: true,
         trackChildren: true,
     })
 
-    const movies = (detail?.movies || []).filter((m) => m.id !== excludeMovieId)
     if (!detail || movies.length === 0) return null
 
     return (
@@ -124,13 +127,7 @@ export const CollectionsSection = memo(function CollectionsSection({
     if (!collections || collections.length === 0) return null
 
     const handleSelect = (id: number) => {
-        const container =
-            document.querySelector('[data-slot="scroll-area-viewport"]') ||
-            document.getElementById('home-scroll-container') ||
-            document.querySelector('main')?.parentElement
-        if (container) {
-            setSavedHomeScroll(container.scrollTop, `COLLECTION_CARD_${id}`)
-        }
+        saveCurrentHomeScroll(`COLLECTION_CARD_${id}`)
         navigate({
             to: '.',
             search: (prev) => ({ ...prev, collection_id: id, fromTrigger }),

@@ -97,6 +97,8 @@ interface ChaptersSectionProps {
 export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId, mediaFileId, fromTrigger }: ChaptersSectionProps) {
     const { ref: sectionFocusRef, focusKey: sectionFocusKey } = useFocusable({
         focusKey: 'CHAPTERS_SECTION',
+        focusable: Boolean(chapters && chapters.length > 0),
+        saveLastFocusedChild: true,
         trackChildren: true,
     })
 

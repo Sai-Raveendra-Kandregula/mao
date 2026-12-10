@@ -25,7 +25,7 @@ import {
 import { useNavigate } from '@tanstack/react-router'
 import { Carousel, CarouselContent } from '#components/ui/carousel'
 import { FocusContext, useFocusable } from '#lib/spatial-navigation'
-import { setSavedHomeScroll } from '#lib/scroll-memory'
+import { saveCurrentHomeScroll } from '#lib/scroll-memory'
 import { FocusableCarouselItem } from './focusable-carousel-item'
 import { cn } from 'cn'
 
@@ -124,13 +124,7 @@ export const GenresSection = memo(function GenresSection({
     if (!genres || genres.length === 0) return null
 
     const handleSelect = (genre: string) => {
-        const container =
-            document.querySelector('[data-slot="scroll-area-viewport"]') ||
-            document.getElementById('home-scroll-container') ||
-            document.querySelector('main')?.parentElement
-        if (container) {
-            setSavedHomeScroll(container.scrollTop, getGenreFocusKey(genre))
-        }
+        saveCurrentHomeScroll(getGenreFocusKey(genre))
         navigate({
             to: '.',
             search: (prev) => ({ ...prev, genre_name: genre, fromTrigger }),
