@@ -596,7 +596,7 @@ func (d *DB) queryDistinctStrings(ctx context.Context, q string) ([]string, erro
 		return nil, err
 	}
 	defer rows.Close()
-	var res []string
+	res := []string{}
 	for rows.Next() {
 		var val sql.NullString
 		if err := rows.Scan(&val); err != nil {

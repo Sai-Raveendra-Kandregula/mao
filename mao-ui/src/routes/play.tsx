@@ -2129,6 +2129,17 @@ function RouteComponent() {
             }
           }
         }}
+        onEnded={() => {
+          const videoPos = videoRef.current ? streamStartTime + (videoRef.current.currentTime || 0) : 0
+          const finalPos = Math.max(currentMovieTimeRef.current, videoPos, duration || 0)
+          if (finalPos > 0) {
+            currentMovieTimeRef.current = finalPos
+          }
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => { })
+          }
+          handleBack()
+        }}
       >
         {activeMediaFile?.id && selectedSubtitle && (
           <track

@@ -9,6 +9,8 @@ import { useGetLibraries } from '../../../api/generated/hooks/useGetLibraries'
 import { useGetUnmatchedMedia } from '../../../api/generated/hooks/useGetUnmatchedMedia'
 import { useMatchMediaFile } from '../../../api/generated/hooks/useMatchMediaFile'
 import { useSearchTmdbMovies } from '../../../api/generated/hooks/useSearchTmdbMovies'
+import { useTriggerLibraryScan } from '../../../api/generated/hooks/useTriggerLibraryScan'
+import { cn } from 'cn'
 import type { MediaFileItem } from '../../../api/generated/types/MediaFileItem'
 import type { ScanStatusResponse } from '../../../api/generated/types/ScanStatusResponse'
 import type { TmdbSearchResult } from '../../../api/generated/types/TmdbSearchResult'
@@ -17,9 +19,21 @@ import { formatDuration } from '../../../utils/time'
 
 export interface LibrariesTabProps {
   scanStatus?: ScanStatusResponse
+  onScanTriggered?: () => void
 }
 
-export function LibrariesTab({ scanStatus }: LibrariesTabProps) {
+export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps) {
+  const triggerScanMutation = useTriggerLibraryScan({
+    mutation: {
+      onSuccess: () => {
+        onScanTriggered?.()
+      },
+    },
+  })
+
+  const handleTriggerScan = (force = false) => {
+    triggerScanMutation.mutate({ body: force ? { force: true } : {} })
+  }
   const { data: libraries = [], refetch: refetchLibs } = useGetLibraries()
   const createLibraryMutation = useCreateLibrary({
     mutation: {
@@ -69,6 +83,40 @@ export function LibrariesTab({ scanStatus }: LibrariesTabProps) {
 
   return (
     <>
+      <div className="mb-6 flex flex-wrap items-center justify-end gap-2.5">
+        <Button
+          size="sm"
+          variant="outline"
+          className="cursor-pointer border-zinc-700 bg-zinc-900/80 hover:border-zinc-500"
+          disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
+          onClick={() => handleTriggerScan(false)}
+        >
+          <RefreshCw
+            className={cn(
+              'mr-2 h-3.5 w-3.5',
+              (scanStatus?.is_scanning || triggerScanMutation.isPending) && 'animate-spin text-amber-400',
+            )}
+          />
+          {scanStatus?.is_scanning ? 'Scanning Filesystem...' : 'Scan All Libraries'}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="cursor-pointer border-zinc-700 bg-zinc-900/80 hover:border-zinc-500"
+          disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
+          onClick={() => handleTriggerScan(true)}
+          title="Re-extract local media metadata and chapters for all files"
+        >
+          <RefreshCw
+            className={cn(
+              'mr-2 h-3.5 w-3.5',
+              (scanStatus?.is_scanning || triggerScanMutation.isPending) && 'animate-spin text-amber-400',
+            )}
+          />
+          Force Rescan
+        </Button>
+      </div>
+
       {scanStatus?.is_scanning && (
         <div className="mb-8 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 shadow-lg backdrop-blur-md">
           <div className="flex items-center justify-between">

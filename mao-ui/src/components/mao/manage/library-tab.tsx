@@ -332,9 +332,9 @@ export function LibraryTab({
     )
 
     return (
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="flex h-full flex-col gap-6 overflow-hidden lg:flex-row">
             {/* Persistent Left Filters Sidebar */}
-            <aside className="w-full shrink-0 space-y-4 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:w-72 lg:overflow-y-auto scrollbar-none">
+            <aside className="w-full max-h-72 shrink-0 space-y-4 overflow-y-auto rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4 lg:h-full lg:max-h-full lg:w-72 scrollbar-none">
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <Filter className="h-4 w-4 text-amber-400" />
@@ -540,8 +540,8 @@ export function LibraryTab({
             </aside>
 
             {/* Main Content: Search, Sort, Active Chips, and TitleGrid */}
-            <div className="min-w-0 flex-1 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
                     <div className="relative min-w-44 flex-1 sm:max-w-xs">
                         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
                         <Input
@@ -589,7 +589,7 @@ export function LibraryTab({
                 </div>
 
                 {activeChips.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-zinc-400">
                         <span>Active:</span>
                         {activeChips.map((chip) => (
                             <span
@@ -616,20 +616,22 @@ export function LibraryTab({
                     </div>
                 )}
 
-                <TitleGrid
-                    movies={allMovies}
-                    from="library"
-                    linkTo="/"
-                    isLoading={isLoading}
-                    isError={isError}
-                    error={error}
-                    onRetry={refetch}
-                    hasNextPage={hasNextPage}
-                    isFetchingNextPage={isFetchingNextPage}
-                    onLoadMore={fetchNextPage}
-                    emptyState={emptyState}
-                    endLabel="End of library"
-                />
+                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                    <TitleGrid
+                        movies={allMovies}
+                        from="library"
+                        linkTo="/"
+                        isLoading={isLoading}
+                        isError={isError}
+                        error={error}
+                        onRetry={refetch}
+                        hasNextPage={hasNextPage}
+                        isFetchingNextPage={isFetchingNextPage}
+                        onLoadMore={fetchNextPage}
+                        emptyState={emptyState}
+                        endLabel="End of library"
+                    />
+                </div>
             </div>
         </div>
     )

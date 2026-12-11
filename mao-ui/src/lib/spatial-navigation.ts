@@ -308,10 +308,23 @@ export function initSpatialNavigation(): () => void {
     }
   }
 
-  // Universal handler: when ANY element receives focus, scroll it into view centered
+  let lastPointerDownAt = 0
+
+  const handlePointerDown = () => {
+    lastPointerDownAt = Date.now()
+  }
+
+  // Universal handler: when ANY element receives keyboard/remote focus, scroll it into view centered
   const handleFocusIn = (e: FocusEvent) => {
+    if (Date.now() - lastPointerDownAt < 400) return
+
     const target = e.target as HTMLElement | null
     if (!target || typeof target.scrollIntoView !== 'function') return
+
+    const currentPath = window.location.pathname || router.state.location?.pathname || '/'
+    if (currentPath.startsWith('/settings')) {
+      return
+    }
 
     const scrollBehavior = 'smooth'
 
@@ -347,10 +360,12 @@ export function initSpatialNavigation(): () => void {
     })
   }
 
+  window.addEventListener('pointerdown', handlePointerDown, true)
   window.addEventListener('keydown', handleKeyDown, true)
   window.addEventListener('focusin', handleFocusIn, true)
 
   return () => {
+    window.removeEventListener('pointerdown', handlePointerDown, true)
     window.removeEventListener('keydown', handleKeyDown, true)
     window.removeEventListener('focusin', handleFocusIn, true)
     // Do NOT destroy Norigin engine here; it is a singleton across the SPA lifecycle.

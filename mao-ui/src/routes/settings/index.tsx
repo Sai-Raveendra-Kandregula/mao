@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect } from 'react'
-import { Film, Folder, RefreshCw, Sliders, User, Users } from 'lucide-react'
+import { Film, Folder, Sliders, User, Users } from 'lucide-react'
 import z from 'zod'
 import { Button } from '#components/ui/button'
 import { LibrariesTab } from '#components/mao/manage/libraries-tab'
@@ -10,9 +10,7 @@ import { ServerConfigTab } from '#components/mao/manage/server-config-tab'
 import { UsersTab } from '#components/mao/manage/users-tab'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { isWebOS } from '#lib/platform'
-import { cn } from 'cn'
 import { useGetScanStatus } from '../../api/generated/hooks/useGetScanStatus'
-import { useTriggerLibraryScan } from '../../api/generated/hooks/useTriggerLibraryScan'
 import { useAuth } from '../../context/auth'
 
 const stringArrayParam = z.preprocess((val) => {
@@ -100,6 +98,7 @@ function ManagePage() {
         }
       },
       replace: true,
+      resetScroll: false,
     })
   }
 
@@ -108,70 +107,11 @@ function ManagePage() {
       refetchInterval: (query) => (query.state.data?.is_scanning ? 1500 : 8000),
     },
   })
-  const triggerScanMutation = useTriggerLibraryScan({
-    mutation: {
-      onSuccess: () => {
-        refetchScanStatus()
-      },
-    },
-  })
-
-  const handleTriggerScan = (force = false) => {
-    triggerScanMutation.mutate({ body: force ? { force: true } : {} })
-  }
 
   return (
-    <div className="min-h-screen px-6 pt-6 pb-20 text-white md:px-16 lg:px-24">
-      {/* Header */}
-      <div className="mb-8 flex flex-col justify-between gap-4 border-b border-zinc-800 pb-6 md:flex-row md:items-center">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white md:text-4xl">
-            Server Management
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Configure libraries, manage users &amp; profiles, and tune server playback rules.
-          </p>
-        </div>
-
-        {activeTab === 'libraries' && (
-          <div className="flex items-center gap-3">
-            <Button
-              size="lg"
-              variant="outline"
-              className="cursor-pointer border-zinc-700 bg-zinc-900/80 hover:border-zinc-500"
-              disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
-              onClick={() => handleTriggerScan(false)}
-            >
-              <RefreshCw
-                className={cn(
-                  'mr-2 h-4 w-4',
-                  (scanStatus?.is_scanning || triggerScanMutation.isPending) && 'animate-spin text-amber-400',
-                )}
-              />
-              {scanStatus?.is_scanning ? 'Scanning Filesystem...' : 'Scan All Libraries'}
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              className="cursor-pointer border-zinc-700 bg-zinc-900/80 hover:border-zinc-500"
-              disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
-              onClick={() => handleTriggerScan(true)}
-              title="Re-extract local media metadata and chapters for all files"
-            >
-              <RefreshCw
-                className={cn(
-                  'mr-2 h-4 w-4',
-                  (scanStatus?.is_scanning || triggerScanMutation.isPending) && 'animate-spin text-amber-400',
-                )}
-              />
-              Force Rescan
-            </Button>
-          </div>
-        )}
-      </div>
-
+    <div className="flex h-[calc(100vh-6rem)] flex-col overflow-hidden px-6 pt-4 text-white md:px-16 lg:px-24">
       {/* Tabs */}
-      <div className="mb-8 flex items-center gap-2 border-b border-zinc-800/80 pb-3">
+      <div className="mb-6 flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800/80 pb-3">
         <Button
           variant={activeTab === 'libraries' ? 'secondary' : 'ghost'}
           size="sm"
@@ -219,17 +159,25 @@ function ManagePage() {
         </Button>
       </div>
 
-      {activeTab === 'libraries' && <LibrariesTab scanStatus={scanStatus} />}
-      {activeTab === 'library' && (
-        <LibraryTab
-          filters={libraryFilters}
-          onUpdateFilters={updateLibraryFilters}
-          onGoToLibraries={() => setActiveTab('libraries')}
-        />
-      )}
-      {activeTab === 'users' && <UsersTab currentUserId={user?.id} />}
-      {activeTab === 'profiles' && <ProfilesTab />}
-      {activeTab === 'config' && <ServerConfigTab />}
+      <div
+        className={
+          activeTab === 'library'
+            ? 'min-h-0 flex-1 overflow-hidden pb-6'
+            : 'min-h-0 flex-1 overflow-y-auto pb-12'
+        }
+      >
+        {activeTab === 'libraries' && <LibrariesTab scanStatus={scanStatus} onScanTriggered={refetchScanStatus} />}
+        {activeTab === 'library' && (
+          <LibraryTab
+            filters={libraryFilters}
+            onUpdateFilters={updateLibraryFilters}
+            onGoToLibraries={() => setActiveTab('libraries')}
+          />
+        )}
+        {activeTab === 'users' && <UsersTab currentUserId={user?.id} />}
+        {activeTab === 'profiles' && <ProfilesTab />}
+        {activeTab === 'config' && <ServerConfigTab />}
+      </div>
     </div>
   )
 }
