@@ -690,7 +690,7 @@ function RouteComponent() {
   const pendingSeekTargetRef = useRef<number | null>(null)
   const seekSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const [mouseMoved, setMouseMoved] = useState(true)
+  const [mouseMoved, setMouseMoved] = useState(false)
 
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -708,6 +708,20 @@ function RouteComponent() {
   const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current && !playbackError
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
   const showTopRightBuffering = isPlaybackRunning && (isBuffering || isBackgroundBuffering)
+  const [isLongBuffering, setIsLongBuffering] = useState(false)
+
+  useEffect(() => {
+    if (!isWaitingOnData) {
+      setIsLongBuffering(false)
+      return
+    }
+    const timer = setTimeout(() => {
+      setIsLongBuffering(true)
+    }, 2000)
+    return () => clearTimeout(timer)
+  }, [isWaitingOnData])
+
+  const showOverlay = mouseMoved || Boolean(playbackError) || isLongBuffering
 
   const auth = useAuth()
   const token = auth?.token ?? (typeof window !== 'undefined' ? localStorage.getItem('mao_token') : null)
@@ -948,10 +962,12 @@ function RouteComponent() {
   const overlayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause)
+  // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause/errors/long buffering)
   useEffect(() => {
-    if (!isPlaying || isDialogOpen || isSeeking) {
-      setMouseMoved(true)
+    if (!isPlaying || isDialogOpen || isSeeking || Boolean(playbackError) || isLongBuffering) {
+      if ((isPlaybackRunning && !isPlaying) || isDialogOpen || isSeeking) {
+        setMouseMoved(true)
+      }
       if (overlayTimeoutRef.current) {
         clearTimeout(overlayTimeoutRef.current)
         overlayTimeoutRef.current = null
@@ -991,7 +1007,7 @@ function RouteComponent() {
       window.removeEventListener('focusin', onUserActivity)
       window.removeEventListener('pointerdown', onUserActivity)
     }
-  }, [isPlaying, isDialogOpen, isSeeking])
+  }, [isPlaying, isPlaybackRunning, isDialogOpen, isSeeking, playbackError, isLongBuffering])
 
   // Auto-close player after long pause (2:45 idle) before server HLS session reaps (at 3:00)
   useEffect(() => {
@@ -1616,33 +1632,27 @@ function RouteComponent() {
 
   // Revert focus to Play/Pause when overlay closes due to timeout,
   // and focus Play/Pause when overlay opens
-  const prevMouseMovedRef = useRef(false)
+  const prevShowOverlayRef = useRef(false)
   useEffect(() => {
+    const wasVisible = prevShowOverlayRef.current
+    prevShowOverlayRef.current = showOverlay
+
     // 1. When overlay closes due to timeout:
-    if (prevMouseMovedRef.current && !mouseMoved) {
+    if (wasVisible && !showOverlay) {
       setFocus('PLAYER_PLAY_PAUSE')
       playButtonRef.current?.focus()
+      return
     }
 
     // 2. When overlay becomes visible again:
-    if (!prevMouseMovedRef.current && mouseMoved && !isDialogOpen && !playbackError) {
+    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_PLAY_PAUSE')
         playButtonRef.current?.focus()
       }, 50)
       return () => clearTimeout(timer)
     }
-    prevMouseMovedRef.current = mouseMoved
-  }, [mouseMoved, isDialogOpen, playbackError])
-
-  // Focus Play/Pause on initial mount
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setFocus('PLAYER_PLAY_PAUSE')
-      playButtonRef.current?.focus()
-    }, 150)
-    return () => clearTimeout(timer)
-  }, [])
+  }, [showOverlay, isDialogOpen, playbackError])
 
   // Restore focus to respective trigger button when dialogs close
   const prevAudioOpenRef = useRef(false)
@@ -1883,60 +1893,22 @@ function RouteComponent() {
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
-      // If overlay is hidden: any key press should show overlay and focus play/pause button
-      if (!mouseMoved) {
+      const wasOverlayHidden = !showOverlay
+
+      // If overlay is hidden: show it immediately and focus Play/Pause, while still
+      // executing the key's action in the same pass.
+      if (wasOverlayHidden) {
         setMouseMoved(true)
         setTimeout(() => {
           setFocus('PLAYER_PLAY_PAUSE')
           playButtonRef.current?.focus()
         }, 50)
-
-        // WebOS Back button (461) or Escape: exit player and go back
-        if (keyCode === 461 || e.key === 'Escape') {
-          e.preventDefault()
-          handleBack()
-          return
-        }
-
-        // Left / Right: seek 10 seconds
-        if (e.key === 'ArrowLeft' || keyCode === 37) {
-          e.preventDefault()
-          seekRelative(-10)
-          return
-        }
-        if (e.key === 'ArrowRight' || keyCode === 39) {
-          e.preventDefault()
-          seekRelative(10)
-          return
-        }
-
-        // Space, 'k', MediaPlayPause, or Enter: toggle play
-        if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause' || keyCode === 179 || e.key === 'Enter' || keyCode === 13) {
-          e.preventDefault()
-          togglePlay()
-          return
-        }
-
-        if (e.key === 'MediaRewind' || keyCode === 412) {
-          e.preventDefault()
-          seekRelative(-10)
-          return
-        }
-        if (e.key === 'MediaFastForward' || keyCode === 417) {
-          e.preventDefault()
-          seekRelative(10)
-          return
-        }
-
-        // For any other key, overlay is shown and play/pause is focused
-        e.preventDefault()
-        return
       }
 
-      // Overlay is visible:
       // WebOS Back button (461) or Escape: exit player and go back
       if (keyCode === 461 || e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         handleBack()
         return
       }
@@ -1944,6 +1916,7 @@ function RouteComponent() {
       // If user was actively seeking with arrow keys / debounce and presses Enter or Space:
       if (isSeeking && (e.key === 'Enter' || keyCode === 13 || e.key === ' ' || e.key === 'k')) {
         e.preventDefault()
+        e.stopPropagation()
         seekTo(seekValue)
         return
       }
@@ -1951,65 +1924,84 @@ function RouteComponent() {
       // Dedicated TV Rewind (412) / FastForward (417)
       if (e.key === 'MediaRewind' || keyCode === 412) {
         e.preventDefault()
+        e.stopPropagation()
         seekRelative(-10)
         return
       }
       if (e.key === 'MediaFastForward' || keyCode === 417) {
         e.preventDefault()
+        e.stopPropagation()
         seekRelative(10)
         return
       }
 
-      // Space, 'k', or MediaPlayPause (179)
-      if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause' || keyCode === 179) {
+      // Space, 'k', MediaPlayPause (179), or Enter when overlay was hidden
+      if (
+        e.key === ' ' ||
+        e.key === 'k' ||
+        e.key === 'MediaPlayPause' ||
+        keyCode === 179 ||
+        (wasOverlayHidden && (e.key === 'Enter' || keyCode === 13))
+      ) {
         e.preventDefault()
+        e.stopPropagation()
         togglePlay()
       } else if (e.key === 'MediaPlay' || keyCode === 415) {
         e.preventDefault()
+        e.stopPropagation()
         if (videoRef.current && videoRef.current.paused) {
           hasUserPausedRef.current = false
           videoRef.current.play().catch(() => { })
         }
       } else if (e.key === 'MediaPause' || keyCode === 19) {
         e.preventDefault()
+        e.stopPropagation()
         if (videoRef.current && !videoRef.current.paused) {
           hasUserPausedRef.current = true
           videoRef.current.pause()
         }
       } else if (e.key === 'MediaStop' || keyCode === 413) {
         e.preventDefault()
+        e.stopPropagation()
         handleBack()
       } else if (e.key === 'ArrowLeft' || keyCode === 37) {
         const activeKey = getCurrentFocusKey()
-        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
+        if (wasOverlayHidden || !activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
+          e.stopPropagation()
           seekRelative(-10)
         }
       } else if (e.key === 'ArrowRight' || keyCode === 39) {
         const activeKey = getCurrentFocusKey()
-        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
+        if (wasOverlayHidden || !activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
+          e.stopPropagation()
           seekRelative(10)
         }
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault()
+        e.stopPropagation()
         toggleFullscreen()
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault()
+        e.stopPropagation()
         toggleMute()
+      } else if (wasOverlayHidden) {
+        e.preventDefault()
+        e.stopPropagation()
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, mouseMoved])
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay])
 
   return (
     <div
       ref={containerRef}
       className={cn(
         'relative w-screen h-screen bg-black overflow-hidden select-none',
-        !mouseMoved && isPlaying && !isDialogOpen ? 'cursor-none' : 'cursor-default'
+        !showOverlay && isPlaying && !isDialogOpen ? 'cursor-none' : 'cursor-default'
       )}
       onMouseMove={() => {
         setMouseMoved(true)
@@ -2170,7 +2162,7 @@ function RouteComponent() {
 
       <AnimatePresence>
         {
-          mouseMoved &&
+          showOverlay &&
           <motion.div
             className={cn(
               'fixed inset-0 pointer-events-none',
