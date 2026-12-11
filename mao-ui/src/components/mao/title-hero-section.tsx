@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useIsPresent, useMotionValue, useTransform, ty
 import { FocusingButton } from '#components/focus-btn'
 import { FocusContext, useFocusable } from '#lib/spatial-navigation'
 import { useIsWebOS } from '#lib/platform'
+import { getCachedImageUrl } from '#lib/image-cache'
 import { cn } from 'cn'
 import { useQuery } from '@tanstack/react-query'
 import { getMovieWatchProgressQueryOptions } from '../../api/generated/hooks/useGetMovieWatchProgress'
@@ -60,18 +61,18 @@ function HeroBackdropImage({
                     ? 'enter'
                     : skipInitialFade
                         ? false
-                        : { opacity: 0 }
+                        : { opacity: 0, scale: 1.06 }
             }
-            animate={backdropSlideDirection !== undefined ? 'center' : { opacity: 1 }}
+            animate={backdropSlideDirection !== undefined ? 'center' : { opacity: 1, scale: 1 }}
             exit={backdropSlideDirection !== undefined ? 'exit' : { opacity: 0 }}
             transition={
                 backdropSlideDirection !== undefined
                     ? { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
-                    : { duration: 0.35, ease: 'easeOut' }
+                    : { duration: 0.4, ease: [0.22, 1, 0.36, 1] }
             }
             style={{ objectPosition: 'top center' }}
             className="absolute inset-0 h-full w-full object-cover"
-            loading="lazy"
+            loading="eager"
         />
     )
 }
@@ -149,8 +150,9 @@ export function TitleHeroSection({
             : ['brightness(40%)', 'brightness(0%)']
     )
 
-    const posterUrl = movie.images?.backdrop_url || movie.images?.poster_url || fallbackBackdropUrl
-    const logoUrl = movie.images?.logo_url
+    const rawPosterUrl = movie.images?.backdrop_url || movie.images?.poster_url || fallbackBackdropUrl
+    const posterUrl = getCachedImageUrl(rawPosterUrl)
+    const logoUrl = getCachedImageUrl(movie.images?.logo_url)
     const crew = 'crew' in movie ? movie.crew : undefined
     const cast = 'cast' in movie ? movie.cast : undefined
     const genres = 'genres' in movie ? movie.genres : undefined
@@ -171,13 +173,16 @@ export function TitleHeroSection({
             className={cn('h-screen min-h-0 w-full top-0 left-0 relative overflow-hidden', className)}
         >
             <motion.div
-                style={{ y, scale, opacity, filter }}
-                className="pointer-events-none absolute inset-0 h-screen w-full overflow-hidden will-change-transform"
+                style={isTV ? { filter: 'brightness(40%)' } : { y, scale, opacity, filter }}
+                className={cn(
+                    'pointer-events-none absolute inset-0 h-screen w-full overflow-hidden',
+                    !isTV && 'will-change-transform'
+                )}
             >
                 <AnimatePresence initial={false} custom={backdropSlideDirection}>
                     {posterUrl ? (
                         <HeroBackdropImage
-                            key={posterUrl}
+                            key={rawPosterUrl}
                             src={posterUrl}
                             alt={movie.title}
                             layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-backdrop` : undefined}
@@ -214,7 +219,7 @@ export function TitleHeroSection({
                 </AnimatePresence>
             </motion.div>
             <motion.div
-                style={{ opacity: overlayOpacity }}
+                style={isTV ? undefined : { opacity: overlayOpacity }}
                 className="absolute top-0 h-screen w-full bg-linear-to-t from-popover to-50% to-transparent translate-z-0"
             />
             <AnimatePresence>
@@ -224,7 +229,7 @@ export function TitleHeroSection({
                         animate={{ opacity: 1, y: 0 }}
                         exit={animateFromBelow ? { opacity: 0, y: 12 } : { opacity: 0 }}
                         transition={{ type: 'tween', duration: 0.25, ease: 'easeOut' }}
-                        className="absolute top-0 h-full w-full drop-shadow-lg/50"
+                        className="absolute top-0 h-full w-full"
                     >
                         <div
                             id="title-hero"

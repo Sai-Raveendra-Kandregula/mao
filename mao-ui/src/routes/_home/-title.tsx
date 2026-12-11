@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { motion, useMotionValueEvent, useScroll } from 'motion/react'
+import { useMotionValueEvent, useScroll } from 'motion/react'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -8,7 +8,6 @@ import { useDocumentTitle } from '#hooks/use-document-title'
 import { ChaptersSection } from '#components/mao/chapters-section'
 import { CollectionMoviesRow } from '#components/mao/collections-section'
 import { CastCarousel } from '#components/mao/cast-carousel'
-import { clearMovieItemClick, shouldAnimateFromMovieItem } from '#components/mao/movie-item'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
 import { TitleInfoDialog } from '#components/mao/title-info-dialog'
@@ -33,9 +32,29 @@ export function TitlePreview() {
     const id = title_id || 0
 
     const isFromOverlay = fromTrigger === 'home_collection' || fromTrigger === 'home_genre'
-    const [shouldAnimateLayout] = useState(() => !isFromOverlay && shouldAnimateFromMovieItem(id, fromTrigger))
-    const [isReady, setIsReady] = useState(!shouldAnimateLayout)
     const [infoOpen, setInfoOpen] = useState(false)
+    const [stage, setStage] = useState(() => (isFromOverlay ? 2 : 0))
+
+    useEffect(() => {
+        if (isFromOverlay) {
+            setStage(2)
+            return
+        }
+        setStage(0)
+        let innerTimer: ReturnType<typeof setTimeout> | undefined
+        const rafId = requestAnimationFrame(() => {
+            setStage(1)
+            innerTimer = setTimeout(() => {
+                setStage(2)
+            }, 80)
+        })
+        return () => {
+            cancelAnimationFrame(rafId)
+            if (innerTimer !== undefined) {
+                clearTimeout(innerTimer)
+            }
+        }
+    }, [id, isFromOverlay])
 
     // const { ref: actionsRef, focusKey: actionsFocusKey, hasFocusedChild: actionsHasFocus } = useFocusable({
     //     focusKey: 'TITLE_ACTIONS',
@@ -59,42 +78,14 @@ export function TitlePreview() {
     }, [id])
 
     useEffect(() => {
-        if (!isReady) return
+        if (stage < 2) return
         const t1 = setTimeout(() => SpatialNavigation.updateAllLayouts(), 50)
-        const t2 = setTimeout(() => SpatialNavigation.updateAllLayouts(), 450)
+        const t2 = setTimeout(() => SpatialNavigation.updateAllLayouts(), 350)
         return () => {
             clearTimeout(t1)
             clearTimeout(t2)
         }
-    }, [isReady, id])
-
-    const readyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-    useEffect(() => {
-        clearMovieItemClick()
-        if (!shouldAnimateLayout) return
-        // Safety fallback if onLayoutAnimationComplete doesn't fire
-        readyTimerRef.current = setTimeout(() => {
-            setIsReady(true)
-        }, 700)
-        return () => {
-            if (readyTimerRef.current) {
-                clearTimeout(readyTimerRef.current)
-                readyTimerRef.current = null
-            }
-        }
-    }, [shouldAnimateLayout])
-
-    const handleWrapperLayoutComplete = () => {
-        if (!shouldAnimateLayout || isReady) return
-        if (readyTimerRef.current) {
-            clearTimeout(readyTimerRef.current)
-        }
-        readyTimerRef.current = setTimeout(() => {
-            readyTimerRef.current = null
-            setIsReady(true)
-        }, 100)
-    }
+    }, [id, stage])
 
     const handleClose = useCallback(() => {
         if (history.length > 0) {
@@ -197,16 +188,10 @@ export function TitlePreview() {
                 return true
             }}
             onClose={handleClose}
-            className="box-border bg-popover transition-[padding] duration-300 ease-out fade-in p-0"
+            className="box-border bg-popover transition-[padding] duration-300 ease-out p-0"
         >
-            <motion.div
+            <div
                 ref={scrollContainerRef}
-                layoutId={(!shouldAnimateLayout || isReady) ? undefined : `title-${fromTrigger}-${id}-wrapper`}
-                onLayoutAnimationComplete={handleWrapperLayoutComplete}
-                initial={!shouldAnimateLayout && !isFromOverlay ? { opacity: 0, y: 32 } : false}
-                animate={{ opacity: 1, y: 0 }}
-                exit={!shouldAnimateLayout && !isFromOverlay ? { opacity: 0, y: 20 } : { opacity: 0 }}
-                transition={{ duration: 0.25, ease: 'easeOut' }}
                 className={cn(
                     'mx-auto w-full h-full min-h-full overflow-y-auto overflow-x-hidden scrollbar-none',
                     'bg-popover',
@@ -221,8 +206,7 @@ export function TitlePreview() {
                         movie={movie}
                         fromTrigger={fromTrigger}
                         isFromOverlay={isFromOverlay}
-                        isReady={isReady}
-                        animateFromBelow={!shouldAnimateLayout && !isFromOverlay}
+                        isReady={stage >= 1}
                         scrollY={scrollY}
                         onPlay={() => {
                             navigate({
@@ -240,11 +224,11 @@ export function TitlePreview() {
                         onInfo={() => setInfoOpen(true)}
                     />
                 )}
-                <TitleInfoDialog open={infoOpen} onOpenChange={setInfoOpen} movie={movie} />
+                {stage >= 2 && <TitleInfoDialog open={infoOpen} onOpenChange={setInfoOpen} movie={movie} />}
 
-                {/* Bottom Section: Chapters, Collections & Cast (deferred until transition completes) */}
+                {/* Bottom Section: Chapters, Collections & Cast */}
                 <div className="min-h-[20%] translate-z-0 -translate-y-1">
-                    {isReady && bottomSections.length > 0 && (
+                    {stage >= 2 && bottomSections.length > 0 && (
                         <div className="pb-20 pt-6 snap-start animate-in fade-in">
                             {bottomSections.map((section) => (
                                 <Fragment key={section.key}>
@@ -260,7 +244,7 @@ export function TitlePreview() {
                         </div>
                     )}
                 </div>
-            </motion.div>
+            </div>
         </OverlayContainer>
     )
 }

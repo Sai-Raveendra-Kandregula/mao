@@ -8,10 +8,10 @@ import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
 import { saveCurrentHomeScroll } from "#lib/scroll-memory"
+import { getCachedImageUrl, preloadImages } from "#lib/image-cache"
 import { MotionLink } from "#components/motion-components"
 
 let lastMovieClick: { id: number; from: string; time: number } | null = null
-const preloadedImageUrls = new Set<string>()
 
 export function markMovieItemClick(id: number, from: string) {
     lastMovieClick = { id, from, time: Date.now() }
@@ -68,6 +68,8 @@ export const MovieItem = memo(function MovieItem({
         if (saveScrollState) {
             saveCurrentHomeScroll(itemFocusKey)
         }
+        preloadImages([backdropUrl, logoUrl], { priority: 'high' })
+        void queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
         markMovieItemClick(movie.id, from)
         navigate({ to: linkTo, search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
     }
@@ -76,60 +78,54 @@ export const MovieItem = memo(function MovieItem({
         focusKey: itemFocusKey,
         onFocus: () => {
             onHoverMovie?.(movie)
-            queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
+            void queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
         },
         onEnterPress: () => {
             handleNavigate()
         },
     })
 
+    const posterUrl = getCachedImageUrl(movie.images?.poster_thumb_url || movie.images?.poster_url)
+    const backdropUrl = movie.images?.backdrop_url || movie.images?.poster_url
+    const logoUrl = movie.images?.logo_url
+
     useEffect(() => {
-        if (focused && ref.current) {
+        if (!focused) return
+        if (ref.current) {
             ref.current.scrollIntoView({
                 behavior: 'smooth',
                 block: 'center',
                 inline: 'start',
             })
         }
-    }, [focused, ref])
-
-    const posterUrl = movie.images?.poster_thumb_url || movie.images?.poster_url
-    const backdropUrl = movie.images?.backdrop_url || movie.images?.poster_url
-    const logoUrl = movie.images?.logo_url
+        const timer = setTimeout(() => {
+            preloadImages([backdropUrl, logoUrl], { priority: 'high' })
+        }, 120)
+        return () => clearTimeout(timer)
+    }, [focused, ref, backdropUrl, logoUrl])
 
     useEffect(() => {
-        const urlsToPreload = [backdropUrl, logoUrl].filter(
-            (url): url is string => Boolean(url) && !preloadedImageUrls.has(url)
-        )
-        if (urlsToPreload.length === 0) return
+        if (!backdropUrl && !logoUrl) return
 
-        const preload = () => {
-            for (const url of urlsToPreload) {
-                if (preloadedImageUrls.has(url)) continue
-                preloadedImageUrls.add(url)
-                const img = new Image()
-                img.decoding = 'async'
-                img.src = url
-            }
-        }
-
+        let idleId: number | undefined
         const timer = setTimeout(() => {
             if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-                window.requestIdleCallback(preload)
+                idleId = window.requestIdleCallback(() => preloadImages([backdropUrl, logoUrl]))
             } else {
-                preload()
+                preloadImages([backdropUrl, logoUrl])
             }
-        }, 250)
+        }, 350)
 
         return () => {
             clearTimeout(timer)
+            if (idleId !== undefined && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+                window.cancelIdleCallback(idleId)
+            }
         }
     }, [backdropUrl, logoUrl])
 
     return (
         <MotionLink
-            layout
-            layoutId={`title-${from}-${movie.id}-wrapper`}
             ref={ref}
             to={linkTo}
             search={(prev) => ({ ...prev, fromTrigger: from, title_id: movie.id })}
@@ -139,6 +135,7 @@ export const MovieItem = memo(function MovieItem({
             }}
             onMouseEnter={() => {
                 onHoverMovie?.(movie)
+                preloadImages([backdropUrl, logoUrl], { priority: 'high' })
                 queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
             }}
             className={cn(

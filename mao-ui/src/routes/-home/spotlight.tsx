@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { markMovieItemClick } from '#components/mao/movie-item'
 import { getSavedHomeScroll, saveCurrentHomeScroll } from '#lib/scroll-memory'
 import { SpatialFocusGroupContext, setFocus } from '#lib/spatial-navigation'
+import { getCachedImageUrl, preloadImages } from '#lib/image-cache'
 import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieById'
 import type { MovieDetails } from '../../api/generated/types/MovieDetails'
 import { ArrowRight } from 'lucide-react'
@@ -68,12 +69,48 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
         }
     }, [activeMovie, queryClient])
 
+    useEffect(() => {
+        if (movies.length <= 1) return
+        const prevMovie = movies[(safeIndex - 1 + movies.length) % movies.length]
+        const nextMovie = movies[(safeIndex + 1) % movies.length]
+        preloadImages([
+            prevMovie?.images?.backdrop_url || prevMovie?.images?.poster_url,
+            prevMovie?.images?.logo_url,
+            nextMovie?.images?.backdrop_url || nextMovie?.images?.poster_url,
+            nextMovie?.images?.logo_url,
+        ], { priority: 'high' })
+    }, [movies, safeIndex])
+
+    useEffect(() => {
+        const urlsToPreload = movies.flatMap((m) => [
+            m.images?.backdrop_url || m.images?.poster_url,
+            m.images?.logo_url,
+        ])
+        if (urlsToPreload.length === 0) return
+
+        let idleId: number | undefined
+        const timer = setTimeout(() => {
+            if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+                idleId = window.requestIdleCallback(() => preloadImages(urlsToPreload))
+            } else {
+                preloadImages(urlsToPreload)
+            }
+        }, 250)
+
+        return () => {
+            clearTimeout(timer)
+            if (idleId !== undefined && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+                window.cancelIdleCallback(idleId)
+            }
+        }
+    }, [movies])
+
     if (!activeMovie) {
         return null
     }
 
-    const backdropUrl = activeMovie.images?.backdrop_url || activeMovie.images?.poster_url || ''
-    const logoUrl = activeMovie.images?.logo_url || ''
+    const backdropUrl = getCachedImageUrl(activeMovie.images?.backdrop_url || activeMovie.images?.poster_url)
+    const logoUrl = getCachedImageUrl(activeMovie.images?.logo_url)
     const genresText = (activeMovie.genres || [])
         .slice(0, 2)
         .map((g) => g.name)
@@ -81,20 +118,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
         .join(' • ')
     const year = activeMovie.release_date ? activeMovie.release_date.slice(0, 4) : ''
 
-    const castNames = (activeMovie.cast || [])
-        .slice(0, 3)
-        .map((c) => c.name)
-        .filter(Boolean)
-        .join('. ')
-    const directorName = (activeMovie.crew || []).find(
-        (c) => c.job?.toLowerCase() === 'director'
-    )?.name
-    const subtitleSummary =
-        castNames && directorName
-            ? `${castNames}. A film by ${directorName}.`
-            : castNames
-                ? `${castNames}.`
-                : activeMovie.overview
+    const subtitleSummary = activeMovie.overview
 
     return (
         <>
@@ -128,7 +152,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                 className="relative z-10 flex h-[72vh] min-h-[460px] w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
             >
                 {/* Left-aligned Movie Info & Only Focusable Button */}
-                <div className="max-w-xl">
+                <div className="max-w-2xl">
                     <AnimatePresence mode="wait">
                         <motion.div
                             key={activeMovie.id}
@@ -161,7 +185,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             </div>
 
                             {subtitleSummary && (
-                                <p className="line-clamp-2 max-w-sm text-sm leading-snug text-zinc-200/90 drop-shadow-sm">
+                                <p className="line-clamp-3 max-w-xl text-sm leading-snug text-zinc-200/90 drop-shadow-sm">
                                     {subtitleSummary}
                                 </p>
                             )}

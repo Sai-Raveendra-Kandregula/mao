@@ -26,7 +26,7 @@ function Index() {
 
   const { title_id, collection_id, genre_name, view_all_sort } = Route.useSearch()
 
-  return <AnimatePresence mode='popLayout'>
+  return <AnimatePresence>
         <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: !title_id && !collection_id && !genre_name && !view_all_sort }}>
           <Outlet />
         </SpatialFocusGroupContext.Provider>
