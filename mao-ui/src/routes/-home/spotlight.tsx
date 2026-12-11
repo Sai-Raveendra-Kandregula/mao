@@ -5,7 +5,7 @@ import { cn } from 'cn'
 import { AnimatePresence, motion } from 'motion/react'
 import { markMovieItemClick } from '#components/mao/movie-item'
 import { getSavedHomeScroll, saveCurrentHomeScroll } from '#lib/scroll-memory'
-import { SpatialFocusGroupContext, setFocus, useFocusable } from '#lib/spatial-navigation'
+import { SpatialFocusGroupContext, setFocus } from '#lib/spatial-navigation'
 import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieById'
 import type { MovieDetails } from '../../api/generated/types/MovieDetails'
 import { ArrowRight } from 'lucide-react'
@@ -51,43 +51,16 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
         })
     }
 
-    const { ref, focused, focusSelf } = useFocusable({
-        focusKey: 'HERO_SPOTLIGHT',
-        onFocus: () => {
-            if (activeMovie) {
-                queryClient.query(getMovieByIdQueryOptions({ path: { id: activeMovie.id } }))
-            }
-        },
-        onEnterPress: () => {
-            handleNavigate()
-        },
-        onArrowPress: (direction) => {
-            if (direction === 'up') {
-                setFocus('NAV_HEADER')
-                return false
-            }
-            if (movies.length > 1 && direction === 'left') {
-                setSlideDirection(-1)
-                setActiveIndex((prev) => (prev - 1 + movies.length) % movies.length)
-                return false
-            }
-            if (movies.length > 1 && direction === 'right') {
-                setSlideDirection(1)
-                setActiveIndex((prev) => (prev + 1) % movies.length)
-                return false
-            }
-            return true
-        },
-    })
-
     const { focusable: groupFocusable } = useContext(SpatialFocusGroupContext)
 
+    const hasActiveMovie = Boolean(activeMovie)
+
     useEffect(() => {
-        if (!groupFocusable) return
+        if (!groupFocusable || !hasActiveMovie) return
         const { focusKey } = getSavedHomeScroll()
         if (focusKey && focusKey !== 'HERO_SPOTLIGHT') return
-        focusSelf()
-    }, [focusSelf, groupFocusable])
+        void setFocus('HERO_SPOTLIGHT')
+    }, [hasActiveMovie, groupFocusable])
 
     useEffect(() => {
         if (activeMovie) {
@@ -204,6 +177,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                                     queryClient.query(getMovieByIdQueryOptions({ path: { id: activeMovie.id } }))
                                 }
                             }}
+                            blockScrollPosition='end'
                             onClick={(e) => {
                                 e.preventDefault()
                                 handleNavigate()
@@ -228,14 +202,8 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             nativeButton={false}
                             render={
                                 <Link
-                                    ref={ref}
                                     to="."
                                     search={{ title_id: activeMovie.id, fromTrigger: 'spotlight' }}
-                                    className={cn(
-                                        // 'inline-flex items-center justify-center rounded-xl bg-white px-7 py-2.5 text-sm font-bold text-zinc-950 shadow-lg outline-none!',
-                                        // 'transition-transform duration-150 ease-out hover:scale-105 hover:bg-zinc-100',
-                                        focused && 'scale-106 ring-4 ring-white/40'
-                                    )}
                                 >
                                     Go to Movie <ArrowRight />
                                 </Link>

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { MovieItem } from '#components/mao/movie-item'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
+import { TitleInfoDialog } from '#components/mao/title-info-dialog'
 import { Carousel, CarouselContent, CarouselItem } from '#components/ui/carousel'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
@@ -38,11 +40,17 @@ export function TitleGroup({
     onLoadMore,
     onClose,
 }: TitleGroupProps) {
+    const navigate = useNavigate()
     const [focusedMovieId, setFocusedMovieId] = useState<number | null>(null)
+    const [slideDirection, setSlideDirection] = useState(1)
+    const [infoOpen, setInfoOpen] = useState(false)
     const hasInitializedFocusRef = useRef(false)
+    const prevIndexRef = useRef(0)
 
     useEffect(() => {
         hasInitializedFocusRef.current = false
+        prevIndexRef.current = 0
+        setSlideDirection(1)
         setFocusedMovieId(null)
     }, [groupKey, focusKey])
 
@@ -90,7 +98,7 @@ export function TitleGroup({
             backFocusKey={backFocusKey}
             title={title}
             description={description}
-            isDialogActive={!hasTitleOpen}
+            isDialogActive={!hasTitleOpen && !infoOpen}
             onClose={onClose}
             className="flex flex-col justify-between animate-in fade-in duration-200"
         >
@@ -100,7 +108,22 @@ export function TitleGroup({
                     fromTrigger={trigger}
                     isFromOverlay
                     fallbackBackdropUrl={fallbackBackdropUrl}
-                    showActions={false}
+                    backdropSlideDirection={slideDirection}
+                    showActions
+                    focusPlayOnMount={false}
+                    onPlay={() => {
+                        navigate({
+                            to: '/play',
+                            search: { title_id: displayMovie.id, fromTrigger: trigger, from_start: false },
+                        })
+                    }}
+                    onRestart={() => {
+                        navigate({
+                            to: '/play',
+                            search: { title_id: displayMovie.id, fromTrigger: trigger, from_start: true },
+                        })
+                    }}
+                    onInfo={() => setInfoOpen(true)}
                     className="h-full"
                 >
                     <div className="w-full py-4">
@@ -126,6 +149,10 @@ export function TitleGroup({
                                                 saveScrollState={false}
                                                 cardClassName="rounded-lg"
                                                 onHoverMovie={(m) => {
+                                                    if (idx !== prevIndexRef.current) {
+                                                        setSlideDirection(idx > prevIndexRef.current ? 1 : -1)
+                                                        prevIndexRef.current = idx
+                                                    }
                                                     setFocusedMovieId(m.id)
                                                     if (
                                                         hasNextPage &&
@@ -145,6 +172,7 @@ export function TitleGroup({
                     </div>
                 </TitleHeroSection>
             )}
+            <TitleInfoDialog open={infoOpen} onOpenChange={setInfoOpen} movie={activeMovieDetail} />
         </OverlayContainer>
     )
 }

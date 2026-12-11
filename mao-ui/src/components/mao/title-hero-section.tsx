@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw } from 'lucide-react'
-import { AnimatePresence, motion, useMotionValue, useTransform, type MotionValue } from 'motion/react'
+import { AnimatePresence, motion, useIsPresent, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
 import { FocusContext, useFocusable } from '#lib/spatial-navigation'
 import { useIsWebOS } from '#lib/platform'
@@ -13,6 +13,69 @@ import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 1080
 const hideHeight = viewportHeight / 1.5
 
+const backdropSweepVariants = {
+    enter: (dir: number) => ({
+        x: dir >= 0 ? '8%' : '-8%',
+        opacity: 0,
+        scale: 1.04,
+    }),
+    center: {
+        x: '0%',
+        opacity: 1,
+        scale: 1,
+    },
+    exit: (dir: number) => ({
+        x: dir >= 0 ? '-8%' : '8%',
+        opacity: 0,
+    }),
+}
+
+interface HeroBackdropImageProps {
+    src: string
+    alt: string
+    layoutId?: string
+    backdropSlideDirection?: number
+    skipInitialFade: boolean
+}
+
+function HeroBackdropImage({
+    src,
+    alt,
+    layoutId,
+    backdropSlideDirection,
+    skipInitialFade,
+}: HeroBackdropImageProps) {
+    const isPresent = useIsPresent()
+
+    return (
+        <motion.img
+            layoutId={isPresent ? layoutId : undefined}
+            src={src}
+            alt={alt}
+            decoding="async"
+            custom={backdropSlideDirection}
+            variants={backdropSlideDirection !== undefined ? backdropSweepVariants : undefined}
+            initial={
+                backdropSlideDirection !== undefined
+                    ? 'enter'
+                    : skipInitialFade
+                        ? false
+                        : { opacity: 0 }
+            }
+            animate={backdropSlideDirection !== undefined ? 'center' : { opacity: 1 }}
+            exit={backdropSlideDirection !== undefined ? 'exit' : { opacity: 0 }}
+            transition={
+                backdropSlideDirection !== undefined
+                    ? { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
+                    : { duration: 0.35, ease: 'easeOut' }
+            }
+            style={{ objectPosition: 'top center' }}
+            className="absolute inset-0 h-full w-full object-cover"
+            loading="lazy"
+        />
+    )
+}
+
 export type TitleHeroMovie = GetMovieByIdStatus200 | MovieSummary
 
 export interface TitleHeroSectionProps {
@@ -22,8 +85,10 @@ export interface TitleHeroSectionProps {
     isReady?: boolean
     animateFromBelow?: boolean
     fallbackBackdropUrl?: string
+    backdropSlideDirection?: number
     scrollY?: MotionValue<number>
     showActions?: boolean
+    focusPlayOnMount?: boolean
     onPlay?: () => void
     onRestart?: () => void
     onPlus?: () => void
@@ -39,8 +104,10 @@ export function TitleHeroSection({
     isReady = true,
     animateFromBelow = false,
     fallbackBackdropUrl,
+    backdropSlideDirection,
     scrollY: externalScrollY,
     showActions = true,
+    focusPlayOnMount = true,
     onPlay,
     onRestart,
     onPlus,
@@ -105,32 +172,38 @@ export function TitleHeroSection({
         >
             <motion.div
                 style={{ y, scale, opacity, filter }}
-                className="pointer-events-none absolute inset-0 h-screen w-full will-change-transform"
+                className="pointer-events-none absolute inset-0 h-screen w-full overflow-hidden will-change-transform"
             >
-                <AnimatePresence initial={false}>
+                <AnimatePresence initial={false} custom={backdropSlideDirection}>
                     {posterUrl ? (
-                        <motion.img
+                        <HeroBackdropImage
                             key={posterUrl}
-                            layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-backdrop` : undefined}
                             src={posterUrl}
                             alt={movie.title}
-                            decoding="async"
-                            initial={isFromOverlay && showActions ? false : { opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.35, ease: 'easeOut' }}
-                            style={{ objectPosition: 'top center' }}
-                            className="absolute inset-0 h-full w-full object-cover"
-                            loading="lazy"
+                            layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-backdrop` : undefined}
+                            backdropSlideDirection={backdropSlideDirection}
+                            skipInitialFade={Boolean(isFromOverlay && showActions)}
                         />
                     ) : (
                         <motion.div
                             key="fallback-backdrop"
-                            initial={isFromOverlay && showActions ? false : { opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.35, ease: 'easeOut' }}
-                            className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center"
+                            custom={backdropSlideDirection}
+                            variants={backdropSlideDirection !== undefined ? backdropSweepVariants : undefined}
+                            initial={
+                                backdropSlideDirection !== undefined
+                                    ? 'enter'
+                                    : isFromOverlay && showActions
+                                        ? false
+                                        : { opacity: 0 }
+                            }
+                            animate={backdropSlideDirection !== undefined ? 'center' : { opacity: 1 }}
+                            exit={backdropSlideDirection !== undefined ? 'exit' : { opacity: 0 }}
+                            transition={
+                                backdropSlideDirection !== undefined
+                                    ? { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
+                                    : { duration: 0.35, ease: 'easeOut' }
+                            }
+                            className="absolute inset-0 flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center"
                         >
                             <Film className="h-10 w-10 text-zinc-600" />
                             <span className="mt-2 text-xs font-medium text-zinc-400">
@@ -160,10 +233,10 @@ export function TitleHeroSection({
                         >
                             <motion.div
                                 key={`info-${movie.id}`}
-                                layout={isFromOverlay ? 'position' : undefined}
+                                layout={isFromOverlay ? 'y' : undefined}
                                 layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-info` : undefined}
-                                initial={isFromOverlay && !showActions ? { opacity: 0, y: 16 } : undefined}
-                                animate={isFromOverlay && !showActions ? { opacity: 1, y: 0 } : undefined}
+                                initial={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 0, y: 16 } : undefined}
+                                animate={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 1, y: 0 } : undefined}
                                 transition={{ duration: 0.25, ease: 'easeOut' }}
                                 className="flex w-full flex-col items-center gap-4"
                             >
@@ -217,12 +290,24 @@ export function TitleHeroSection({
                             </motion.div>
 
                             {showActions && (
-                                <FocusContext.Provider value={actionsFocusKey}>
+                                <FocusContext.Provider
+                                    key={backdropSlideDirection !== undefined ? `actions-${movie.id}` : undefined}
+                                    value={actionsFocusKey}
+                                >
                                     <motion.div
                                         ref={actionsRef}
-                                        initial={isFromOverlay ? { opacity: 0 } : false}
-                                        animate={{ opacity: 1 }}
-                                        transition={{ duration: 0.25, delay: isFromOverlay ? 0.1 : 0, ease: 'easeOut' }}
+                                        layout={isFromOverlay ? 'y' : undefined}
+                                        layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-actions` : undefined}
+                                        initial={
+                                            backdropSlideDirection !== undefined
+                                                ? { opacity: 0, y: 16 }
+                                                : false
+                                        }
+                                        animate={backdropSlideDirection !== undefined ? { opacity: 1, y: 0 } : { opacity: 1 }}
+                                        transition={{
+                                            duration: 0.25,
+                                            ease: 'easeOut',
+                                        }}
                                         className={cn(
                                             'flex items-center justify-center gap-4 pt-4',
                                             '*:cursor-pointer [&>button]:hover:scale-105',
@@ -239,7 +324,7 @@ export function TitleHeroSection({
                                         <>
                                             <FocusingButton
                                                 focusKey="TITLE_ACTION_PLAY"
-                                                focusOnMount
+                                                focusOnMount={focusPlayOnMount}
                                                 onArrowPress={undefined}
                                                 onClick={onPlay}
                                                 size="lg"
@@ -289,10 +374,10 @@ export function TitleHeroSection({
 
                             <motion.div
                                 key={`details-${movie.id}`}
-                                layout={isFromOverlay ? 'position' : undefined}
+                                layout={isFromOverlay ? 'y' : undefined}
                                 layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-details` : undefined}
-                                initial={isFromOverlay && !showActions ? { opacity: 0, y: 16 } : undefined}
-                                animate={isFromOverlay && !showActions ? { opacity: 1, y: 0 } : undefined}
+                                initial={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 0, y: 16 } : undefined}
+                                animate={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 1, y: 0 } : undefined}
                                 transition={{ duration: 0.25, ease: 'easeOut' }}
                                 className="flex w-full flex-col items-center gap-4"
                             >

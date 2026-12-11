@@ -47,6 +47,13 @@ function HeaderNavButton({
   const { ref, focused } = useFocusable({
     focusKey,
     forceFocus,
+    onArrowPress: (direction) => {
+      if (direction === 'down' && doesFocusableExist('HERO_SPOTLIGHT')) {
+        void setFocus('HERO_SPOTLIGHT')
+        return false
+      }
+      return true
+    },
     onEnterPress: () => {
       if (to === '/') {
         clearSavedHomeScroll()
