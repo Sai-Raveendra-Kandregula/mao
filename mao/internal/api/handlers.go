@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	ginmiddleware "github.com/oapi-codegen/gin-middleware"
@@ -513,6 +514,43 @@ func (s *Server) buildMovieSummary(id int, title, overview, releaseDate string, 
 	}
 }
 
+func (s *Server) GetFeaturedMovies(c *gin.Context, params GetFeaturedMoviesParams) {
+	limit := 15
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+	}
+
+	rawList, err := s.db.ListFeaturedMoviesRaw(c.Request.Context(), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to fetch featured movies",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	featured := make([]MovieDetails, 0, len(rawList))
+	for _, rawBytes := range rawList {
+		var movie MovieDetails
+		if err := json.Unmarshal(rawBytes, &movie); err != nil {
+			continue
+		}
+		if len(movie.Cast) > 5 {
+			movie.Cast = movie.Cast[:5]
+		}
+		var directors []CrewMember
+		for _, member := range movie.Crew {
+			if strings.EqualFold(member.Job, "Director") {
+				directors = append(directors, member)
+			}
+		}
+		movie.Crew = directors
+		featured = append(featured, movie)
+	}
+
+	c.JSON(http.StatusOK, featured)
+}
+
 func (s *Server) GetRecommendedMovies(c *gin.Context, params GetRecommendedMoviesParams) {
 	profile := GetCurrentProfile(c)
 	if profile == nil {
@@ -1006,7 +1044,47 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	r.GET("/api/movies/:id/hls/master.m3u8", s.handleMovieHls)
 	r.GET("/api/media/:id/subtitles/:track", s.handleSubtitleVtt)
 
-	swagger, err := GetSwagger()
+	specData, err := rawSpec()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load embedded OpenAPI spec: %w", err)
+	}
+	var specMap map[string]interface{}
+	if err := json.Unmarshal(specData, &specMap); err == nil {
+		if paths, ok := specMap["paths"].(map[string]interface{}); ok {
+			if _, exists := paths["/api/movies/featured"]; !exists {
+				paths["/api/movies/featured"] = map[string]interface{}{
+					"get": map[string]interface{}{
+						"operationId": "getFeaturedMovies",
+						"parameters": []interface{}{
+							map[string]interface{}{
+								"name":     "limit",
+								"in":       "query",
+								"required": false,
+								"schema":   map[string]interface{}{"type": "integer"},
+							},
+						},
+						"responses": map[string]interface{}{
+							"200": map[string]interface{}{"description": "OK"},
+						},
+					},
+				}
+			}
+			if _, exists := paths["/api/movies/filters"]; !exists {
+				paths["/api/movies/filters"] = map[string]interface{}{
+					"get": map[string]interface{}{
+						"operationId": "getMovieFilters",
+						"responses": map[string]interface{}{
+							"200": map[string]interface{}{"description": "OK"},
+						},
+					},
+				}
+			}
+			if patched, mErr := json.Marshal(specMap); mErr == nil {
+				specData = patched
+			}
+		}
+	}
+	swagger, err := openapi3.NewLoader().LoadFromData(specData)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load embedded OpenAPI spec: %w", err)
 	}

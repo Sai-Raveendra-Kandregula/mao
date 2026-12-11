@@ -307,6 +307,13 @@ const RootLayout = () => {
     saveLastFocusedChild: false,
     trackChildren: true,
     focusable: type !== 'hidden' && !new URLSearchParams(window.location.search).has('title_id') && !new URLSearchParams(window.location.search).has('collection_id'),
+    onArrowPress: (direction) => {
+      if (direction === 'down' && doesFocusableExist('HERO_SPOTLIGHT')) {
+        setFocus('HERO_SPOTLIGHT')
+        return false
+      }
+      return true
+    },
   })
 
   useEffect(() => {

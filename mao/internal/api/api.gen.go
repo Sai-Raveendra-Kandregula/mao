@@ -760,6 +760,12 @@ type GetRecommendedMoviesParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetFeaturedMoviesParams defines parameters for GetFeaturedMovies.
+type GetFeaturedMoviesParams struct {
+	// Limit Maximum number of featured movies to return
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // StreamMovieParams defines parameters for StreamMovie.
 type StreamMovieParams struct {
 	// Range Standard HTTP byte range header (e.g. bytes=0-1048575)
@@ -878,6 +884,9 @@ type ServerInterface interface {
 	// GetMovieFilters List available library filter options
 	// (GET /api/movies/filters)
 	GetMovieFilters(c *gin.Context)
+	// GetFeaturedMovies List featured movies for the home spotlight
+	// (GET /api/movies/featured)
+	GetFeaturedMovies(c *gin.Context, params GetFeaturedMoviesParams)
 	// GetRecommendedMovies Get personalized movie recommendations
 	// (GET /api/movies/recommended)
 	GetRecommendedMovies(c *gin.Context, params GetRecommendedMoviesParams)
@@ -1851,6 +1860,28 @@ func (siw *ServerInterfaceWrapper) GetMovieWatchProgress(c *gin.Context) {
 	siw.Handler.GetMovieWatchProgress(c, movieId)
 }
 
+// GetFeaturedMovies operation middleware
+func (siw *ServerInterfaceWrapper) GetFeaturedMovies(c *gin.Context) {
+	var err error
+	_ = err
+	var params GetFeaturedMoviesParams
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetFeaturedMovies(c, params)
+}
+
 // GetUsers operation middleware
 func (siw *ServerInterfaceWrapper) GetUsers(c *gin.Context) {
 
@@ -1958,6 +1989,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/collections/:id", wrapper.GetCollectionById)
 	router.GET(options.BaseURL+"/api/genres", wrapper.GetGenres)
 	router.GET(options.BaseURL+"/api/movies/recommended", wrapper.GetRecommendedMovies)
+	router.GET(options.BaseURL+"/api/movies/featured", wrapper.GetFeaturedMovies)
 	router.GET(options.BaseURL+"/api/movies", wrapper.GetMovies)
 	router.GET(options.BaseURL+"/api/movies/filters", wrapper.GetMovieFilters)
 	router.GET(options.BaseURL+"/api/movies/:id", wrapper.GetMovieById)

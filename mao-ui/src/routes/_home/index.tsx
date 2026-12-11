@@ -8,6 +8,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { useGetMovies } from '../../api/generated/hooks/useGetMovies'
+import { useGetFeaturedMovies } from '../../api/generated/hooks/useGetFeaturedMovies'
 import { useGetGenres } from '../../api/generated/hooks/useGetGenres'
 import { useGetWatchProgress } from '../../api/generated/hooks/useGetWatchProgress'
 import { useGetRecommendedMovies } from '../../api/generated/hooks/useGetRecommendedMovies'
@@ -60,6 +61,10 @@ function RouteComponent() {
     query: { sort: 'rating', limit: 15 },
   })
 
+  const { data: featuredMovies = [] } = useGetFeaturedMovies({
+    query: { limit: 15 },
+  })
+
   const { data: genres = [] } = useGetGenres()
 
   const { data: watchProgress = [] } = useGetWatchProgress(
@@ -80,11 +85,9 @@ function RouteComponent() {
   const recommendedMovies = recommendationsData?.recommended ?? []
   const watchAgainMovies = recommendationsData?.watch_again ?? []
 
-  const defaultHeroMovie = recentlyAdded[0] || recentlyReleased[0] || topRated[0] || null
-  const featuredMovie = defaultHeroMovie
-
   const isInitialLoading = isRecentlyAddedLoading && recentlyAdded.length === 0
   const hasAnyMovies =
+    featuredMovies.length > 0 ||
     recentlyAdded.length > 0 ||
     recentlyReleased.length > 0 ||
     topRated.length > 0
@@ -124,8 +127,7 @@ function RouteComponent() {
     }
   }, [setHeaderType])
 
-  // Active movie for hero backdrop: either currently hovered card or first movie in library
-  const backdropUrl = featuredMovie?.images?.backdrop_url || ''
+  // Active movie backdrop URL not needed separately since HeroSpotlight manages featuredMovies
 
   const curatedSections = useMemo(() => {
     const sections: Array<{ key: string; title: string; component: ReactNode }> = []
@@ -281,20 +283,20 @@ function RouteComponent() {
   const content = (
     <>
       <FocusContext.Provider value={homeFocusKey}>
-        <div className="relative z-10 pt-24 pb-20">
-          <main ref={homeFocusRef} className="grid grid-cols-1 gap-10">
+        <div className="relative z-10 pb-20">
+          <main ref={homeFocusRef} className="grid grid-cols-1 gap-3">
           {/* Hero Spotlight Section */}
-          {isReady && featuredMovie ? (
-            <HeroSpotlight movie={featuredMovie} backdropUrl={backdropUrl} />
+          {isReady && featuredMovies.length > 0 ? (
+            <HeroSpotlight movies={featuredMovies} />
           ) : !isInitialLoading && !hasAnyMovies ? (
-            <div className="mb-10 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
+            <div className="mb-10 pt-24 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
               <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
               <p className="mt-3 text-zinc-400">
                 Get started by adding some media folders.
               </p>
             </div>
           ) : (
-            <div className="mb-10 min-h-[45vh]" />
+            <div className="h-[66vh] min-h-[460px] max-h-[700px]" />
           )}
 
           {/* Error State */}
@@ -307,7 +309,7 @@ function RouteComponent() {
 
           {/* Curated Sections Container with Pre-allocated Space */}
           <div
-            className="relative min-w-0 min-h-[2200px]"
+            className="relative z-10 min-w-0 min-h-[2200px]"
             style={{
               containIntrinsicSize: '1px 2200px',
               contentVisibility: isReady ? 'visible' : 'auto',
@@ -332,7 +334,7 @@ function RouteComponent() {
       <div
         id="home-scroll-container"
         className={cn(
-          "relative h-screen w-full overflow-y-auto overflow-x-hidden text-white scrollbar-none transform-gpu",
+          "relative h-screen w-full overflow-y-auto overflow-x-hidden bg-black text-white scrollbar-none transform-gpu",
         )}
       >
         {content}
@@ -345,7 +347,7 @@ function RouteComponent() {
       id="home-scroll-container"
       viewportClassName="scroll-auto"
       className={cn(
-        "relative h-screen w-full overflow-x-hidden text-white",
+        "relative h-screen w-full overflow-x-hidden bg-black text-white",
       )}
     >
       {content}

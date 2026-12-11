@@ -291,6 +291,35 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/movies/featured:
+    get:
+      summary: List featured movies for the home spotlight
+      description: Returns up to N featured movies with details for the home hero spotlight
+      operationId: getFeaturedMovies
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of featured movies to return
+          required: false
+          schema:
+            type: integer
+            default: 15
+      responses:
+        '200':
+          description: A list of featured movies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MovieDetails'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/movies/{id}:
     get:
       summary: Get cached movie details

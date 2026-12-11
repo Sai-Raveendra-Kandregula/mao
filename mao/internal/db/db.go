@@ -261,6 +261,38 @@ func (d *DB) GetMovieRaw(ctx context.Context, id int) ([]byte, error) {
 	return []byte(dataStr), nil
 }
 
+func (d *DB) ListFeaturedMoviesRaw(ctx context.Context, limit int) ([][]byte, error) {
+	if limit <= 0 {
+		limit = 15
+	}
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT data
+		FROM movies
+		WHERE EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id)
+		ORDER BY
+			CASE WHEN COALESCE(data->'images'->>'backdrop_url', '') != '' THEN 0 ELSE 1 END ASC,
+			CASE WHEN COALESCE(data->'images'->>'logo_url', '') != '' THEN 0 ELSE 1 END ASC,
+			CAST(COALESCE(data->>'vote_average', 0) AS REAL) DESC,
+			created_at DESC,
+			id DESC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results [][]byte
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		results = append(results, []byte(raw))
+	}
+	return results, rows.Err()
+}
+
 type MovieSummaryRow struct {
 	ID          int
 	Title       string
