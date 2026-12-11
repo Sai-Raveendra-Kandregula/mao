@@ -40,6 +40,7 @@ export const MovieItem = memo(function MovieItem({
     from,
     linkTo = '.',
     saveScrollState = true,
+    cardClassName,
 }: {
     movie: MovieSummary
     index?: number
@@ -51,6 +52,7 @@ export const MovieItem = memo(function MovieItem({
     from: string
     linkTo?: '.' | '/'
     saveScrollState?: boolean
+    cardClassName?: string
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -148,7 +150,8 @@ export const MovieItem = memo(function MovieItem({
                     'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
                     focused && 'border-4 border-white',
                     'group-hover:border-4 group-hover:border-white',
-                    'group-focus:border-4 group-focus:border-white'
+                    'group-focus:border-4 group-focus:border-white',
+                    cardClassName
                 )}
             >
                 {posterUrl ? (

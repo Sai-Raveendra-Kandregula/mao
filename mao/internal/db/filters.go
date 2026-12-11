@@ -200,16 +200,7 @@ func (d *DB) backfillMediaFilterMeta(ctx context.Context) error {
 	return nil
 }
 
-func (d *DB) ListMoviesFiltered(ctx context.Context, params MovieFilterParams) ([]MovieSummaryRow, error) {
-	limit := params.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	offset := params.Offset
-	if offset < 0 {
-		offset = 0
-	}
-
+func buildMovieFilterWhere(params MovieFilterParams) (string, []interface{}) {
 	var conditions []string
 	var args []interface{}
 
@@ -416,6 +407,28 @@ func (d *DB) ListMoviesFiltered(ctx context.Context, params MovieFilterParams) (
 	if len(conditions) > 0 {
 		whereClause = "WHERE " + strings.Join(conditions, " AND ")
 	}
+	return whereClause, args
+}
+
+func (d *DB) CountMoviesFiltered(ctx context.Context, params MovieFilterParams) (int, error) {
+	whereClause, args := buildMovieFilterWhere(params)
+	sqlQuery := fmt.Sprintf(`SELECT COUNT(*) FROM movies %s`, whereClause)
+	var total int
+	err := d.conn.QueryRowContext(ctx, sqlQuery, args...).Scan(&total)
+	return total, err
+}
+
+func (d *DB) ListMoviesFiltered(ctx context.Context, params MovieFilterParams) ([]MovieSummaryRow, error) {
+	limit := params.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := params.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	whereClause, args := buildMovieFilterWhere(params)
 
 	orderClause := "ORDER BY movies.created_at DESC, movies.id DESC"
 	switch params.Sort {

@@ -17,6 +17,7 @@ export function CollectionPreview() {
         { query: { enabled: id > 0 } }
     )
     const movies = detail?.movies || []
+    const totalCount = detail?.movie_count ?? movies.length
 
     const handleClose = useCallback(() => {
         if (history.length > 1) {
@@ -39,7 +40,7 @@ export function CollectionPreview() {
             backFocusKey="COLLECTION_DIALOG_BACK"
             groupKey={id}
             title={detail?.name}
-            description={detail ? `${movies.length} ${movies.length === 1 ? 'title' : 'titles'}` : undefined}
+            description={detail ? `${totalCount} ${totalCount === 1 ? 'title' : 'titles'}` : undefined}
             movies={movies}
             trigger={trigger}
             hasTitleOpen={hasTitleOpen}

@@ -272,6 +272,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/movies/count:
+    get:
+      summary: Count movies matching filters
+      description: Returns total number of cached movies matching query/genre filters
+      operationId: getMoviesCount
+      parameters:
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: genre
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: Total matching movie count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoviesCountResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/movies/filters:
     get:
       summary: List available library filter options
@@ -2290,3 +2322,11 @@ components:
           type: array
           items:
             type: string
+
+    MoviesCountResponse:
+      type: object
+      required:
+        - total
+      properties:
+        total:
+          type: integer

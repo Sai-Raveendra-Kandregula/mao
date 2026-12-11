@@ -1,7 +1,9 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { TitleGroup } from '#components/mao/title-group'
-import { useGetMovies } from '../../api/generated/hooks/useGetMovies'
+import { useGetMoviesCount } from '../../api/generated/hooks/useGetMoviesCount'
+import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
+import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 
 export function GenrePreview() {
     const navigate = useNavigate()
@@ -12,7 +14,12 @@ export function GenrePreview() {
     const trigger = fromTrigger || 'home_genre'
     const hasTitleOpen = Boolean(title_id)
 
-    const { data: movies = [] } = useGetMovies(
+    const {
+        data,
+        fetchNextPage,
+        hasNextPage,
+        isFetchingNextPage,
+    } = useGetMoviesInfinite(
         {
             query: {
                 genre: selectedGenre ? [selectedGenre] : undefined,
@@ -22,6 +29,21 @@ export function GenrePreview() {
         },
         { query: { enabled: Boolean(selectedGenre) } }
     )
+
+    const movies = useMemo<MovieSummary[]>(() => {
+        return data?.pages.flatMap((page) => page) ?? []
+    }, [data])
+
+    const { data: countData } = useGetMoviesCount(
+        {
+            query: {
+                genre: selectedGenre ? [selectedGenre] : undefined,
+            },
+        },
+        { query: { enabled: Boolean(selectedGenre) } }
+    )
+
+    const totalCount = countData?.total ?? movies.length
 
     const handleClose = useCallback(() => {
         if (history.length > 1) {
@@ -44,10 +66,13 @@ export function GenrePreview() {
             backFocusKey="GENRE_DIALOG_BACK"
             groupKey={selectedGenre}
             title={selectedGenre}
-            description={`${movies.length} ${movies.length === 1 ? 'title' : 'titles'}`}
+            description={`${totalCount} ${totalCount === 1 ? 'title' : 'titles'}`}
             movies={movies}
             trigger={trigger}
             hasTitleOpen={hasTitleOpen}
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            onLoadMore={fetchNextPage}
             onClose={handleClose}
         />
     )

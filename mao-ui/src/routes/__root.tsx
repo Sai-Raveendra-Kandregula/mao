@@ -405,6 +405,22 @@ const RootLayout = () => {
     return () => clearTimeout(timer)
   }, [exitDialogOpen, pathname])
 
+  const [isScrolled, setIsScrolled] = useState(false)
+
+  useEffect(() => {
+    setIsScrolled(false)
+    const handleScroll = (e: Event) => {
+      const target = e.target as HTMLElement | Document | null
+      const top =
+        target instanceof HTMLElement
+          ? target.scrollTop
+          : window.scrollY || document.documentElement.scrollTop || 0
+      setIsScrolled(top > 20)
+    }
+    window.addEventListener('scroll', handleScroll, true)
+    return () => window.removeEventListener('scroll', handleScroll, true)
+  }, [pathname])
+
   useEffect(() => {
     if(isWebOS()){
       document.getElementsByTagName('html')[0].style.fontSize = "calc(2px + 1vmax)"
@@ -420,7 +436,8 @@ const RootLayout = () => {
           'relative',
           type === 'floating' && 'absolute',
           type === 'hidden' && 'hidden',
-          'top-0 h-24 px-6 w-full bg-linear-to-b from-black to-transparent z-100'
+          'top-0 h-24 px-6 w-full z-100 transition-colors duration-200',
+          isScrolled && 'bg-linear-to-b from-popover/90 via-popover/50 via-55% to-transparent'
         )}
       >
         <div className="h-full pl-6 flex items-center gap-3">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MovieItem } from '#components/mao/movie-item'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
+import { Carousel, CarouselContent, CarouselItem } from '#components/ui/carousel'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
@@ -16,6 +17,9 @@ export interface TitleGroupProps {
     hasTitleOpen?: boolean
     fallbackBackdropUrl?: string
     groupKey?: string | number
+    hasNextPage?: boolean
+    isFetchingNextPage?: boolean
+    onLoadMore?: () => void
     onClose: () => void
 }
 
@@ -29,6 +33,9 @@ export function TitleGroup({
     hasTitleOpen = false,
     fallbackBackdropUrl,
     groupKey,
+    hasNextPage = false,
+    isFetchingNextPage = false,
+    onLoadMore,
     onClose,
 }: TitleGroupProps) {
     const [focusedMovieId, setFocusedMovieId] = useState<number | null>(null)
@@ -96,20 +103,45 @@ export function TitleGroup({
                     showActions={false}
                     className="h-full"
                 >
-                    <div className="w-full max-h-[42vh] overflow-y-auto scrollbar-none px-2 py-4">
-                        <div className="flex flex-wrap justify-center gap-4">
-                            {movies.map((movie, idx) => (
-                                <div key={movie.id} className="w-40 shrink-0 sm:w-44 md:w-48 lg:w-52">
-                                    <MovieItem
-                                        movie={movie}
-                                        index={idx}
-                                        from={trigger}
-                                        saveScrollState={false}
-                                        onHoverMovie={(m) => setFocusedMovieId(m.id)}
-                                    />
-                                </div>
-                            ))}
-                        </div>
+                    <div className="w-full py-4">
+                        <Carousel
+                            opts={{
+                                align: 'start',
+                                dragFree: true,
+                                containScroll: 'trimSnaps',
+                            }}
+                            className="w-full"
+                        >
+                            <CarouselContent
+                                className="-ml-4"
+                                style={{ justifyContent: 'safe center' }}
+                            >
+                                {movies.map((movie, idx) => (
+                                    <CarouselItem key={movie.id} className="basis-auto pl-4">
+                                        <div className="w-[10vh]">
+                                            <MovieItem
+                                                movie={movie}
+                                                index={idx}
+                                                from={trigger}
+                                                saveScrollState={false}
+                                                cardClassName="rounded-lg"
+                                                onHoverMovie={(m) => {
+                                                    setFocusedMovieId(m.id)
+                                                    if (
+                                                        hasNextPage &&
+                                                        !isFetchingNextPage &&
+                                                        onLoadMore &&
+                                                        idx >= movies.length - 6
+                                                    ) {
+                                                        onLoadMore()
+                                                    }
+                                                }}
+                                            />
+                                        </div>
+                                    </CarouselItem>
+                                ))}
+                            </CarouselContent>
+                        </Carousel>
                     </div>
                 </TitleHeroSection>
             )}

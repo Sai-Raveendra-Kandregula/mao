@@ -334,7 +334,7 @@ function RouteComponent() {
       <div
         id="home-scroll-container"
         className={cn(
-          "relative h-screen w-full overflow-y-auto overflow-x-hidden bg-black text-white scrollbar-none transform-gpu",
+          "relative h-screen w-full overflow-y-auto overflow-x-hidden bg-popover text-white scrollbar-none transform-gpu",
         )}
       >
         {content}
@@ -347,7 +347,7 @@ function RouteComponent() {
       id="home-scroll-container"
       viewportClassName="scroll-auto"
       className={cn(
-        "relative h-screen w-full overflow-x-hidden bg-black text-white",
+        "relative h-screen w-full overflow-x-hidden bg-popover text-white",
       )}
     >
       {content}

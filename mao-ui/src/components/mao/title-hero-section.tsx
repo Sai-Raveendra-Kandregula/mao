@@ -159,8 +159,12 @@ export function TitleHeroSection({
                             className="h-full max-w-500 mx-auto grid-cols-1 flex flex-col items-center justify-end gap-4 p-16 snap-start snap-always"
                         >
                             <motion.div
-                                layout={isFromOverlay && showActions ? 'position' : undefined}
+                                key={`info-${movie.id}`}
+                                layout={isFromOverlay ? 'position' : undefined}
                                 layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-info` : undefined}
+                                initial={isFromOverlay && !showActions ? { opacity: 0, y: 16 } : undefined}
+                                animate={isFromOverlay && !showActions ? { opacity: 1, y: 0 } : undefined}
+                                transition={{ duration: 0.25, ease: 'easeOut' }}
                                 className="flex w-full flex-col items-center gap-4"
                             >
                                 <div className="flex h-36 w-full items-center justify-center">
@@ -199,18 +203,16 @@ export function TitleHeroSection({
                                             </span>
                                         )}
                                     </div>
-                                    {tags && tags.length > 0 && (
-                                        <div className="flex items-center justify-center gap-2">
-                                            {tags.map((t) => (
-                                                <span
-                                                    key={t}
-                                                    className="bg-foreground text-muted rounded-sm px-2 font-semibold"
-                                                >
-                                                    {t}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
+                                    <div className="flex min-h-6 items-center justify-center gap-2">
+                                        {tags && tags.map((t) => (
+                                            <span
+                                                key={t}
+                                                className="bg-foreground text-muted rounded-sm px-2 font-semibold"
+                                            >
+                                                {t}
+                                            </span>
+                                        ))}
+                                    </div>
                                 </div>
                             </motion.div>
 
@@ -286,8 +288,12 @@ export function TitleHeroSection({
                             )}
 
                             <motion.div
-                                layout={isFromOverlay && showActions ? 'position' : undefined}
+                                key={`details-${movie.id}`}
+                                layout={isFromOverlay ? 'position' : undefined}
                                 layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-details` : undefined}
+                                initial={isFromOverlay && !showActions ? { opacity: 0, y: 16 } : undefined}
+                                animate={isFromOverlay && !showActions ? { opacity: 1, y: 0 } : undefined}
+                                transition={{ duration: 0.25, ease: 'easeOut' }}
                                 className="flex w-full flex-col items-center gap-4"
                             >
                                 {tagline && (

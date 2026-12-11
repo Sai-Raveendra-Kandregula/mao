@@ -144,10 +144,10 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                     )}
                 </AnimatePresence>
 
-                {/* Cinematic Scrims blending seamlessly into pure black on left & bottom */}
-                <div className="absolute inset-0 bg-linear-to-r from-black via-black/75 via-30% to-transparent" />
-                <div className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-black via-black/75 to-transparent" />
-                <div className="absolute inset-x-0 top-0 h-28 bg-linear-to-b from-black/70 via-transparent to-transparent" />
+                {/* Cinematic Scrims blending seamlessly into bg-popover on left & bottom */}
+                <div className="absolute inset-0 bg-linear-to-r from-popover via-popover/75 via-30% to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-popover via-popover/75 to-transparent" />
+                <div className="absolute inset-x-0 top-0 h-44 bg-linear-to-b from-popover/80 via-popover/30 via-55% to-transparent" />
             </div>
 
             <section

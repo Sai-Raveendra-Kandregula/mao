@@ -766,6 +766,17 @@ type GetFeaturedMoviesParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetMoviesCountParams defines parameters for GetMoviesCount.
+type GetMoviesCountParams struct {
+	Query *string   `form:"query,omitempty" json:"query,omitempty"`
+	Genre *[]string `form:"genre,omitempty" json:"genre,omitempty"`
+}
+
+// MoviesCountResponse defines model for MoviesCountResponse.
+type MoviesCountResponse struct {
+	Total int `json:"total"`
+}
+
 // StreamMovieParams defines parameters for StreamMovie.
 type StreamMovieParams struct {
 	// Range Standard HTTP byte range header (e.g. bytes=0-1048575)
@@ -884,6 +895,9 @@ type ServerInterface interface {
 	// GetMovieFilters List available library filter options
 	// (GET /api/movies/filters)
 	GetMovieFilters(c *gin.Context)
+	// GetMoviesCount Count movies matching filters
+	// (GET /api/movies/count)
+	GetMoviesCount(c *gin.Context, params GetMoviesCountParams)
 	// GetFeaturedMovies List featured movies for the home spotlight
 	// (GET /api/movies/featured)
 	GetFeaturedMovies(c *gin.Context, params GetFeaturedMoviesParams)
@@ -1882,6 +1896,34 @@ func (siw *ServerInterfaceWrapper) GetFeaturedMovies(c *gin.Context) {
 	siw.Handler.GetFeaturedMovies(c, params)
 }
 
+// GetMoviesCount operation middleware
+func (siw *ServerInterfaceWrapper) GetMoviesCount(c *gin.Context) {
+	var err error
+	_ = err
+	var params GetMoviesCountParams
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", c.Request.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter query: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "genre", c.Request.URL.Query(), &params.Genre, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter genre: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMoviesCount(c, params)
+}
+
 // GetUsers operation middleware
 func (siw *ServerInterfaceWrapper) GetUsers(c *gin.Context) {
 
@@ -1990,6 +2032,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/genres", wrapper.GetGenres)
 	router.GET(options.BaseURL+"/api/movies/recommended", wrapper.GetRecommendedMovies)
 	router.GET(options.BaseURL+"/api/movies/featured", wrapper.GetFeaturedMovies)
+	router.GET(options.BaseURL+"/api/movies/count", wrapper.GetMoviesCount)
 	router.GET(options.BaseURL+"/api/movies", wrapper.GetMovies)
 	router.GET(options.BaseURL+"/api/movies/filters", wrapper.GetMovieFilters)
 	router.GET(options.BaseURL+"/api/movies/:id", wrapper.GetMovieById)

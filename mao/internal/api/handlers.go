@@ -398,6 +398,25 @@ func normalizeCommaValues(input *[]string) []string {
 	return out
 }
 
+func (s *Server) GetMoviesCount(c *gin.Context, params GetMoviesCountParams) {
+	query := ""
+	if params.Query != nil {
+		query = *params.Query
+	}
+	total, err := s.db.CountMoviesFiltered(c.Request.Context(), db.MovieFilterParams{
+		Query:  query,
+		Genres: normalizeCommaValues(params.Genre),
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to count movies",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, MoviesCountResponse{Total: total})
+}
+
 func (s *Server) GetMovieFilters(c *gin.Context) {
 	opts, err := s.db.GetMovieFilterOptions(c.Request.Context())
 	if err != nil {
@@ -1061,6 +1080,33 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 								"in":       "query",
 								"required": false,
 								"schema":   map[string]interface{}{"type": "integer"},
+							},
+						},
+						"responses": map[string]interface{}{
+							"200": map[string]interface{}{"description": "OK"},
+						},
+					},
+				}
+			}
+			if _, exists := paths["/api/movies/count"]; !exists {
+				paths["/api/movies/count"] = map[string]interface{}{
+					"get": map[string]interface{}{
+						"operationId": "getMoviesCount",
+						"parameters": []interface{}{
+							map[string]interface{}{
+								"name":     "query",
+								"in":       "query",
+								"required": false,
+								"schema":   map[string]interface{}{"type": "string"},
+							},
+							map[string]interface{}{
+								"name":     "genre",
+								"in":       "query",
+								"required": false,
+								"schema": map[string]interface{}{
+									"type":  "array",
+									"items": map[string]interface{}{"type": "string"},
+								},
 							},
 						},
 						"responses": map[string]interface{}{
