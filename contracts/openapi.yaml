@@ -1723,61 +1723,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ChapterInfo'
-
-    MovieFiltersResponse:
-      type: object
-      required:
-        - genres
-        - containers
-        - resolutions
-        - hdr_formats
-        - video_codecs
-        - audio_formats
-        - audio_channels
-        - audio_languages
-        - subtitle_languages
-        - decades
-      properties:
-        genres:
-          type: array
-          items:
-            type: string
-        containers:
-          type: array
-          items:
-            type: string
-        resolutions:
-          type: array
-          items:
-            type: string
-        hdr_formats:
-          type: array
-          items:
-            type: string
-        video_codecs:
-          type: array
-          items:
-            type: string
-        audio_formats:
-          type: array
-          items:
-            type: string
-        audio_channels:
-          type: array
-          items:
-            type: string
-        audio_languages:
-          type: array
-          items:
-            type: string
-        subtitle_languages:
-          type: array
-          items:
-            type: string
-        decades:
-          type: array
-          items:
-            type: string
         stream_url:
           type: string
           nullable: true
