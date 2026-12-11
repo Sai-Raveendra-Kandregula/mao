@@ -11,6 +11,7 @@ import { saveCurrentHomeScroll } from "#lib/scroll-memory"
 import { MotionLink } from "#components/motion-components"
 
 let lastMovieClick: { id: number; from: string; time: number } | null = null
+const preloadedImageUrls = new Set<string>()
 
 export function markMovieItemClick(id: number, from: string) {
     lastMovieClick = { id, from, time: Date.now() }
@@ -97,29 +98,33 @@ export const MovieItem = memo(function MovieItem({
     const logoUrl = movie.images?.logo_url
 
     useEffect(() => {
-        const urlsToPreload = [backdropUrl, logoUrl].filter((url): url is string => Boolean(url))
-        if (!focused || urlsToPreload.length === 0) return
+        const urlsToPreload = [backdropUrl, logoUrl].filter(
+            (url): url is string => Boolean(url) && !preloadedImageUrls.has(url)
+        )
+        if (urlsToPreload.length === 0) return
 
-        const controller = new AbortController()
-        // Delay briefly so rapid focus movement across items doesn't trigger unnecessary fetches
-        const timer = setTimeout(() => {
+        const preload = () => {
             for (const url of urlsToPreload) {
-                fetch(url, {
-                    signal: controller.signal,
-                    mode: 'no-cors',
-                })
-                    .then((res) => (res.ok || res.type === 'opaque' ? res.blob() : null))
-                    .catch(() => {
-                        // Best-effort preload; ignore abort and network errors
-                    })
+                if (preloadedImageUrls.has(url)) continue
+                preloadedImageUrls.add(url)
+                const img = new Image()
+                img.decoding = 'async'
+                img.src = url
             }
-        }, 120)
+        }
+
+        const timer = setTimeout(() => {
+            if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+                window.requestIdleCallback(preload)
+            } else {
+                preload()
+            }
+        }, 250)
 
         return () => {
             clearTimeout(timer)
-            controller.abort()
         }
-    }, [focused, backdropUrl, logoUrl])
+    }, [backdropUrl, logoUrl])
 
     return (
         <MotionLink
