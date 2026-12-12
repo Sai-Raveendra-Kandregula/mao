@@ -949,6 +949,16 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		})
 	}
 
+	var keywords []string
+	if fetched.Detail.Keywords != nil {
+		for _, kw := range fetched.Detail.Keywords.Keywords {
+			name := strings.TrimSpace(kw.Name)
+			if name != "" {
+				keywords = append(keywords, name)
+			}
+		}
+	}
+
 	var posterThumbURL *string
 	if posterURL != "" {
 		if thumb, _ := s.mediaStore.EnsurePosterThumbnail(id); thumb != "" {
@@ -966,22 +976,24 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 	}
 
 	movie := MovieDetails{
-		Id:            fetched.Detail.ID,
-		Title:         fetched.Detail.Title,
-		OriginalTitle: ptr(fetched.Detail.OriginalTitle),
-		Overview:      fetched.Detail.Overview,
-		ReleaseDate:   releaseDate,
-		Certification: ptr(cert),
-		Runtime:       ptr(fetched.Detail.Runtime),
-		Tagline:       ptr(fetched.Detail.Tagline),
-		Status:        ptr(fetched.Detail.Status),
-		VoteAverage:   ptr(float32(fetched.Detail.VoteAverage)),
-		VoteCount:     ptr(fetched.Detail.VoteCount),
-		Genres:        genres,
-		Images:        movieImages,
-		Cast:          cast,
-		Crew:          crew,
-		SyncedAt:      ptr(time.Now().UTC().Format(time.RFC3339)),
+		Id:               fetched.Detail.ID,
+		Title:            fetched.Detail.Title,
+		OriginalTitle:    ptr(fetched.Detail.OriginalTitle),
+		OriginalLanguage: ptr(fetched.Detail.OriginalLanguage),
+		Overview:         fetched.Detail.Overview,
+		ReleaseDate:      releaseDate,
+		Certification:    ptr(cert),
+		Runtime:          ptr(fetched.Detail.Runtime),
+		Tagline:          ptr(fetched.Detail.Tagline),
+		Status:           ptr(fetched.Detail.Status),
+		VoteAverage:      ptr(float32(fetched.Detail.VoteAverage)),
+		VoteCount:        ptr(fetched.Detail.VoteCount),
+		Genres:           genres,
+		Keywords:         &keywords,
+		Images:           movieImages,
+		Cast:             cast,
+		Crew:             crew,
+		SyncedAt:         ptr(time.Now().UTC().Format(time.RFC3339)),
 	}
 
 	var rawMap map[string]interface{}

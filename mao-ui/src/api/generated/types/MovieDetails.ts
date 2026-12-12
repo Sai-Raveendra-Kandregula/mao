@@ -33,6 +33,18 @@ export type MovieDetails = {
    */
   tags?: string[];
   /**
+   * @description ISO 639-1 original language code from TMDB
+   * @example en
+   * @type string | undefined
+   */
+  original_language?: string | null;
+  /**
+   * @description TMDB keywords/tags associated with this movie
+   * @example ["time travel","heist","dream"]
+   * @type array | undefined
+   */
+  keywords?: string[] | null;
+  /**
    * @description Direct stream URL for the primary media file of this movie
    * @example /api/movies/27205/stream
    * @type string | undefined

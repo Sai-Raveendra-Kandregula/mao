@@ -68,6 +68,12 @@ type RawMovieDetail struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
 	} `json:"genres"`
+	Keywords *struct {
+		Keywords []struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"keywords"`
+	} `json:"keywords"`
 	ReleaseDates ReleaseDatesResponse `json:"release_dates"`
 }
 
@@ -116,8 +122,8 @@ type MovieFetchResult struct {
 }
 
 func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFetchResult, error) {
-	// 1. Fetch details + release dates
-	detailsURL := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?append_to_response=release_dates", movieID)
+	// 1. Fetch details + release dates + keywords
+	detailsURL := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?append_to_response=release_dates,keywords", movieID)
 	var detail RawMovieDetail
 	if err := c.get(ctx, detailsURL, &detail); err != nil {
 		return nil, fmt.Errorf("failed to fetch movie details from TMDB: %w", err)

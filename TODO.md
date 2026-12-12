@@ -29,4 +29,4 @@
 ---
 
 ## 5. Dynamic Spotlight Carousel
-- [ ] **Home Spotlight (`spotlight.tsx`)**: Upgrade from showing only the last added item to a **dynamic spotlight carousel** (auto-rotating / D-pad navigable across multiple featured titles)
+- [x] **Home Spotlight (`spotlight.tsx`)**: Upgrade from showing only the last added item to a **dynamic spotlight carousel** (auto-rotating / D-pad navigable across multiple featured titles)

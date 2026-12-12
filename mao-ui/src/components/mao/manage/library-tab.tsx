@@ -9,6 +9,7 @@ import { useGetMovieFilters } from '../../../api/generated/hooks/useGetMovieFilt
 import { useGetMoviesInfinite } from '../../../api/generated/hooks/useGetMoviesInfinite'
 import type { GetMoviesSortKey, GetMoviesWatchStatusKey } from '../../../api/generated/types/GetMovies'
 import type { MovieSummary } from '../../../api/generated/types/MovieSummary'
+import { ScrollArea } from '#components/ui/scroll-area'
 
 const PAGE_SIZE = 50
 
@@ -540,83 +541,85 @@ export function LibraryTab({
             </aside>
 
             {/* Main Content: Search, Sort, Active Chips, and TitleGrid */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden">
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-                    <div className="relative min-w-44 flex-1 sm:max-w-xs">
-                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                        <Input
-                            type="text"
-                            placeholder="Filter titles..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="h-9 w-full rounded-lg border-zinc-800 bg-zinc-900/80 pl-9 pr-8 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/50"
-                        />
-                        {searchTerm && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setSearchTerm('')
-                                    onUpdateFilters((prev) => ({ ...prev, q: undefined }))
-                                }}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs">
-                        <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        <span className="hidden text-zinc-400 sm:inline">Sort:</span>
-                        <select
-                            value={activeSort}
-                            onChange={(e) => {
-                                const nextSort = e.target.value as GetMoviesSortKey
-                                onUpdateFilters((prev) => ({
-                                    ...prev,
-                                    sort: nextSort === 'recently_added' ? undefined : nextSort,
-                                }))
-                            }}
-                            className="cursor-pointer bg-transparent font-medium text-zinc-200 outline-none hover:text-white"
-                        >
-                            <option value="recently_added" className="bg-zinc-900 text-white">Recently Added</option>
-                            <option value="recently_released" className="bg-zinc-900 text-white">Recently Released</option>
-                            <option value="rating" className="bg-zinc-900 text-white">Top Rated</option>
-                            <option value="title_asc" className="bg-zinc-900 text-white">Title (A–Z)</option>
-                            <option value="title_desc" className="bg-zinc-900 text-white">Title (Z–A)</option>
-                        </select>
-                    </div>
-                </div>
-
-                {activeChips.length > 0 && (
-                    <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-zinc-400">
-                        <span>Active:</span>
-                        {activeChips.map((chip) => (
-                            <span
-                                key={chip.key}
-                                className="inline-flex items-center gap-1 rounded-md border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-amber-300"
-                            >
-                                {chip.label}
+            <div className="grid grid-rows-[auto_1fr] min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden">
+                <div className='flex flex-col gap-4'>
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+                        <div className="relative min-w-44 flex-1 sm:max-w-xs">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                            <Input
+                                type="text"
+                                placeholder="Filter titles..."
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                className="h-9 w-full rounded-lg border-zinc-800 bg-zinc-900/80 pl-9 pr-8 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/50"
+                            />
+                            {searchTerm && (
                                 <button
                                     type="button"
-                                    onClick={chip.onRemove}
-                                    className="ml-0.5 cursor-pointer font-bold hover:text-white"
+                                    onClick={() => {
+                                        setSearchTerm('')
+                                        onUpdateFilters((prev) => ({ ...prev, q: undefined }))
+                                    }}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
                                 >
-                                    ×
+                                    <X className="h-3.5 w-3.5" />
                                 </button>
-                            </span>
-                        ))}
-                        <button
-                            type="button"
-                            onClick={resetAllFilters}
-                            className="ml-1 cursor-pointer font-medium text-amber-400 hover:underline"
-                        >
-                            Reset all
-                        </button>
-                    </div>
-                )}
+                            )}
+                        </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                        <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs">
+                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            <span className="hidden text-zinc-400 sm:inline">Sort:</span>
+                            <select
+                                value={activeSort}
+                                onChange={(e) => {
+                                    const nextSort = e.target.value as GetMoviesSortKey
+                                    onUpdateFilters((prev) => ({
+                                        ...prev,
+                                        sort: nextSort === 'recently_added' ? undefined : nextSort,
+                                    }))
+                                }}
+                                className="cursor-pointer bg-transparent font-medium text-zinc-200 outline-none hover:text-white"
+                            >
+                                <option value="recently_added" className="bg-zinc-900 text-white">Recently Added</option>
+                                <option value="recently_released" className="bg-zinc-900 text-white">Recently Released</option>
+                                <option value="rating" className="bg-zinc-900 text-white">Top Rated</option>
+                                <option value="title_asc" className="bg-zinc-900 text-white">Title (A–Z)</option>
+                                <option value="title_desc" className="bg-zinc-900 text-white">Title (Z–A)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    {activeChips.length > 0 && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-zinc-400">
+                            <span>Active:</span>
+                            {activeChips.map((chip) => (
+                                <span
+                                    key={chip.key}
+                                    className="inline-flex items-center gap-1 rounded-md border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-amber-300"
+                                >
+                                    {chip.label}
+                                    <button
+                                        type="button"
+                                        onClick={chip.onRemove}
+                                        className="ml-0.5 cursor-pointer font-bold hover:text-white"
+                                    >
+                                        ×
+                                    </button>
+                                </span>
+                            ))}
+                            <button
+                                type="button"
+                                onClick={resetAllFilters}
+                                className="ml-1 cursor-pointer font-medium text-amber-400 hover:underline"
+                            >
+                                Reset all
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                <ScrollArea className={'min-h-0 h-full pr-3'}>
                     <TitleGrid
                         movies={allMovies}
                         from="library"
@@ -631,7 +634,23 @@ export function LibraryTab({
                         emptyState={emptyState}
                         endLabel="End of library"
                     />
-                </div>
+                </ScrollArea>
+                {/* <div className="min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-thin">
+                    <TitleGrid
+                        movies={allMovies}
+                        from="library"
+                        linkTo="/"
+                        isLoading={isLoading}
+                        isError={isError}
+                        error={error}
+                        onRetry={refetch}
+                        hasNextPage={hasNextPage}
+                        isFetchingNextPage={isFetchingNextPage}
+                        onLoadMore={fetchNextPage}
+                        emptyState={emptyState}
+                        endLabel="End of library"
+                    />
+                </div> */}
             </div>
         </div>
     )
