@@ -1,0 +1,234 @@
+import { ScrollArea } from "#components/ui/scroll-area";
+import { useIsWebOS } from "#lib/platform";
+import { cn } from "cn";
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useRef,
+    type ReactNode,
+} from "react";
+
+interface MaoScrollAreaContextValue {
+    scrollToElement: (
+        el: HTMLElement | null,
+        options?: { block?: "start" | "center" | "nearest"; instant?: boolean }
+    ) => void;
+    scrollToTop: (instant?: boolean) => void;
+}
+
+const MaoScrollAreaContext = createContext<MaoScrollAreaContextValue | null>(null);
+
+export function useMaoScrollArea() {
+    return useContext(MaoScrollAreaContext);
+}
+
+export interface MaoScrollAreaProps {
+    id?: string;
+    className?: string;
+    contentClassName?: string;
+    children: ReactNode;
+}
+
+export function MaoScrollArea({
+    id,
+    className,
+    contentClassName,
+    children,
+}: MaoScrollAreaProps) {
+    const isTV = useIsWebOS();
+    const viewportRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const currentOffsetRef = useRef(0);
+    const activeElementRef = useRef<HTMLElement | null>(null);
+    const metricsRef = useRef({
+        viewportHeight: 0,
+        maxScroll: 0,
+        padTop: 0,
+        padBottom: 0,
+    });
+
+    const measure = useCallback(() => {
+        const viewport = viewportRef.current;
+        const content = contentRef.current;
+        if (!viewport || !content) return;
+
+        const styles = getComputedStyle(viewport);
+        const padTop =
+            parseFloat(styles.scrollPaddingTop) || parseFloat(styles.paddingTop) || 0;
+        const padBottom =
+            parseFloat(styles.scrollPaddingBottom) || parseFloat(styles.paddingBottom) || 0;
+
+        const viewportHeight = viewport.clientHeight;
+        const maxScroll = Math.max(0, content.scrollHeight - viewportHeight);
+        metricsRef.current = { viewportHeight, maxScroll, padTop, padBottom };
+    }, []);
+
+    const applyTvOffset = useCallback((nextOffset: number, instant = false) => {
+        const content = contentRef.current;
+        if (!content) return;
+
+        const { maxScroll } = metricsRef.current;
+        const clamped = Math.max(0, Math.min(nextOffset, maxScroll));
+        currentOffsetRef.current = clamped;
+
+        content.style.transition = instant
+            ? "none"
+            : "transform 160ms cubic-bezier(0.2, 0, 0, 1)";
+        content.style.transform = `translate3d(0, ${-clamped}px, 0)`;
+    }, []);
+
+    const scrollToElement = useCallback(
+        (
+            el: HTMLElement | null,
+            options?: { block?: "start" | "center" | "nearest"; instant?: boolean }
+        ) => {
+            if (!el) return;
+
+            const block = options?.block ?? "center";
+            const instant = options?.instant ?? false;
+            activeElementRef.current = el;
+
+            if (!isTV) {
+                el.scrollIntoView({
+                    behavior: instant ? "instant" : "smooth",
+                    block,
+                    inline: "nearest",
+                });
+                return;
+            }
+
+            const viewport = viewportRef.current;
+            const content = contentRef.current;
+            if (!viewport || !content) return;
+
+            if (viewport.scrollTop !== 0) {
+                viewport.scrollTop = 0;
+            }
+
+            if (metricsRef.current.viewportHeight === 0) {
+                measure();
+            }
+
+            const { viewportHeight, padTop, padBottom } = metricsRef.current;
+            if (viewportHeight <= 0) return;
+
+            const viewportRect = viewport.getBoundingClientRect();
+            const elRect = el.getBoundingClientRect();
+            const elTop = elRect.top - viewportRect.top + currentOffsetRef.current;
+            const elHeight = elRect.height;
+
+            let targetOffset = currentOffsetRef.current;
+
+            if (block === "center") {
+                targetOffset = elTop - (viewportHeight - elHeight) / 2;
+            } else if (block === "start") {
+                targetOffset = elTop - padTop;
+            } else {
+                const visibleTop = targetOffset + padTop;
+                const visibleBottom = targetOffset + viewportHeight - padBottom;
+                if (elTop < visibleTop) {
+                    targetOffset = elTop - padTop;
+                } else if (elTop + elHeight > visibleBottom) {
+                    targetOffset = elTop + elHeight - (viewportHeight - padBottom);
+                }
+            }
+
+            applyTvOffset(targetOffset, instant);
+        },
+        [applyTvOffset, isTV, measure]
+    );
+
+    const scrollToTop = useCallback(
+        (instant = false) => {
+            activeElementRef.current = null;
+            if (!isTV) {
+                const scroller =
+                    viewportRef.current?.querySelector<HTMLElement>(
+                        "[data-slot='scroll-area-viewport'], [data-radix-scroll-area-viewport]"
+                    ) ?? viewportRef.current;
+                scroller?.scrollTo({
+                    top: 0,
+                    behavior: instant ? "instant" : "smooth",
+                });
+                return;
+            }
+            applyTvOffset(0, instant);
+        },
+        [applyTvOffset, isTV]
+    );
+
+    useEffect(() => {
+        if (!isTV) return;
+        measure();
+        const viewport = viewportRef.current;
+        const content = contentRef.current;
+        if (!viewport || !content || typeof ResizeObserver === "undefined") return;
+
+        const observer = new ResizeObserver(() => {
+            measure();
+            if (activeElementRef.current) {
+                scrollToElement(activeElementRef.current, { instant: true });
+            }
+        });
+        observer.observe(viewport);
+        observer.observe(content);
+
+        return () => observer.disconnect();
+    }, [isTV, measure, scrollToElement]);
+
+    useEffect(() => {
+        if (!isTV) return;
+        const viewport = viewportRef.current;
+        if (!viewport) return;
+
+        const handleFocusIn = (e: FocusEvent) => {
+            const target = e.target;
+            if (!(target instanceof HTMLElement)) return;
+            // Ignore focus on the viewport itself
+            if (target === viewport) return;
+
+            scrollToElement(target, { block: "center" });
+        };
+
+        viewport.addEventListener("focusin", handleFocusIn);
+        return () => viewport.removeEventListener("focusin", handleFocusIn);
+    }, [isTV, scrollToElement]);
+
+    if (!isTV) {
+        return (
+            <MaoScrollAreaContext.Provider value={{ scrollToElement, scrollToTop }}>
+                <ScrollArea
+                    ref={viewportRef}
+                    id={id}
+                    className={cn("h-full w-full", className)}
+                >
+                    <div className={cn("w-full", contentClassName)}>{children}</div>
+                </ScrollArea>
+            </MaoScrollAreaContext.Provider>
+        );
+    }
+
+    return (
+        <MaoScrollAreaContext.Provider value={{ scrollToElement, scrollToTop }}>
+            <div
+                ref={viewportRef}
+                id={id}
+                onScroll={(e) => {
+                    if (e.currentTarget.scrollTop !== 0) {
+                        e.currentTarget.scrollTop = 0;
+                    }
+                }}
+                className={cn("relative h-full w-full overflow-clip", className)}
+            >
+                <div
+                    ref={contentRef}
+                    className={cn("w-full transform-gpu will-change-transform", contentClassName)}
+                >
+                    {children}
+                </div>
+            </div>
+        </MaoScrollAreaContext.Provider>
+    );
+}

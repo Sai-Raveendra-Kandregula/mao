@@ -14,8 +14,6 @@ import { useGetWatchProgress } from '../../api/generated/hooks/useGetWatchProgre
 import { useGetRecommendedMovies } from '../../api/generated/hooks/useGetRecommendedMovies'
 import { useHeaderContext } from '../../context/header'
 import { cn } from 'cn'
-import { ScrollArea } from '#components/ui/scroll-area'
-import { useIsWebOS } from '#lib/platform'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
   useFocusable,
@@ -29,6 +27,7 @@ import { CollectionsSection } from '#components/mao/collections-section'
 import { ContinueWatchingSection } from '#components/mao/continue-watching-section'
 import { GenresSection } from '#components/mao/genres-section'
 import { useListCollections } from '../../api/generated/hooks/useListCollections'
+import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 
 export const Route = createFileRoute('/_home/')({
   component: RouteComponent,
@@ -36,7 +35,6 @@ export const Route = createFileRoute('/_home/')({
 
 function RouteComponent() {
   const { setType: setHeaderType } = useHeaderContext()
-  const isTV = useIsWebOS()
 
   const {
     data: recentlyAdded = [],
@@ -280,77 +278,62 @@ function RouteComponent() {
     },
   })
 
-  const content = (
-    <>
-      <FocusContext.Provider value={homeFocusKey}>
-        <div className="relative z-10 pb-20">
-          <main ref={homeFocusRef} className="grid grid-cols-1 gap-3">
-          {/* Hero Spotlight Section */}
-          {isReady && featuredMovies.length > 0 ? (
-            <HeroSpotlight movies={featuredMovies} />
-          ) : !isInitialLoading && !hasAnyMovies ? (
-            <div className="mb-10 pt-24 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
-              <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
-              <p className="mt-3 text-zinc-400">
-                Get started by adding some media folders.
-              </p>
-            </div>
-          ) : (
-            <div className="h-[66vh] min-h-[460px] max-h-[700px]" />
-          )}
+  // const content = (
+  //   <>
 
-          {/* Error State */}
-          {isRecentlyAddedError && (
-            <div className="my-4 mx-20 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
-              Failed to load movies from backend cache.{' '}
-              {(recentlyAddedError as any)?.data?.error || recentlyAddedError?.message}
-            </div>
-          )}
-
-          {/* Curated Sections Container with Pre-allocated Space */}
-          <div
-            className="relative z-10 min-w-0 min-h-[2200px]"
-            style={{
-              containIntrinsicSize: '1px 2200px',
-              contentVisibility: isReady ? 'visible' : 'auto',
-            }}
-          >
-            {isReady && (
-              <div className="flex flex-col gap-10 animate-home-fade-in">
-                {curatedSections.map((section) => (
-                  <Fragment key={section.key}>{section.component}</Fragment>
-                ))}
-              </div>
-            )}
-          </div>
-          </main>
-        </div>
-      </FocusContext.Provider>
-    </>
-  )
-
-  if (isTV) {
-    return (
-      <div
-        id="home-scroll-container"
-        className={cn(
-          "relative h-screen w-full overflow-y-auto overflow-x-hidden bg-popover text-white scrollbar-none transform-gpu",
-        )}
-      >
-        {content}
-      </div>
-    )
-  }
+  //   </>
+  // )
 
   return (
-    <ScrollArea
-      id="home-scroll-container"
-      viewportClassName="scroll-auto"
+    <MaoScrollArea
       className={cn(
         "relative h-screen w-full overflow-x-hidden bg-popover text-white",
       )}
     >
-      {content}
-    </ScrollArea>
+      <FocusContext.Provider value={homeFocusKey}>
+        <div className="relative z-10 pb-20">
+          <main ref={homeFocusRef} className="grid grid-cols-1 gap-3">
+            {/* Hero Spotlight Section */}
+            {isReady && featuredMovies.length > 0 ? (
+              <HeroSpotlight movies={featuredMovies} />
+            ) : !isInitialLoading && !hasAnyMovies ? (
+              <div className="mb-10 pt-24 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
+                <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
+                <p className="mt-3 text-zinc-400">
+                  Get started by adding some media folders.
+                </p>
+              </div>
+            ) : (
+              <div className="h-[66vh] min-h-[460px] max-h-[700px]" />
+            )}
+
+            {/* Error State */}
+            {isRecentlyAddedError && (
+              <div className="my-4 mx-20 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
+                Failed to load movies from backend cache.{' '}
+                {(recentlyAddedError as any)?.data?.error || recentlyAddedError?.message}
+              </div>
+            )}
+
+            {/* Curated Sections Container with Pre-allocated Space */}
+            <div
+              className="relative z-10 min-w-0 min-h-[2200px]"
+              style={{
+                containIntrinsicSize: '1px 2200px',
+                contentVisibility: isReady ? 'visible' : 'auto',
+              }}
+            >
+              {isReady && (
+                <div className="flex flex-col gap-10 animate-home-fade-in">
+                  {curatedSections.map((section) => (
+                    <Fragment key={section.key}>{section.component}</Fragment>
+                  ))}
+                </div>
+              )}
+            </div>
+          </main>
+        </div>
+      </FocusContext.Provider>
+    </MaoScrollArea>
   )
 }

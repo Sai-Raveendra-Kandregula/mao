@@ -482,7 +482,7 @@ const RootLayout = () => {
               <HeaderNavButton
                 to="/profiles"
                 focusKey="NAV_PROFILE"
-                className="h-10 px-3.5 gap-2 rounded-full border border-white/10"
+                className="h-10 px-3.5 gap-2 rounded-full bg-muted/80 border border-white/10"
               >
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-foreground text-xs font-bold border border-white/10">
                   {activeProfile.name ? activeProfile.name[0].toUpperCase() : 'P'}
