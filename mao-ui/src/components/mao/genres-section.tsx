@@ -23,11 +23,10 @@ import {
     type LucideIcon,
 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
-import { Carousel, CarouselContent } from '#components/ui/carousel'
-import { FocusContext, useFocusable } from '#lib/spatial-navigation'
 import { saveCurrentHomeScroll } from '#lib/scroll-memory'
-import { FocusableCarouselItem } from './focusable-carousel-item'
 import { cn } from 'cn'
+import { MaoCarousel } from './perf-components/CSSCarousel'
+import { FocusableCard } from './focusable-div'
 
 const GENRE_GRADIENTS = [
     'from-amber-500/20 via-zinc-900 to-zinc-950',
@@ -79,10 +78,10 @@ const GenreCard = memo(function GenreCard({ genre, index, onSelect }: GenreCardP
     const GenreIcon = getGenreIcon(genre)
 
     return (
-        <FocusableCarouselItem
+        <FocusableCard
             focusKey={getGenreFocusKey(genre)}
             onEnterPress={() => onSelect(genre)}
-            className="basis-64 pl-8 sm:basis-72 md:basis-80 lg:basis-88"
+            className="basis-64 sm:basis-72 md:basis-80 lg:basis-88"
         >
             <div
                 className={cn(
@@ -101,7 +100,7 @@ const GenreCard = memo(function GenreCard({ genre, index, onSelect }: GenreCardP
                     {genre}
                 </p>
             </div>
-        </FocusableCarouselItem>
+        </FocusableCard>
     )
 })
 
@@ -115,11 +114,6 @@ export const GenresSection = memo(function GenresSection({
     fromTrigger,
 }: GenresSectionProps) {
     const navigate = useNavigate()
-    const { ref: sectionFocusRef, focusKey: sectionFocusKey } = useFocusable({
-        focusKey: 'GENRES_SECTION',
-        saveLastFocusedChild: true,
-        trackChildren: true,
-    })
 
     if (!genres || genres.length === 0) return null
 
@@ -132,29 +126,28 @@ export const GenresSection = memo(function GenresSection({
     }
 
     return (
-        <FocusContext.Provider value={sectionFocusKey}>
-            <section ref={sectionFocusRef} className="space-y-4">
-                <div className="flex items-center gap-3 px-8 lg:px-16">
-                    <Compass className="h-5 w-5 text-amber-400" />
-                    <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
-                        Genres
-                    </h2>
-                </div>
-                <div className="relative">
-                    <Carousel opts={{ align: 'start', dragFree: true }} className="w-full">
-                        <CarouselContent className="-ml-4 py-4 px-8 lg:px-16 after:block after:w-8 after:shrink-0 lg:after:w-16">
-                            {genres.map((genre, index) => (
-                                <GenreCard
-                                    key={genre}
-                                    genre={genre}
-                                    index={index}
-                                    onSelect={handleSelect}
-                                />
-                            ))}
-                        </CarouselContent>
-                    </Carousel>
-                </div>
-            </section>
-        </FocusContext.Provider>
+        <section className="space-y-4">
+            <div className="flex items-center gap-3 px-8 lg:px-16">
+                <Compass className="h-5 w-5 text-amber-400" />
+                <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
+                    Genres
+                </h2>
+            </div>
+            <div className="relative">
+                <MaoCarousel
+                    id='GENRES_SECTION'
+                    windowClassName='w-full mx-0 px-8 lg:px-16'
+                >
+                    {genres.map((genre, index) => (
+                        <GenreCard
+                            key={genre}
+                            genre={genre}
+                            index={index}
+                            onSelect={handleSelect}
+                        />
+                    ))}
+                </MaoCarousel>
+            </div>
+        </section>
     )
 })

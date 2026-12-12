@@ -326,7 +326,8 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
-    const scrollBehavior = 'smooth'
+    // const scrollBehavior = 'smooth'
+    const scrollBehavior = 'instant'
 
     // If inside dialog or modal, never scroll outer page
     if (target.closest('[role="dialog"], [data-slot="dialog-content"]')) {

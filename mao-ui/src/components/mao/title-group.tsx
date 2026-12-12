@@ -8,6 +8,7 @@ import { Carousel, CarouselContent, CarouselItem } from '#components/ui/carousel
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
+import { MaoCarousel } from './perf-components/CSSCarousel'
 
 export interface TitleGroupProps {
     focusKey: string
@@ -127,48 +128,37 @@ export function TitleGroup({
                     className="h-full"
                 >
                     <div className="w-full py-4">
-                        <Carousel
-                            opts={{
-                                align: 'start',
-                                dragFree: true,
-                                containScroll: 'trimSnaps',
-                            }}
-                            className="w-full"
+                        <MaoCarousel id={`TITLE-GRP-${title}`}
+                            windowClassName='w-screen -mx-16'
+                            containerClassName='justify-center-safe'
                         >
-                            <CarouselContent
-                                className="-ml-4"
-                                style={{ justifyContent: 'safe center' }}
-                            >
-                                {movies.map((movie, idx) => (
-                                    <CarouselItem key={movie.id} className="basis-auto pl-4">
-                                        <div className="w-[10vh]">
-                                            <MovieItem
-                                                movie={movie}
-                                                index={idx}
-                                                from={trigger}
-                                                saveScrollState={false}
-                                                cardClassName="rounded-lg"
-                                                onHoverMovie={(m) => {
-                                                    if (idx !== prevIndexRef.current) {
-                                                        setSlideDirection(idx > prevIndexRef.current ? 1 : -1)
-                                                        prevIndexRef.current = idx
-                                                    }
-                                                    setFocusedMovieId(m.id)
-                                                    if (
-                                                        hasNextPage &&
-                                                        !isFetchingNextPage &&
-                                                        onLoadMore &&
-                                                        idx >= movies.length - 6
-                                                    ) {
-                                                        onLoadMore()
-                                                    }
-                                                }}
-                                            />
-                                        </div>
-                                    </CarouselItem>
-                                ))}
-                            </CarouselContent>
-                        </Carousel>
+                            {movies.map((movie, idx) => (
+                                <div key={movie.id} className="w-[12vw]! lg:w-[10vw]! 2xl:w-[calc(8.5vw)]!">
+                                    <MovieItem
+                                        movie={movie}
+                                        index={idx}
+                                        from={trigger}
+                                        saveScrollState={false}
+                                        cardClassName="rounded-lg"
+                                        onHoverMovie={(m) => {
+                                            if (idx !== prevIndexRef.current) {
+                                                setSlideDirection(idx > prevIndexRef.current ? 1 : -1)
+                                                prevIndexRef.current = idx
+                                            }
+                                            setFocusedMovieId(m.id)
+                                            if (
+                                                hasNextPage &&
+                                                !isFetchingNextPage &&
+                                                onLoadMore &&
+                                                idx >= movies.length - 6
+                                            ) {
+                                                onLoadMore()
+                                            }
+                                        }}
+                                    />
+                                </div>
+                            ))}
+                        </MaoCarousel>
                     </div>
                 </TitleHeroSection>
             )}

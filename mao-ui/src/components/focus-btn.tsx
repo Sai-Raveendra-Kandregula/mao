@@ -29,7 +29,7 @@ export function FocusingButton({
     onFocus: () => {
       ref.current?.focus()
       ref.current?.scrollIntoView({
-        behavior: 'smooth',
+        behavior: 'instant',
         'block' : blockScrollPosition
       })
     },

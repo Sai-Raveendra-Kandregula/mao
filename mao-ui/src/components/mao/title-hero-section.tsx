@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
-import { FocusContext, useFocusable } from '#lib/spatial-navigation'
+import { FocusContext, SpatialNavigation, useFocusable } from '#lib/spatial-navigation'
 import { useIsWebOS } from '#lib/platform'
 import { getCachedImageUrl } from '#lib/image-cache'
 import { cn } from 'cn'
@@ -135,6 +135,10 @@ export function TitleHeroSection({
         gcTime: 0,
         refetchOnMount: 'always',
     })
+
+    useEffect(() => {
+        SpatialNavigation.updateAllLayouts()
+    }, [isProgressLoading])
 
     const hasSavedProgress = Boolean(progress && !progress.completed && progress.position_seconds > 0)
 
@@ -314,7 +318,7 @@ export function TitleHeroSection({
                                             ease: 'easeOut',
                                         }}
                                         className={cn(
-                                            'flex items-center justify-center gap-4 pt-4',
+                                            'w-full flex items-center justify-center gap-4 pt-4',
                                             '*:cursor-pointer [&>button]:hover:scale-105',
                                             '*:scroll-my-4'
                                         )}
@@ -339,18 +343,19 @@ export function TitleHeroSection({
                                                 {hasSavedProgress ? 'Continue Watching' :
                                                     (progress?.completed ? 'Watch Again' : 'Play')}
                                             </FocusingButton>
-                                            <FocusingButton
-                                                size="lg"
-                                                variant="outline"
-                                                focusKey="TITLE_ACTION_RESTART"
-                                                className={cn(!hasSavedProgress && 'hidden')}
-                                                focusable={hasSavedProgress}
-                                                onArrowPress={undefined}
-                                                onClick={onRestart}
-                                                blockScrollPosition="end"
-                                            >
-                                                <RotateCcw className="h-5 w-5" /> Watch from Beginning
-                                            </FocusingButton>
+                                            {
+                                                hasSavedProgress &&
+                                                <FocusingButton
+                                                    size="lg"
+                                                    variant="outline"
+                                                    focusKey="TITLE_ACTION_RESTART"
+                                                    onArrowPress={undefined}
+                                                    onClick={onRestart}
+                                                    blockScrollPosition="end"
+                                                >
+                                                    <RotateCcw className="h-5 w-5" /> Watch from Beginning
+                                                </FocusingButton>
+                                            }
                                             <FocusingButton
                                                 focusKey="TITLE_ACTION_PLUS"
                                                 onArrowPress={undefined}

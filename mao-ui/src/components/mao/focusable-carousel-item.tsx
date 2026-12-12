@@ -31,7 +31,7 @@ export function FocusableCarouselItem({
         onFocus: () => {
             onFocus?.()
             ref.current?.focus({ preventScroll: true })
-            ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+            ref.current?.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' })
         },
     })
 

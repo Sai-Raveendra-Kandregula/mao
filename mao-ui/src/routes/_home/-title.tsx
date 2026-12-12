@@ -101,11 +101,12 @@ export function TitlePreview() {
         const chapters = movie?.media_files?.[0]?.chapters || []
         const collections = movie?.collections || []
         const cast = movie?.cast || []
-        const sections: { key: string; fullBleed?: boolean; component: ReactNode }[] = []
+        const sections: { key: string; fullBleed?: boolean; component: ReactNode; }[] = []
 
         if (chapters.length > 0) {
             sections.push({
                 key: 'CHAPTERS_SECTION',
+                fullBleed: true,
                 component: (
                     <ChaptersSection
                         chapters={chapters}
