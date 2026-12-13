@@ -19,6 +19,8 @@ import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFoc
 import { z } from 'zod'
 import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
 import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
+import { FocusableCard } from '#components/mao/focusable-div'
+import { MaoCarousel } from '#components/mao/perf-components/CSSCarousel'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -506,136 +508,6 @@ function VersionDialog({
   )
 }
 
-function ChaptersDialog({
-  open,
-  onOpenChange,
-  containerRef,
-  chapters,
-  currentChapterIndex,
-  onSelect,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  chapters: Array<{ index: number; title: string; start_seconds: number }>
-  currentChapterIndex?: number
-  onSelect: (startSeconds: number) => void
-}) {
-  const initialIndex = Math.max(0, chapters.findIndex((ch) => ch.index === currentChapterIndex))
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  useEffect(() => {
-    if (open) {
-      const idx = Math.max(0, chapters.findIndex((ch) => ch.index === currentChapterIndex))
-      setActiveIndex(idx)
-      const timer = setTimeout(() => {
-        itemRefs.current[idx]?.focus()
-        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [open, currentChapterIndex, chapters.length])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const keyCode = e.keyCode
-
-      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        onOpenChange(false)
-        return
-      }
-
-      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.min(chapters.length - 1, prev + 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        if (chapters[activeIndex]) {
-          onSelect(chapters[activeIndex].start_seconds)
-        }
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [open, activeIndex, chapters, onSelect, onOpenChange])
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
-        <DialogHeader>
-          <DialogTitle>Chapters</DialogTitle>
-        </DialogHeader>
-        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
-          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
-            {chapters.map((ch, idx) => {
-              const isSelected = ch.index === currentChapterIndex
-              const isFocused = activeIndex === idx
-              return (
-                <Button
-                  key={ch.index}
-                  ref={(el) => { itemRefs.current[idx] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(ch.start_seconds)}
-                  className={cn(
-                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-between',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    {isSelected ? (
-                      <Check className="mr-1 shrink-0" />
-                    ) : (
-                      <span className="w-4 text-xs text-white/50 shrink-0 text-center">{ch.index}</span>
-                    )}
-                    <span className="truncate">{ch.title}</span>
-                  </span>
-                  <span className="font-mono text-xs text-white/60 shrink-0 ml-3">
-                    {formatTime(ch.start_seconds)}
-                  </span>
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 let stopHlsTimer: ReturnType<typeof setTimeout> | null = null
 
 function RouteComponent() {
@@ -741,8 +613,10 @@ function RouteComponent() {
   const [audioDialogOpen, setAudioDialogOpen] = useState(false)
   const [subtitleDialogOpen, setSubtitleDialogOpen] = useState(false)
   const [versionDialogOpen, setVersionDialogOpen] = useState(false)
-  const [chaptersDialogOpen, setChaptersDialogOpen] = useState(false)
-  const isDialogOpen = audioDialogOpen || subtitleDialogOpen || versionDialogOpen || chaptersDialogOpen
+  const [chaptersCarouselOpen, setChaptersCarouselOpen] = useState(false)
+  const [focusedChapterIndex, setFocusedChapterIndex] = useState<number | null>(null)
+  const wasPlayingBeforeChaptersRef = useRef(false)
+  const isDialogOpen = audioDialogOpen || subtitleDialogOpen || versionDialogOpen
 
   // Keep isPlayingRef in sync with isPlaying
   useEffect(() => {
@@ -1494,6 +1368,55 @@ function RouteComponent() {
     },
   })
 
+  const openChaptersCarousel = useCallback(() => {
+    if (chapters.length === 0) return
+    const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
+    wasPlayingBeforeChaptersRef.current = wasPlaying
+    if (wasPlaying && videoRef.current) {
+      videoRef.current.pause()
+    }
+    const targetChapter = currentChapter ?? chapters[0]
+    setFocusedChapterIndex(targetChapter.index)
+    setChaptersCarouselOpen(true)
+    setTimeout(() => {
+      setFocus(`PLAYER_CHAPTER_${targetChapter.index}`)
+    }, 50)
+  }, [chapters, currentChapter])
+
+  const closeChaptersCarousel = useCallback((resumeIfPlaying = true) => {
+    setChaptersCarouselOpen(false)
+    setFocusedChapterIndex(null)
+    if (resumeIfPlaying && wasPlayingBeforeChaptersRef.current && videoRef.current) {
+      videoRef.current.play().catch(() => {})
+    }
+    wasPlayingBeforeChaptersRef.current = false
+  }, [])
+
+  const handleSelectChapter = (startSeconds: number) => {
+    seekTo(startSeconds)
+    closeChaptersCarousel(true)
+  }
+
+  const focusedChapterRange = useMemo(() => {
+    if (!chaptersCarouselOpen || focusedChapterIndex === null || effectiveDuration <= 0 || chapters.length === 0) {
+      return null
+    }
+    const idx = chapters.findIndex((ch) => ch.index === focusedChapterIndex)
+    if (idx === -1) return null
+    const ch = chapters[idx]
+    const next = chapters[idx + 1]
+    const startSeconds = Math.max(0, ch.start_seconds)
+    const endSeconds = next ? Math.min(effectiveDuration, next.start_seconds) : effectiveDuration
+    if (endSeconds <= startSeconds) return null
+    return {
+      chapter: ch,
+      startSeconds,
+      endSeconds,
+      leftPct: (startSeconds / effectiveDuration) * 100,
+      widthPct: ((endSeconds - startSeconds) / effectiveDuration) * 100,
+    }
+  }, [chaptersCarouselOpen, focusedChapterIndex, effectiveDuration, chapters])
+
   const { ref: muteFocusRef, focused: muteFocused } = useFocusable({
     focusKey: 'PLAYER_MUTE',
     onEnterPress: toggleMute,
@@ -1509,6 +1432,8 @@ function RouteComponent() {
           setFocus('PLAYER_AUDIO')
         } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
+        } else if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
         } else if (doesFocusableExist('PLAYER_FULLSCREEN')) {
           setFocus('PLAYER_FULLSCREEN')
         }
@@ -1536,6 +1461,8 @@ function RouteComponent() {
           setFocus('PLAYER_AUDIO')
         } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
+        } else if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
         } else {
           setFocus('PLAYER_FULLSCREEN')
         }
@@ -1564,6 +1491,8 @@ function RouteComponent() {
       if (direction === 'right') {
         if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
+        } else if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
         } else {
           setFocus('PLAYER_FULLSCREEN')
         }
@@ -1592,7 +1521,11 @@ function RouteComponent() {
         return false
       }
       if (direction === 'right') {
-        setFocus('PLAYER_FULLSCREEN')
+        if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
+        } else {
+          setFocus('PLAYER_FULLSCREEN')
+        }
         return false
       }
       if (direction === 'up') {
@@ -1606,10 +1539,37 @@ function RouteComponent() {
   const { ref: chaptersFocusRef, focused: chaptersFocused } = useFocusable({
     focusKey: 'PLAYER_CHAPTERS',
     focusable: chapters.length > 0,
-    onEnterPress: () => setChaptersDialogOpen(true),
+    onEnterPress: () => {
+      if (chaptersCarouselOpen) {
+        closeChaptersCarousel(true)
+      } else {
+        openChaptersCarousel()
+      }
+    },
     onArrowPress: (direction) => {
+      if (direction === 'left') {
+        if (doesFocusableExist('PLAYER_SUBTITLES')) {
+          setFocus('PLAYER_SUBTITLES')
+        } else if (doesFocusableExist('PLAYER_AUDIO')) {
+          setFocus('PLAYER_AUDIO')
+        } else if (mediaFiles.length > 1 && doesFocusableExist('PLAYER_VERSION')) {
+          setFocus('PLAYER_VERSION')
+        } else {
+          setFocus('PLAYER_MUTE')
+        }
+        return false
+      }
+      if (direction === 'right') {
+        setFocus('PLAYER_FULLSCREEN')
+        return false
+      }
       if (direction === 'up') {
-        setFocus('PLAYER_PLAY_PAUSE')
+        if (chaptersCarouselOpen && chapters.length > 0) {
+          const targetIdx = focusedChapterIndex ?? currentChapter?.index ?? chapters[0].index
+          setFocus(`PLAYER_CHAPTER_${targetIdx}`)
+        } else {
+          setFocus('PLAYER_PLAY_PAUSE')
+        }
         return false
       }
       return true
@@ -1621,7 +1581,9 @@ function RouteComponent() {
     onEnterPress: toggleFullscreen,
     onArrowPress: (direction) => {
       if (direction === 'left') {
-        if (doesFocusableExist('PLAYER_SUBTITLES')) {
+        if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
+        } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
         } else if (doesFocusableExist('PLAYER_AUDIO')) {
           setFocus('PLAYER_AUDIO')
@@ -1712,27 +1674,27 @@ function RouteComponent() {
   }, [versionDialogOpen, playbackError])
 
   useEffect(() => {
-    if (prevChaptersOpenRef.current && !chaptersDialogOpen) {
+    if (prevChaptersOpenRef.current && !chaptersCarouselOpen) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_CHAPTERS')
         chaptersButtonRef.current?.focus()
       }, 50)
       return () => clearTimeout(timer)
     }
-    prevChaptersOpenRef.current = chaptersDialogOpen
-  }, [chaptersDialogOpen])
+    prevChaptersOpenRef.current = chaptersCarouselOpen
+  }, [chaptersCarouselOpen])
 
-  // Dismiss open dialogs on mao:close-dialog (e.g. TV remote Back button)
+  // Dismiss open dialogs or chapters carousel on mao:close-dialog (e.g. TV remote Back button)
   useEffect(() => {
     const handleClose = () => {
       if (audioDialogOpen) setAudioDialogOpen(false)
       if (subtitleDialogOpen) setSubtitleDialogOpen(false)
       if (versionDialogOpen) setVersionDialogOpen(false)
-      if (chaptersDialogOpen) setChaptersDialogOpen(false)
+      if (chaptersCarouselOpen) closeChaptersCarousel(true)
     }
     window.addEventListener('mao:close-dialog', handleClose)
     return () => window.removeEventListener('mao:close-dialog', handleClose)
-  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen, chaptersDialogOpen])
+  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen, chaptersCarouselOpen, closeChaptersCarousel])
 
   useEffect(() => {
     return () => {
@@ -1927,10 +1889,14 @@ function RouteComponent() {
         }, 50)
       }
 
-      // WebOS Back button (461) or Escape: exit player and go back
+      // WebOS Back button (461) or Escape: close chapters carousel or exit player and go back
       if (keyCode === 461 || e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
+        if (chaptersCarouselOpen) {
+          closeChaptersCarousel(true)
+          return
+        }
         handleBack()
         return
       }
@@ -2258,8 +2224,95 @@ function RouteComponent() {
                   </div>
                 </div>
 
-                <div className="fixed w-full h-[35vh] bottom-0 bg-linear-to-t from-black/80 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto">
+                <div
+                  className={cn(
+                    "fixed w-full bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto transition-[height] duration-200",
+                    chaptersCarouselOpen ? "h-auto max-h-[65vh]" : "h-[35vh]"
+                  )}
+                >
                   <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
+                    {chaptersCarouselOpen && chapters.length > 0 && (
+                      <div className="mb-2 min-w-0">
+                        <div className="mb-3 flex items-center justify-between gap-4">
+                          <span className="text-sm font-medium text-white/90">
+                            Chapters ({chapters.length})
+                          </span>
+                          {focusedChapterRange && (
+                            <span className="truncate text-xs font-mono text-amber-300/95">
+                              {focusedChapterRange.chapter.title} • {formatTime(focusedChapterRange.startSeconds)} – {formatTime(focusedChapterRange.endSeconds)}
+                            </span>
+                          )}
+                        </div>
+                        <MaoCarousel
+                          id="PLAYER_CHAPTERS_CAROUSEL"
+                          align="center"
+                          windowClassName="w-screen -mx-16 px-16"
+                          containerClassName="gap-4"
+                        >
+                          {chapters.map((ch) => {
+                            const isCurrent = currentChapter?.index === ch.index
+                            return (
+                              <FocusableCard
+                                key={ch.index}
+                                focusKey={`PLAYER_CHAPTER_${ch.index}`}
+                                focusRing
+                                onFocus={() => setFocusedChapterIndex(ch.index)}
+                                onEnterPress={() => handleSelectChapter(ch.start_seconds)}
+                                onArrowPress={(direction) => {
+                                  if (direction === 'down') {
+                                    setFocus('PLAYER_CHAPTERS')
+                                    chaptersButtonRef.current?.focus()
+                                    return false
+                                  }
+                                  if (direction === 'up') {
+                                    return false
+                                  }
+                                  return true
+                                }}
+                                className={cn(
+                                  'group flex w-56 shrink-0 flex-col overflow-hidden rounded-xl border bg-zinc-900/85 text-left transition-colors cursor-pointer',
+                                  focusedChapterIndex === ch.index
+                                    ? 'border-amber-400/90 bg-zinc-900'
+                                    : isCurrent
+                                      ? 'border-white/50'
+                                      : 'border-white/15 hover:border-white/40'
+                                )}
+                              >
+                                <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
+                                  {ch.thumbnail_url ? (
+                                    <img
+                                      src={ch.thumbnail_url}
+                                      alt={ch.title}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-xs font-mono text-zinc-500">
+                                      Chapter {ch.index}
+                                    </div>
+                                  )}
+                                  <div className="absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-transparent" />
+                                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
+                                    {formatTime(ch.start_seconds)}
+                                  </span>
+                                  {isCurrent && (
+                                    <span className="absolute top-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black">
+                                      Current
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="px-3 py-2">
+                                  <p className="truncate text-xs font-medium text-white">
+                                    {ch.title || `Chapter ${ch.index}`}
+                                  </p>
+                                </div>
+                              </FocusableCard>
+                            )
+                          })}
+                        </MaoCarousel>
+                      </div>
+                    )}
                     <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
                       <Button
                         ref={(el: HTMLButtonElement | null) => {
@@ -2320,6 +2373,15 @@ function RouteComponent() {
                         />
                         {effectiveDuration > 0 && chapters.length > 0 && (
                           <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5">
+                            {focusedChapterRange && (
+                              <div
+                                className="absolute -top-0.5 -bottom-0.5 bg-amber-400/90 rounded-full shadow-[0_0_10px_rgba(251,191,36,0.85)] transition-all duration-150"
+                                style={{
+                                  left: `${focusedChapterRange.leftPct}%`,
+                                  width: `${focusedChapterRange.widthPct}%`,
+                                }}
+                              />
+                            )}
                             {chapters.map((ch) => {
                               if (ch.start_seconds <= 0 || ch.start_seconds >= effectiveDuration) return null
                               const leftPct = (ch.start_seconds / effectiveDuration) * 100
@@ -2429,35 +2491,29 @@ function RouteComponent() {
                       />
 
                       {chapters.length > 0 && (
-                        <>
-                          <Button
-                            variant="ghost"
-                            ref={(el: HTMLButtonElement | null) => {
-                              chaptersFocusRef.current = el
-                              chaptersButtonRef.current = el
-                            }}
-                            onClick={() => setChaptersDialogOpen(true)}
-                            className={cn(
-                              "cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden",
-                              chaptersFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
-                            )}
-                          >
-                            <span className="truncate">
-                              {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
-                            </span>
-                          </Button>
-                          <ChaptersDialog
-                            open={chaptersDialogOpen}
-                            onOpenChange={setChaptersDialogOpen}
-                            containerRef={containerRef}
-                            chapters={chapters}
-                            currentChapterIndex={currentChapter?.index}
-                            onSelect={(startSeconds) => {
-                              setChaptersDialogOpen(false)
-                              seekTo(startSeconds)
-                            }}
-                          />
-                        </>
+                        <Button
+                          variant="ghost"
+                          ref={(el: HTMLButtonElement | null) => {
+                            chaptersFocusRef.current = el
+                            chaptersButtonRef.current = el
+                          }}
+                          onClick={() => {
+                            if (chaptersCarouselOpen) {
+                              closeChaptersCarousel(true)
+                            } else {
+                              openChaptersCarousel()
+                            }
+                          }}
+                          className={cn(
+                            "cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden",
+                            chaptersCarouselOpen && "bg-white/20 text-white",
+                            chaptersFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
+                          )}
+                        >
+                          <span className="truncate">
+                            {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
+                          </span>
+                        </Button>
                       )}
 
                       <Button
@@ -2467,7 +2523,7 @@ function RouteComponent() {
                         }}
                         variant="ghost"
                         size="icon"
-                        onClick={toggleFullscreen}
+                        onClick={() => toggleFullscreen()}
                         title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
                         className={cn(
                           "cursor-pointer transition-all",

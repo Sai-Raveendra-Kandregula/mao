@@ -1,6 +1,5 @@
 import { createFileRoute, Outlet} from '@tanstack/react-router'
 import { useDocumentTitle } from '#hooks/use-document-title'
-import { AnimatePresence } from 'motion/react'
 import z from 'zod'
 import { TitlePreview } from './_home/-title'
 import { CollectionPreview } from './_home/-collection'
@@ -28,7 +27,7 @@ function Index() {
 
   const { title_id, collection_id, genre_name, view_all_sort, collections_all } = Route.useSearch()
 
-  return <AnimatePresence>
+  return <>
         <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: !title_id && !collection_id && !genre_name && !view_all_sort && !collections_all }}>
           <Outlet />
         </SpatialFocusGroupContext.Provider>
@@ -63,5 +62,5 @@ function Index() {
         {
           title_id && <TitlePreview key="title-overlay" />
         }
-      </AnimatePresence>
+      </>
 }

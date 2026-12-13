@@ -29,6 +29,7 @@ export interface MaoCarouselProps {
     windowClassName?: string;
     containerClassName?: string;
     edgePadding?: number;
+    align?: "nearest" | "center";
     children: ReactNode;
 }
 
@@ -37,6 +38,7 @@ export function MaoCarousel({
     windowClassName,
     containerClassName,
     edgePadding = 48,
+    align = "nearest",
     children,
 }: MaoCarouselProps) {
     const isTV = useIsWebOS();
@@ -165,13 +167,18 @@ export function MaoCarousel({
             const itemWidth = el.offsetWidth;
 
             let targetOffset = currentOffsetRef.current;
-            const visibleLeft = targetOffset + edgePadding;
-            const visibleRight = targetOffset + windowWidth - edgePadding;
 
-            if (itemLeft < visibleLeft) {
-                targetOffset = itemLeft - edgePadding;
-            } else if (itemLeft + itemWidth > visibleRight) {
-                targetOffset = itemLeft + itemWidth - (windowWidth - edgePadding);
+            if (align === "center") {
+                targetOffset = itemLeft - (windowWidth - itemWidth) / 2;
+            } else {
+                const visibleLeft = targetOffset + edgePadding;
+                const visibleRight = targetOffset + windowWidth - edgePadding;
+
+                if (itemLeft < visibleLeft) {
+                    targetOffset = itemLeft - edgePadding;
+                } else if (itemLeft + itemWidth > visibleRight) {
+                    targetOffset = itemLeft + itemWidth - (windowWidth - edgePadding);
+                }
             }
 
             targetOffset = Math.max(0, Math.min(targetOffset, maxScroll));
@@ -195,7 +202,7 @@ export function MaoCarousel({
                 }
             }
         },
-        [edgePadding, maoScroll, measureContainer, syncButtonState, windowRef]
+        [align, edgePadding, maoScroll, measureContainer, syncButtonState, windowRef]
     );
 
     const stepScroll = useCallback(

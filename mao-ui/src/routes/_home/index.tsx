@@ -12,6 +12,7 @@ import {
   FocusContext,
   setFocus,
   doesFocusableExist,
+  getCurrentFocusKey,
 } from '#lib/spatial-navigation'
 import { HeroSpotlight } from '../-home/spotlight'
 import { MovieSection } from '#components/mao/movie-section'
@@ -59,11 +60,24 @@ function RouteComponent() {
   // Once rendered, focusable takes charge and restores card focus (only when overlays are closed)
   const { title_id: openTitleId, collection_id: openCollectionId, genre_name: openGenre, view_all_sort: openViewAllSort, collections_all: openCollectionsAll } = useSearch({ from: '/_home' })
   useEffect(() => {
-    if (isReady && savedFocus && !openTitleId && !openCollectionId && !openGenre && !openViewAllSort && !openCollectionsAll) {
+    if (isReady && homeSections && !openTitleId && !openCollectionId && !openGenre && !openViewAllSort && !openCollectionsAll) {
       const timer = setTimeout(() => {
-        if (doesFocusableExist(savedFocus)) {
-          setFocus(savedFocus)
+        if (savedFocus) {
+          if (doesFocusableExist(savedFocus)) {
+            void setFocus(savedFocus)
+            clearSavedHomeScroll()
+            return
+          }
           clearSavedHomeScroll()
+          if (doesFocusableExist('HERO_SPOTLIGHT')) {
+            void setFocus('HERO_SPOTLIGHT')
+          }
+          return
+        }
+
+        const currentFocus = getCurrentFocusKey()
+        if ((!currentFocus || currentFocus === 'SN:ROOT' || !doesFocusableExist(currentFocus)) && doesFocusableExist('HERO_SPOTLIGHT')) {
+          void setFocus('HERO_SPOTLIGHT')
         }
       }, 50)
       return () => clearTimeout(timer)

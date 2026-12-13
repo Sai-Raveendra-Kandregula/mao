@@ -1,11 +1,14 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { ChevronRight, Layers } from 'lucide-react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { isWebOS } from '#lib/platform'
 import { saveCurrentHomeScroll } from '#lib/scroll-memory'
+import { getCachedImageUrl } from '#lib/image-cache'
 import { cn } from 'cn'
 import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
-import { useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
+import { getCollectionByIdQueryOptions, useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
+import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieById'
 import { MovieItem } from './movie-item'
 import { MaoCarousel } from './perf-components/CSSCarousel'
 import { FocusableCard } from './focusable-div'
@@ -25,7 +28,24 @@ export const CollectionCard = memo(function CollectionCard({
     focusKeyPrefix = 'COLLECTION_CARD_',
     onSelect,
 }: CollectionCardProps) {
-    const imgUrl = collection.poster_url || collection.backdrop_url
+    const queryClient = useQueryClient()
+    const imgUrl = getCachedImageUrl(collection.poster_url || collection.backdrop_url)
+
+    useEffect(() => {
+        // Defer collection detail prefetch slightly so poster <img> requests get priority on mount
+        const timer = setTimeout(() => {
+            void queryClient
+                .query(getCollectionByIdQueryOptions({ path: { id: collection.id } }))
+                .then((detail) => {
+                    const firstMovieId = detail?.movies?.[0]?.id
+                    if (firstMovieId) {
+                        void queryClient.query(getMovieByIdQueryOptions({ path: { id: firstMovieId } }))
+                    }
+                })
+                .catch(() => {})
+        }, 150)
+        return () => clearTimeout(timer)
+    }, [queryClient, collection.id])
 
     return (
         <FocusableCard
@@ -44,8 +64,8 @@ export const CollectionCard = memo(function CollectionCard({
                     <img
                         src={imgUrl}
                         alt={collection.name}
-                        loading="lazy"
-                        decoding="async"
+                        loading="eager"
+                        decoding="sync"
                         className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                 ) : (
