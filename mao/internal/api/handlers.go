@@ -689,7 +689,8 @@ func toCollectionSummary(c db.Collection) CollectionSummary {
 }
 
 func (s *Server) ListCollections(c *gin.Context) {
-	cols, err := s.db.ListCollections(c.Request.Context())
+	includeSingle := s.db.GetShowSingleItemCollections(c.Request.Context())
+	cols, err := s.db.ListCollections(c.Request.Context(), includeSingle)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list collections"})
 		return

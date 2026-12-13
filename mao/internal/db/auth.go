@@ -107,6 +107,12 @@ func (d *DB) GetWatchAgainCooldownDays(ctx context.Context) int {
 	return 7
 }
 
+// GetShowSingleItemCollections returns whether collections with only 1 item should be served (default false).
+func (d *DB) GetShowSingleItemCollections(ctx context.Context) bool {
+	val, err := d.GetConfig(ctx, "show_single_item_collections")
+	return err == nil && val == "true"
+}
+
 // IsServerSetup checks whether any user accounts exist.
 func (d *DB) IsServerSetup(ctx context.Context) (bool, error) {
 	var count int

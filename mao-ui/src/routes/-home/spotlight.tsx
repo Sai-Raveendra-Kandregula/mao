@@ -160,13 +160,13 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: -6 }}
                             transition={{ duration: 0.28, ease: 'easeOut' }}
-                            className="space-y-3"
+                            className="space-y-4"
                         >
                             {logoUrl ? (
                                 <img
                                     src={logoUrl}
                                     alt={activeMovie.title}
-                                    className="max-h-24 w-auto max-w-md object-contain object-left drop-shadow-2xl md:max-h-32"
+                                    className="max-h-28 w-auto max-w-md object-contain object-left drop-shadow-2xl md:max-h-32"
                                 />
                             ) : (
                                 <h1 className="text-4xl font-black tracking-tight text-white drop-shadow-xl md:text-6xl">
@@ -174,18 +174,18 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                                 </h1>
                             )}
 
-                            <div className="flex flex-wrap items-center gap-2.5 text-sm font-medium text-zinc-200">
-                                {genresText && <span>{genresText}</span>}
+                            <div className="flex flex-wrap items-center gap-2.5 text-base font-medium text-zinc-200">
+                                {year && <span className="text-zinc-300">{year}</span>}
                                 {activeMovie.certification && (
-                                    <span className="rounded border border-white/40 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white/90">
+                                    <span className="rounded border border-white/40 px-1.5 py-0.5 text-sm font-semibold leading-none text-white/90">
                                         {activeMovie.certification}
                                     </span>
                                 )}
-                                {year && <span className="text-zinc-300">{year}</span>}
+                                {genresText && <span>{genresText}</span>}
                             </div>
 
                             {subtitleSummary && (
-                                <p className="line-clamp-3 max-w-xl text-sm leading-snug text-zinc-200/90 drop-shadow-sm">
+                                <p className="line-clamp-4 max-w-xl text-base leading-snug text-zinc-200/90 drop-shadow-sm">
                                     {subtitleSummary}
                                 </p>
                             )}

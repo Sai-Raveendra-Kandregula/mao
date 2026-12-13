@@ -479,11 +479,13 @@ func (s *Server) SelectProfile(c *gin.Context, id int) {
 func (s *Server) GetServerConfig(c *gin.Context) {
 	threshold := s.db.GetCompletionThreshold(c.Request.Context())
 	cooldownDays := s.db.GetWatchAgainCooldownDays(c.Request.Context())
+	showSingle := s.db.GetShowSingleItemCollections(c.Request.Context())
 	serverName, _ := s.db.GetConfig(c.Request.Context(), "server_name")
 
 	c.JSON(http.StatusOK, ServerConfigResponse{
 		CompletionThresholdPercent: threshold,
 		WatchAgainCooldownDays:     cooldownDays,
+		ShowSingleItemCollections:  showSingle,
 		ServerName:                 ptrOrNil(serverName),
 	})
 }
@@ -512,6 +514,16 @@ func (s *Server) UpdateServerConfig(c *gin.Context) {
 		}
 		if err := s.db.SetConfig(c.Request.Context(), "watch_again_cooldown_days", strconv.Itoa(days)); err != nil {
 			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to update watch again cooldown", Details: ptr(err.Error())})
+			return
+		}
+	}
+	if req.ShowSingleItemCollections != nil {
+		val := "false"
+		if *req.ShowSingleItemCollections {
+			val = "true"
+		}
+		if err := s.db.SetConfig(c.Request.Context(), "show_single_item_collections", val); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to update show single item collections", Details: ptr(err.Error())})
 			return
 		}
 	}

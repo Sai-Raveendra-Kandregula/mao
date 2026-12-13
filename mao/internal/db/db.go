@@ -755,16 +755,20 @@ func (d *DB) GetCollectionsForMovie(ctx context.Context, movieID int) ([]Collect
 	return cols, rows.Err()
 }
 
-func (d *DB) ListCollections(ctx context.Context) ([]Collection, error) {
-	rows, err := d.conn.QueryContext(ctx, `
+func (d *DB) ListCollections(ctx context.Context, includeSingleItem bool) ([]Collection, error) {
+	havingClause := "HAVING movie_count > 1"
+	if includeSingleItem {
+		havingClause = "HAVING movie_count > 0"
+	}
+	rows, err := d.conn.QueryContext(ctx, fmt.Sprintf(`
 		SELECT c.id, c.name, COALESCE(c.overview, ''), COALESCE(c.poster_url, ''), COALESCE(c.backdrop_url, ''),
 		       c.tmdb_id, COUNT(mc.movie_id) AS movie_count, c.created_at, c.updated_at
 		FROM collections c
 		INNER JOIN movie_collections mc ON mc.collection_id = c.id
 		GROUP BY c.id
-		HAVING movie_count > 0
+		%s
 		ORDER BY c.name ASC
-	`)
+	`, havingClause))
 	if err != nil {
 		return nil, err
 	}

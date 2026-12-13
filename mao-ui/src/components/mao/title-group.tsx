@@ -6,6 +6,7 @@ import { TitleHeroSection } from '#components/mao/title-hero-section'
 import { TitleInfoDialog } from '#components/mao/title-info-dialog'
 import { Carousel, CarouselContent, CarouselItem } from '#components/ui/carousel'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
+import { preloadImages } from '#lib/image-cache'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 import { MaoCarousel } from './perf-components/CSSCarousel'
@@ -86,7 +87,25 @@ export function TitleGroup({
         }
     }, [hasTitleOpen, focusedMovieId, movies, trigger])
 
-    const activeMovie = movies.find((m) => m.id === focusedMovieId) ?? movies[0]
+    const activeIndex = movies.findIndex((m) => m.id === focusedMovieId)
+    const safeIndex = activeIndex >= 0 ? activeIndex : 0
+    const activeMovie = movies[safeIndex]
+
+    useEffect(() => {
+        if (movies.length <= 1) return
+        const prevMovie = movies[(safeIndex - 1 + movies.length) % movies.length]
+        const nextMovie = movies[(safeIndex + 1) % movies.length]
+        preloadImages(
+            [
+                prevMovie?.images?.backdrop_url || prevMovie?.images?.poster_url,
+                prevMovie?.images?.logo_url,
+                nextMovie?.images?.backdrop_url || nextMovie?.images?.poster_url,
+                nextMovie?.images?.logo_url,
+            ],
+            { priority: 'high' }
+        )
+    }, [movies, safeIndex])
+
     const { data: activeMovieDetail } = useGetMovieById(
         { path: { id: activeMovie?.id || 0 } },
         { query: { enabled: Boolean(activeMovie?.id) } }

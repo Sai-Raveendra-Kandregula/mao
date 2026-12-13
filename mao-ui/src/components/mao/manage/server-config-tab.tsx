@@ -1,18 +1,27 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Sliders } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
 import { useGetServerConfig } from '../../../api/generated/hooks/useGetServerConfig'
 import { useUpdateServerConfig } from '../../../api/generated/hooks/useUpdateServerConfig'
+import { listCollectionsQueryKey } from '../../../api/generated/hooks/useListCollections'
 
 export function ServerConfigTab() {
+  const queryClient = useQueryClient()
   const { data: serverConfig, refetch: refetchConfig } = useGetServerConfig()
   const updateConfigMutation = useUpdateServerConfig({
-    mutation: { onSuccess: () => refetchConfig() },
+    mutation: {
+      onSuccess: () => {
+        void refetchConfig()
+        void queryClient.invalidateQueries({ queryKey: listCollectionsQueryKey() })
+      },
+    },
   })
   const [configServerName, setConfigServerName] = useState('')
   const [completionThreshold, setCompletionThreshold] = useState(90)
   const [watchAgainCooldownDays, setWatchAgainCooldownDays] = useState(7)
+  const [showSingleItemCollections, setShowSingleItemCollections] = useState(false)
   const [configStatus, setConfigStatus] = useState<string | null>(null)
 
   useEffect(() => {
@@ -23,6 +32,9 @@ export function ServerConfigTab() {
       }
       if (serverConfig.watch_again_cooldown_days !== undefined) {
         setWatchAgainCooldownDays(serverConfig.watch_again_cooldown_days)
+      }
+      if (serverConfig.show_single_item_collections !== undefined) {
+        setShowSingleItemCollections(serverConfig.show_single_item_collections)
       }
     }
   }, [serverConfig])
@@ -36,6 +48,7 @@ export function ServerConfigTab() {
           server_name: configServerName.trim() || undefined,
           completion_threshold_percent: Number(completionThreshold),
           watch_again_cooldown_days: Number(watchAgainCooldownDays),
+          show_single_item_collections: showSingleItemCollections,
         },
       })
       setConfigStatus('Configuration saved successfully!')
@@ -124,6 +137,38 @@ export function ServerConfigTab() {
                 className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-zinc-800 accent-violet-500"
               />
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-4">
+            <div>
+              <label
+                htmlFor="show-single-item-collections"
+                className="text-xs font-semibold text-zinc-300 uppercase tracking-wider"
+              >
+                Show Collections with single item
+              </label>
+              <p className="mt-1 text-xs text-zinc-500">
+                Include collections that currently only contain one movie in your library.
+              </p>
+            </div>
+            <button
+              id="show-single-item-collections"
+              type="button"
+              role="switch"
+              aria-checked={showSingleItemCollections}
+              onClick={() => setShowSingleItemCollections((prev) => !prev)}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                showSingleItemCollections
+                  ? 'border-violet-400 bg-violet-500'
+                  : 'border-zinc-700 bg-zinc-800'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  showSingleItemCollections ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
 
           <Button

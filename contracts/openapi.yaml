@@ -2141,11 +2141,14 @@ components:
       required:
         - completion_threshold_percent
         - watch_again_cooldown_days
+        - show_single_item_collections
       properties:
         completion_threshold_percent:
           type: integer
         watch_again_cooldown_days:
           type: integer
+        show_single_item_collections:
+          type: boolean
         server_name:
           type: string
           nullable: true
@@ -2158,6 +2161,9 @@ components:
           nullable: true
         watch_again_cooldown_days:
           type: integer
+          nullable: true
+        show_single_item_collections:
+          type: boolean
           nullable: true
         server_name:
           type: string

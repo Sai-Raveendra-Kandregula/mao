@@ -71,7 +71,7 @@ function HeroBackdropImage({
                     : { duration: 0.4, ease: [0.22, 1, 0.36, 1] }
             }
             style={{ objectPosition: 'top center' }}
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover transform-gpu"
             loading="eager"
         />
     )
@@ -177,7 +177,7 @@ export function TitleHeroSection({
             className={cn('h-screen min-h-0 w-full top-0 left-0 relative overflow-hidden', className)}
         >
             <motion.div
-                style={isTV ? { filter: 'brightness(40%)' } : { y, scale, opacity, filter }}
+                style={isTV ? undefined : { y, scale, opacity, filter }}
                 className={cn(
                     'pointer-events-none absolute inset-0 h-screen w-full overflow-hidden',
                     !isTV && 'will-change-transform'
@@ -221,6 +221,7 @@ export function TitleHeroSection({
                         </motion.div>
                     )}
                 </AnimatePresence>
+                {isTV && <div className="pointer-events-none absolute inset-0 bg-black/60" />}
             </motion.div>
             <motion.div
                 style={isTV ? undefined : { opacity: overlayOpacity }}
@@ -238,7 +239,10 @@ export function TitleHeroSection({
                         <div
                             id="title-hero"
                             data-hero="true"
-                            className="h-full max-w-500 mx-auto grid-cols-1 flex flex-col items-center justify-end gap-4 p-16 snap-start snap-always"
+                            className={cn(
+                                'h-full max-w-500 mx-auto grid-cols-1 flex flex-col items-center justify-end gap-4 p-16 snap-start snap-always',
+                                Boolean(children) && 'pb-4'
+                            )}
                         >
                             <motion.div
                                 key={`info-${movie.id}`}
