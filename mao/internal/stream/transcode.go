@@ -213,7 +213,7 @@ func resolveAudioPlan(sourceAudioCodec string, sourceAudioChannels int, caps *Ca
 	if containsNormalizedCodec(caps.AudioCodecs, "aac", NormalizeAudioCodec) {
 		return false, "aac", 2, []string{"-c:a", "aac", "-ac", "2", "-b:a", "192k"}
 	}
-	for _, candidate := range []string{"mp3", "opus", "eac3", "ac3", "flac"} {
+	for _, candidate := range []string{"opus", "eac3", "ac3", "mp3", "flac"} {
 		if !containsNormalizedCodec(caps.AudioCodecs, candidate, NormalizeAudioCodec) {
 			continue
 		}

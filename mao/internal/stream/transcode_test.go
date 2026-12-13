@@ -90,13 +90,13 @@ func TestResolveTranscodePlanAudioCascade(t *testing.T) {
 		t.Fatalf("expected aac 2.0 with TS segments for mp4, got %+v", plan)
 	}
 
-	// 6. Browser without AAC -> lightest stereo fallback (mp3)
+	// 6. Browser without AAC -> lightest stereo fallback (opus over fMP4)
 	plan = ResolveTranscodePlan("AVC", "DTS", 6, "/movies/test.mp4", &Capabilities{
 		VideoCodecs: []string{"h264"},
 		AudioCodecs: []string{"opus", "mp3"},
 	})
-	if plan.TargetAudioCodec != "mp3" || plan.TargetAudioCh != 2 {
-		t.Fatalf("expected mp3 2.0 lightest fallback, got %+v", plan)
+	if plan.TargetAudioCodec != "opus" || plan.TargetAudioCh != 2 || !plan.UseFMP4 {
+		t.Fatalf("expected opus 2.0 with fMP4 lightest fallback, got %+v", plan)
 	}
 
 	// 7. DTS-HD 7.1 (8ch) on client supporting DTS 5.1 (6ch) -> direct copy via 5.1 core
