@@ -15,9 +15,9 @@
 ---
 
 ## 3. Replace Library Tab with Search Tab
-- [ ] **Navigation (`__root.tsx`)**: Remove the **Library** tab and replace it with a **Search** tab
-- [ ] **Backend Search**: Ensure search endpoint/query supports returning both **exact** and **similar** results
-- [ ] **Search Page**: Build the Search view displaying exact matches and similar results (with spatial navigation)
+- [x] **Navigation (`__root.tsx`)**: Remove the **Library** tab and replace it with a **Search** tab
+- [x] **Backend Search**: Ensure search endpoint/query supports returning both **exact** and **similar** results
+- [x] **Search Page**: Build the Search view displaying exact matches and similar results (with spatial navigation)
 
 ---
 

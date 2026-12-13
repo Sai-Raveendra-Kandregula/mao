@@ -139,10 +139,6 @@ function ExitConfirmDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  if (!isWebOS()) {
-    return null
-  }
-
   const [activeBtn, setActiveBtn] = useState<'cancel' | 'exit'>('cancel')
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null)
   const exitButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -277,6 +273,10 @@ function ExitConfirmDialog({
 
   const isCancelFocused = cancelFocused || activeBtn === 'cancel'
   const isExitFocused = exitFocused || activeBtn === 'exit'
+
+  if (!isWebOS()) {
+    return null
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
