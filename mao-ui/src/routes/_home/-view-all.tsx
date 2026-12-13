@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { OverlayContainer } from '#components/mao/overlay-container'
+import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleGrid } from '#components/mao/title-grid'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
 import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
@@ -109,21 +110,23 @@ export function ViewAllPreview() {
             description={!isLoading ? `${allMovies.length}${hasNextPage ? '+' : ''} ${allMovies.length === 1 ? 'title' : 'titles'}` : undefined}
             isDialogActive={!hasTitleOpen}
             onClose={handleClose}
-            className="overflow-y-auto px-8 pt-28 pb-16 lg:px-16 animate-in fade-in duration-200"
+            className="flex flex-col animate-in fade-in duration-200"
         >
-            <TitleGrid
-                movies={allMovies}
-                from={trigger}
-                isLoading={isLoading}
-                isError={isError}
-                error={error}
-                onRetry={refetch}
-                hasNextPage={hasNextPage}
-                isFetchingNextPage={isFetchingNextPage}
-                onLoadMore={fetchNextPage}
-                endLabel={sectionTitle}
-                onHoverMovie={(movie) => setFocusedMovieId(movie.id)}
-            />
+            <MaoScrollArea className="min-h-0 flex-1" contentClassName="px-8 pt-28 pb-16 lg:px-16">
+                <TitleGrid
+                    movies={allMovies}
+                    from={trigger}
+                    isLoading={isLoading}
+                    isError={isError}
+                    error={error}
+                    onRetry={refetch}
+                    hasNextPage={hasNextPage}
+                    isFetchingNextPage={isFetchingNextPage}
+                    onLoadMore={fetchNextPage}
+                    endLabel={sectionTitle}
+                    onHoverMovie={(movie) => setFocusedMovieId(movie.id)}
+                />
+            </MaoScrollArea>
         </OverlayContainer>
     )
 }

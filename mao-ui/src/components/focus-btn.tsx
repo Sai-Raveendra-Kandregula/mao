@@ -27,10 +27,20 @@ export function FocusingButton({
       ref.current?.click()
     },
     onFocus: () => {
-      ref.current?.focus()
-      ref.current?.scrollIntoView({
-        behavior: 'instant',
-        'block' : blockScrollPosition
+      const el = ref.current
+      if (!el) return
+      el.focus({ preventScroll: true })
+      const hero = el.closest('[data-hero="true"], #title-hero')
+      if (hero) {
+        hero.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        })
+        return
+      }
+      el.scrollIntoView({
+        behavior: 'smooth',
+        block: blockScrollPosition,
       })
     },
     onArrowPress,

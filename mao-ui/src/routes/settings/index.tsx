@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { Film, Folder, Sliders, User, Users } from 'lucide-react'
 import z from 'zod'
 import { Button } from '#components/ui/button'
+import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { LibrariesTab } from '#components/mao/manage/libraries-tab'
 import { LibraryTab, type LibraryFilterSearch } from '#components/mao/manage/library-tab'
 import { ProfilesTab } from '#components/mao/manage/profiles-tab'
@@ -159,25 +160,22 @@ function ManagePage() {
         </Button>
       </div>
 
-      <div
-        className={
-          activeTab === 'library'
-            ? 'min-h-0 flex-1 overflow-hidden pb-6'
-            : 'min-h-0 flex-1 overflow-y-auto pb-12'
-        }
-      >
-        {activeTab === 'libraries' && <LibrariesTab scanStatus={scanStatus} onScanTriggered={refetchScanStatus} />}
-        {activeTab === 'library' && (
+      {activeTab === 'library' ? (
+        <div className="min-h-0 flex-1 overflow-hidden pb-6">
           <LibraryTab
             filters={libraryFilters}
             onUpdateFilters={updateLibraryFilters}
             onGoToLibraries={() => setActiveTab('libraries')}
           />
-        )}
-        {activeTab === 'users' && <UsersTab currentUserId={user?.id} />}
-        {activeTab === 'profiles' && <ProfilesTab />}
-        {activeTab === 'config' && <ServerConfigTab />}
-      </div>
+        </div>
+      ) : (
+        <MaoScrollArea className="min-h-0 flex-1" contentClassName="pb-12">
+          {activeTab === 'libraries' && <LibrariesTab scanStatus={scanStatus} onScanTriggered={refetchScanStatus} />}
+          {activeTab === 'users' && <UsersTab currentUserId={user?.id} />}
+          {activeTab === 'profiles' && <ProfilesTab />}
+          {activeTab === 'config' && <ServerConfigTab />}
+        </MaoScrollArea>
+      )}
     </div>
   )
 }

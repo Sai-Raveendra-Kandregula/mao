@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Delete, Film, Search as SearchIcon, Space, Sparkles, X } from 'lucide-react'
 import { cn } from 'cn'
 import z from 'zod'
-import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
+import { MaoScrollArea, useMaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleGrid } from '#components/mao/title-grid'
 import { Button } from '#components/ui/button'
 import { useIsWebOS } from '#lib/platform'
@@ -122,11 +122,16 @@ function SuggestionButton({
         },
     })
 
+    const maoScroll = useMaoScrollArea()
+
     useEffect(() => {
-        if (focused && ref.current) {
+        if (!focused || !ref.current) return
+        if (maoScroll) {
+            maoScroll.scrollToElement(ref.current, { block: 'nearest' })
+        } else {
             ref.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         }
-    }, [focused, ref])
+    }, [focused, ref, maoScroll])
 
     return (
         <button

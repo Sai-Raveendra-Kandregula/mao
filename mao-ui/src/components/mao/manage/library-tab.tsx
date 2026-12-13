@@ -9,7 +9,7 @@ import { useGetMovieFilters } from '../../../api/generated/hooks/useGetMovieFilt
 import { useGetMoviesInfinite } from '../../../api/generated/hooks/useGetMoviesInfinite'
 import type { GetMoviesSortKey, GetMoviesWatchStatusKey } from '../../../api/generated/types/GetMovies'
 import type { MovieSummary } from '../../../api/generated/types/MovieSummary'
-import { ScrollArea } from '#components/ui/scroll-area'
+import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 
 const PAGE_SIZE = 50
 
@@ -619,7 +619,7 @@ export function LibraryTab({
                     )}
                 </div>
 
-                <ScrollArea viewportClassName='p-3' className={'min-h-0 h-full'}>
+                <MaoScrollArea className="min-h-0 h-full" contentClassName="p-3">
                     <TitleGrid
                         movies={allMovies}
                         from="library"
@@ -634,7 +634,7 @@ export function LibraryTab({
                         emptyState={emptyState}
                         endLabel="End of library"
                     />
-                </ScrollArea>
+                </MaoScrollArea>
             </div>
         </div>
     )

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AlertCircle, CheckCircle2, Film, Folder, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { Button } from '#components/ui/button'
+import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { Input } from '#components/ui/input'
 import { useCreateLibrary } from '../../../api/generated/hooks/useCreateLibrary'
@@ -436,7 +437,7 @@ function ManualMatchModal({
           </Button>
         </form>
 
-        <div className="flex-1 overflow-y-auto space-y-3 pr-1 min-h-60">
+        <MaoScrollArea className="flex-1 min-h-60" contentClassName="space-y-3 pr-1">
           {isLoading || isFetching ? (
             <div className="flex h-48 items-center justify-center text-sm text-zinc-400">
               <RefreshCw className="mr-2 h-4 w-4 animate-spin text-amber-400" />
@@ -501,7 +502,7 @@ function ManualMatchModal({
               </div>
             ))
           )}
-        </div>
+        </MaoScrollArea>
       </DialogContent>
     </Dialog>
   )

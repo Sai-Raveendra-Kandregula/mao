@@ -2,6 +2,7 @@ import { type ReactNode } from 'react'
 import { useFocusable } from '#lib/spatial-navigation'
 import { cn } from 'cn'
 import { useMaoCarouselItem } from './perf-components/CSSCarousel'
+import { useMaoScrollArea } from './perf-components/mao-scrollarea'
 
 interface FocusableCardProps {
     focusKey: string
@@ -23,6 +24,7 @@ export function FocusableCard({
     focusRing = false,
 }: FocusableCardProps) {
     const carousel = useMaoCarouselItem()
+    const maoScroll = useMaoScrollArea()
 
     const { ref, focused } = useFocusable<HTMLDivElement>({
         focusKey,
@@ -35,11 +37,15 @@ export function FocusableCard({
             if (ref.current) {
                 carousel?.scrollToElement(ref.current)
                 ref.current.focus({ preventScroll: true })
-                ref.current.scrollIntoView({
-                    behavior: carousel ? 'instant' : 'smooth',
-                    block: 'center',
-                    inline: 'nearest',
-                })
+                if (maoScroll) {
+                    maoScroll.scrollToElement(ref.current, { block: 'center' })
+                } else {
+                    ref.current.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'center',
+                        inline: 'nearest',
+                    })
+                }
             }
         },
     })
