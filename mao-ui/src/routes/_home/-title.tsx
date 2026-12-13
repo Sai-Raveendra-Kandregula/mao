@@ -121,6 +121,7 @@ export function TitlePreview() {
         for (const col of collections) {
             sections.push({
                 key: `COLLECTION_ROW_${col.id}`,
+                fullBleed: true,
                 component: (
                     <CollectionMoviesRow
                         collectionId={col.id}

@@ -31,9 +31,9 @@ export const CastCarousel = memo(function CastCarousel({
                         <FocusableCard
                             key={member.id}
                             focusKey={`CAST_MEMBER_${member.id}`}
-                            className="basis-40 sm:basis-44 md:basis-48"
+                            className="w-40! sm:w-44! md:w-48! shrink-0 min-w-0"
                         >
-                            <div className="flex flex-col">
+                            <div className="flex w-full min-w-0 flex-col">
                                 <div
                                     className={cn(
                                         'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-md',
@@ -57,11 +57,11 @@ export const CastCarousel = memo(function CastCarousel({
                                         </div>
                                     )}
                                 </div>
-                                <div className="mt-2.5 px-0.5">
-                                    <p className="truncate text-sm font-medium text-zinc-100 transition-colors group-hover:text-amber-400">
+                                <div className="mt-2.5 w-full min-w-0 px-0.5">
+                                    <p className="line-clamp-2 break-words text-sm font-medium leading-snug text-zinc-100 transition-colors group-hover:text-amber-400">
                                         {member.name}
                                     </p>
-                                    <p className="truncate text-xs text-zinc-400">
+                                    <p className="mt-0.5 truncate text-xs text-zinc-400">
                                         {member.character}
                                     </p>
                                 </div>
