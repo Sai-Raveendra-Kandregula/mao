@@ -35,9 +35,10 @@ export function FocusableCard({
         onFocus: () => {
             onFocus?.()
             if (ref.current) {
-                carousel?.scrollToElement(ref.current)
                 ref.current.focus({ preventScroll: true })
-                if (maoScroll) {
+                if (carousel) {
+                    carousel.scrollToElement(ref.current)
+                } else if (maoScroll) {
                     maoScroll.scrollToElement(ref.current, { block: 'center' })
                 } else {
                     ref.current.scrollIntoView({

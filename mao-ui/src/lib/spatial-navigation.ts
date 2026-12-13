@@ -333,6 +333,11 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
+    // MaoScrollArea handles TV scrolling via GPU transform; avoid native scrollIntoView fighting it
+    if (isWebOS() && target.closest('[data-mao-scroll="true"]')) {
+      return
+    }
+
     if (target.closest('header')) {
       const scrollContainer = document.querySelector('[data-slot="scroll-area-viewport"]') || document.querySelector('main')?.parentElement
       if (scrollContainer && typeof scrollContainer.scrollTo === 'function') {
@@ -350,6 +355,15 @@ export function initSpatialNavigation(): () => void {
       if (scrollContainer && scrollContainer.scrollTop > 50) {
         hero.scrollIntoView({ behavior: scrollBehavior, block: 'start' })
       }
+      return
+    }
+
+    const carouselWindow = target.closest<HTMLElement>('[data-carousel-role="window"]')
+    if (carouselWindow) {
+      carouselWindow.scrollIntoView({
+        behavior: scrollBehavior,
+        block: 'center',
+      })
       return
     }
 

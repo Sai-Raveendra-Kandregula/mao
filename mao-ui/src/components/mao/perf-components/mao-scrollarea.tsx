@@ -8,6 +8,7 @@ import {
     useEffect,
     useRef,
     type ReactNode,
+    type RefObject,
 } from "react";
 
 interface MaoScrollAreaContextValue {
@@ -16,6 +17,7 @@ interface MaoScrollAreaContextValue {
         options?: { block?: "start" | "center" | "nearest"; instant?: boolean }
     ) => void;
     scrollToTop: (instant?: boolean) => void;
+    scrollBy: (deltaY: number, instant?: boolean) => void;
 }
 
 const MaoScrollAreaContext = createContext<MaoScrollAreaContextValue | null>(null);
@@ -26,6 +28,7 @@ export function useMaoScrollArea() {
 
 export interface MaoScrollAreaProps {
     id?: string;
+    viewportRef?: RefObject<HTMLDivElement | null>;
     className?: string;
     contentClassName?: string;
     children: ReactNode;
@@ -33,12 +36,14 @@ export interface MaoScrollAreaProps {
 
 export function MaoScrollArea({
     id,
+    viewportRef: externalViewportRef,
     className,
     contentClassName,
     children,
 }: MaoScrollAreaProps) {
     const isTV = useIsWebOS();
-    const viewportRef = useRef<HTMLDivElement>(null);
+    const internalViewportRef = useRef<HTMLDivElement>(null);
+    const viewportRef = externalViewportRef ?? internalViewportRef;
     const contentRef = useRef<HTMLDivElement>(null);
     const currentOffsetRef = useRef(0);
     const activeElementRef = useRef<HTMLElement | null>(null);
@@ -75,7 +80,7 @@ export function MaoScrollArea({
 
         content.style.transition = instant
             ? "none"
-            : "transform 160ms cubic-bezier(0.2, 0, 0, 1)";
+            : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
         content.style.transform = `translate3d(0, ${-clamped}px, 0)`;
     }, []);
 
@@ -114,9 +119,9 @@ export function MaoScrollArea({
             const { viewportHeight, padTop, padBottom } = metricsRef.current;
             if (viewportHeight <= 0) return;
 
-            const viewportRect = viewport.getBoundingClientRect();
+            const contentRect = content.getBoundingClientRect();
             const elRect = el.getBoundingClientRect();
-            const elTop = elRect.top - viewportRect.top + currentOffsetRef.current;
+            const elTop = elRect.top - contentRect.top;
             const elHeight = elRect.height;
 
             let targetOffset = currentOffsetRef.current;
@@ -159,6 +164,27 @@ export function MaoScrollArea({
         [applyTvOffset, isTV]
     );
 
+    const scrollBy = useCallback(
+        (deltaY: number, instant = false) => {
+            if (!isTV) {
+                const scroller =
+                    viewportRef.current?.querySelector<HTMLElement>(
+                        "[data-slot='scroll-area-viewport'], [data-radix-scroll-area-viewport]"
+                    ) ?? viewportRef.current;
+                scroller?.scrollBy({
+                    top: deltaY,
+                    behavior: instant ? "instant" : "smooth",
+                });
+                return;
+            }
+            if (metricsRef.current.viewportHeight === 0) {
+                measure();
+            }
+            applyTvOffset(currentOffsetRef.current + deltaY, instant);
+        },
+        [applyTvOffset, isTV, measure, viewportRef]
+    );
+
     useEffect(() => {
         if (!isTV) return;
         measure();
@@ -168,8 +194,9 @@ export function MaoScrollArea({
 
         const observer = new ResizeObserver(() => {
             measure();
-            if (activeElementRef.current) {
-                scrollToElement(activeElementRef.current, { instant: true });
+            const { maxScroll } = metricsRef.current;
+            if (currentOffsetRef.current > maxScroll) {
+                applyTvOffset(maxScroll, true);
             }
         });
         observer.observe(viewport);
@@ -186,10 +213,11 @@ export function MaoScrollArea({
         const handleFocusIn = (e: FocusEvent) => {
             const target = e.target;
             if (!(target instanceof HTMLElement)) return;
-            // Ignore focus on the viewport itself
-            if (target === viewport) return;
+            // Ignore focus on the viewport itself or wrappers that manage their own scroll
+            if (target === viewport || target.hasAttribute("data-mao-no-focus-scroll")) return;
 
-            scrollToElement(target, { block: "center" });
+            const carouselWindow = target.closest<HTMLElement>("[data-carousel-role='window']");
+            scrollToElement(carouselWindow ?? target, { block: "center" });
         };
 
         viewport.addEventListener("focusin", handleFocusIn);
@@ -198,9 +226,9 @@ export function MaoScrollArea({
 
     if (!isTV) {
         return (
-            <MaoScrollAreaContext.Provider value={{ scrollToElement, scrollToTop }}>
+            <MaoScrollAreaContext.Provider value={{ scrollToElement, scrollToTop, scrollBy }}>
                 <ScrollArea
-                    ref={viewportRef}
+                    viewportRef={viewportRef}
                     id={id}
                     className={cn("h-full w-full", className)}
                 >
@@ -211,10 +239,11 @@ export function MaoScrollArea({
     }
 
     return (
-        <MaoScrollAreaContext.Provider value={{ scrollToElement, scrollToTop }}>
+        <MaoScrollAreaContext.Provider value={{ scrollToElement, scrollToTop, scrollBy }}>
             <div
                 ref={viewportRef}
                 id={id}
+                data-mao-scroll="true"
                 onScroll={(e) => {
                     if (e.currentTarget.scrollTop !== 0) {
                         e.currentTarget.scrollTop = 0;

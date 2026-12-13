@@ -1,5 +1,4 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { cn } from 'cn'
 import { useMotionValueEvent, useScroll } from 'motion/react'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
@@ -9,6 +8,7 @@ import { ChaptersSection } from '#components/mao/chapters-section'
 import { CollectionMoviesRow } from '#components/mao/collections-section'
 import { CastCarousel } from '#components/mao/cast-carousel'
 import { OverlayContainer } from '#components/mao/overlay-container'
+import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
 import { TitleInfoDialog } from '#components/mao/title-info-dialog'
 
@@ -191,17 +191,16 @@ export function TitlePreview() {
             onClose={handleClose}
             className="box-border bg-popover transition-[padding] duration-300 ease-out p-0"
         >
-            <div
-                ref={scrollContainerRef}
-                className={cn(
-                    'mx-auto w-full h-full min-h-full overflow-y-auto overflow-x-hidden scrollbar-none',
-                    'bg-popover',
-                    'max-w-full rounded-none border-0'
-                )}
-                onClick={(e) => {
-                    e.stopPropagation();
-                }}
+            <MaoScrollArea
+                viewportRef={scrollContainerRef}
+                className="mx-auto h-full w-full max-w-full bg-popover"
+                contentClassName="min-h-full"
             >
+                <div
+                    onClick={(e) => {
+                        e.stopPropagation();
+                    }}
+                >
                 {movie && (
                     <TitleHeroSection
                         movie={movie}
@@ -245,7 +244,8 @@ export function TitlePreview() {
                         </div>
                     )}
                 </div>
-            </div>
+                </div>
+            </MaoScrollArea>
         </OverlayContainer>
     )
 }

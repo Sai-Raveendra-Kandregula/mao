@@ -3,7 +3,7 @@ import { User } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { Field, FieldDescription, FieldGroup } from '#components/ui/field'
 import { Label } from '#components/ui/label'
-import { ScrollArea } from '#components/ui/scroll-area'
+import { MaoScrollArea, useMaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { setFocus, useFocusable } from '#lib/spatial-navigation'
 import { formatDuration } from '../../utils/time'
 import { formatBytes } from '../../utils/size'
@@ -15,29 +15,64 @@ export interface TitleInfoDialogProps {
     movie?: GetMovieByIdStatus200
 }
 
-export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogProps) {
-    const prevOpenRef = useRef(false)
-    const dialogViewportRef = useRef<HTMLDivElement | null>(null)
+function TitleInfoScrollableContent({
+    open,
+    scrollByRef,
+    children,
+}: {
+    open: boolean
+    scrollByRef: React.MutableRefObject<((deltaY: number) => void) | null>
+    children: React.ReactNode
+}) {
+    const maoScroll = useMaoScrollArea()
+    useEffect(() => {
+        scrollByRef.current = maoScroll ? (deltaY) => maoScroll.scrollBy(deltaY) : null
+        return () => {
+            scrollByRef.current = null
+        }
+    }, [maoScroll, scrollByRef])
 
     const { ref: dialogContentRef } = useFocusable({
         focusKey: 'TITLE_INFO_CONTENT',
         isFocusBoundary: true,
         focusable: open,
         onArrowPress: (direction) => {
-            const viewport = dialogViewportRef.current
-            if (viewport) {
+            if (maoScroll) {
                 if (direction === 'down') {
-                    viewport.scrollBy({ top: 160, behavior: 'smooth' })
+                    maoScroll.scrollBy(160)
                     return false
                 }
                 if (direction === 'up') {
-                    viewport.scrollBy({ top: -160, behavior: 'smooth' })
+                    maoScroll.scrollBy(-160)
                     return false
                 }
             }
             return false
         },
     })
+
+    useEffect(() => {
+        if (open) {
+            maoScroll?.scrollToTop(true)
+        }
+    }, [open, maoScroll])
+
+    return (
+        <div
+            ref={dialogContentRef}
+            tabIndex={-1}
+            data-mao-no-focus-scroll="true"
+            className="w-full outline-none"
+        >
+            {children}
+        </div>
+    )
+}
+
+export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogProps) {
+    const prevOpenRef = useRef(false)
+    const dialogViewportRef = useRef<HTMLDivElement | null>(null)
+    const scrollByRef = useRef<((deltaY: number) => void) | null>(null)
 
     useEffect(() => {
         if (open) {
@@ -65,15 +100,12 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                 return
             }
 
-            const viewport = dialogViewportRef.current
-            if (viewport) {
-                if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-                    e.preventDefault()
-                    viewport.scrollBy({ top: 160, behavior: 'smooth' })
-                } else if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-                    e.preventDefault()
-                    viewport.scrollBy({ top: -160, behavior: 'smooth' })
-                }
+            if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
+                e.preventDefault()
+                scrollByRef.current?.(160)
+            } else if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
+                e.preventDefault()
+                scrollByRef.current?.(-160)
             }
         }
 
@@ -109,12 +141,13 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                         {(movie?.genres || []).map((g) => g.name).join(' • ')}
                     </DialogDescription>
                 </DialogHeader>
-                <div
-                    ref={dialogContentRef}
-                    tabIndex={-1}
-                    className="h-full flex-1 min-h-0 overflow-hidden px-6 pb-6 outline-none"
-                >
-                    <ScrollArea viewportRef={dialogViewportRef} className="h-full flex-1 overflow-y-auto pr-1 text-base">
+                <div className="h-full flex-1 min-h-0 overflow-hidden px-6 pb-6">
+                    <MaoScrollArea
+                        viewportRef={dialogViewportRef}
+                        className="h-full flex-1 text-base"
+                        contentClassName="pr-1"
+                    >
+                        <TitleInfoScrollableContent open={open} scrollByRef={scrollByRef}>
                         <p>{movie?.overview}</p>
                         {movie?.release_date && (
                             <div className="mt-2 flex items-center gap-1 text-muted-foreground">
@@ -258,7 +291,8 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                                 </div>
                             </div>
                         )}
-                    </ScrollArea>
+                        </TitleInfoScrollableContent>
+                    </MaoScrollArea>
                 </div>
             </DialogContent>
         </Dialog>

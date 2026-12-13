@@ -2,6 +2,7 @@ import { useFocusable, setFocus } from "@noriginmedia/norigin-spatial-navigation
 import { useEffect, type ComponentPropsWithoutRef } from "react"
 import { Button } from "./ui/button"
 import { isWebOS } from "#lib/platform"
+import { useMaoScrollArea } from "./mao/perf-components/mao-scrollarea"
 
 type FocusingButtonProps = {
   focusKey: string
@@ -20,6 +21,7 @@ export function FocusingButton({
   className,
   ...buttonProps
 }: FocusingButtonProps) {
+  const maoScroll = useMaoScrollArea()
   const { ref, focused } = useFocusable<unknown, HTMLButtonElement>({
     focusKey,
     focusable,
@@ -30,18 +32,26 @@ export function FocusingButton({
       const el = ref.current
       if (!el) return
       el.focus({ preventScroll: true })
-      const hero = el.closest('[data-hero="true"], #title-hero')
+      const hero = el.closest<HTMLElement>('[data-hero="true"], #title-hero')
       if (hero) {
-        hero.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        })
+        if (maoScroll) {
+          maoScroll.scrollToElement(hero, { block: 'start' })
+        } else {
+          hero.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          })
+        }
         return
       }
-      el.scrollIntoView({
-        behavior: 'smooth',
-        block: blockScrollPosition,
-      })
+      if (maoScroll) {
+        maoScroll.scrollToElement(el, { block: blockScrollPosition === 'end' ? 'nearest' : blockScrollPosition })
+      } else {
+        el.scrollIntoView({
+          behavior: 'smooth',
+          block: blockScrollPosition,
+        })
+      }
     },
     onArrowPress,
   })

@@ -1,5 +1,6 @@
 import { FocusContext, useFocusable } from "#lib/spatial-navigation";
 import { useIsWebOS } from "#lib/platform";
+import { useMaoScrollArea } from "./mao-scrollarea";
 import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
@@ -39,6 +40,7 @@ export function MaoCarousel({
     children,
 }: MaoCarouselProps) {
     const isTV = useIsWebOS();
+    const maoScroll = useMaoScrollArea();
     const containerRef = useRef<HTMLDivElement>(null);
     const currentOffsetRef = useRef(0);
     const activeElementRef = useRef<HTMLElement | null>(null);
@@ -50,6 +52,17 @@ export function MaoCarousel({
         focusable: true,
         saveLastFocusedChild: true,
         trackChildren: true,
+        onFocus: () => {
+            if (!windowRef.current) return;
+            if (maoScroll) {
+                maoScroll.scrollToElement(windowRef.current, { block: "center" });
+            } else {
+                windowRef.current.scrollIntoView({
+                    behavior: "smooth",
+                    block: "center",
+                });
+            }
+        },
     });
 
     const lastHorizontalPressRef = useRef(0);
@@ -170,8 +183,19 @@ export function MaoCarousel({
             container.style.transform = `translate3d(${-targetOffset}px, 0, 0)`;
 
             syncButtonState(targetOffset, maxScroll);
+
+            if (!instant) {
+                if (maoScroll) {
+                    maoScroll.scrollToElement(win, { block: "center" });
+                } else {
+                    win.scrollIntoView({
+                        behavior: "smooth",
+                        block: "center",
+                    });
+                }
+            }
         },
-        [edgePadding, measureContainer, syncButtonState, windowRef]
+        [edgePadding, maoScroll, measureContainer, syncButtonState, windowRef]
     );
 
     const stepScroll = useCallback(

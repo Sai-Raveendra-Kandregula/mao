@@ -8,7 +8,7 @@ import { cn } from "cn"
 import { MovieItem } from "./movie-item"
 import { memo, useEffect } from "react"
 import { saveCurrentHomeScroll } from "#lib/scroll-memory"
-import { MaoCarousel } from "./perf-components/CSSCarousel"
+import { MaoCarousel, useMaoCarouselItem } from "./perf-components/CSSCarousel"
 
 interface HomeMovieSectionProps {
     title: string
@@ -46,6 +46,7 @@ function ViewMoreCard({
         })
     }
 
+    const carousel = useMaoCarouselItem()
     const { ref, focused } = useFocusable({
         focusKey,
         onEnterPress: openViewAll,
@@ -53,12 +54,17 @@ function ViewMoreCard({
 
     useEffect(() => {
         if (focused && ref.current) {
-            ref.current.scrollIntoView({
-                behavior: 'instant',
-                block: 'center',
-            })
+            ref.current.focus({ preventScroll: true })
+            if (carousel) {
+                carousel.scrollToElement(ref.current)
+            } else {
+                ref.current.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center',
+                })
+            }
         }
-    }, [focused, ref])
+    }, [focused, ref, carousel])
 
     return (
         <Link
