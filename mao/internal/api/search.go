@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"math/rand"
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -390,6 +392,44 @@ func scoreFieldCloseness(query, field string) int {
 	}
 
 	return 0
+}
+
+// BackfillMissingKeywords populates TMDB keywords and original_language for movies
+// cached before keyword syncing was added.
+func (s *Server) BackfillMissingKeywords(ctx context.Context) {
+	if s.tmdbClient == nil {
+		return
+	}
+	rawMovies, err := s.db.ListSearchableMovies(ctx)
+	if err != nil {
+		return
+	}
+	for _, rm := range rawMovies {
+		var rawMap map[string]interface{}
+		if err := json.Unmarshal([]byte(rm.DataJSON), &rawMap); err != nil {
+			continue
+		}
+		_, hasKeywords := rawMap["keywords"]
+		_, hasLang := rawMap["original_language"]
+		if hasKeywords && hasLang {
+			continue
+		}
+		keywords, lang, err := s.tmdbClient.FetchMovieKeywordsAndLanguage(ctx, rm.ID)
+		if err != nil {
+			continue
+		}
+		if !hasKeywords {
+			if keywords == nil {
+				keywords = []string{}
+			}
+			rawMap["keywords"] = keywords
+		}
+		if !hasLang && lang != "" {
+			rawMap["original_language"] = lang
+		}
+		_ = s.db.SaveMovie(ctx, rm.ID, rawMap)
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func absInt(x int) int {

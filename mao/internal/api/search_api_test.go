@@ -151,4 +151,42 @@ func TestSearchMoviesEndpointAndPriority(t *testing.T) {
 			t.Fatalf("result[%d] = id %d (%s), want id %d", i, queryRes.Results[i].Id, queryRes.Results[i].Title, wantID)
 		}
 	}
+
+	// 3. Substring/prefix matching for keywords: "space" matches both "space" and "space travel"
+	for _, m := range []struct {
+		id  int
+		kws []string
+	}{
+		{id: 10, kws: []string{"space"}},
+		{id: 11, kws: []string{"space travel", "alien"}},
+	} {
+		details := MovieDetails{
+			Id:       m.id,
+			Title:    "Keyword Movie",
+			Genres:   []Genre{{Id: 1, Name: "Sci-Fi"}},
+			Keywords: &m.kws,
+			Images:   MovieImages{},
+		}
+		rawBytes, _ := json.Marshal(details)
+		var rawMap map[string]interface{}
+		_ = json.Unmarshal(rawBytes, &rawMap)
+		if err := database.SaveMovie(ctx, m.id, rawMap); err != nil {
+			t.Fatalf("SaveMovie(%d) failed: %v", m.id, err)
+		}
+	}
+
+	wSpace := httptest.NewRecorder()
+	reqSpace, _ := http.NewRequest("GET", "/api/movies/search?q=space", nil)
+	reqSpace.Header.Set("Authorization", "Bearer "+authRes.Token)
+	router.ServeHTTP(wSpace, reqSpace)
+	if wSpace.Code != http.StatusOK {
+		t.Fatalf("expected 200 for space search, got %d: %s", wSpace.Code, wSpace.Body.String())
+	}
+	var spaceRes MovieSearchResponse
+	if err := json.Unmarshal(wSpace.Body.Bytes(), &spaceRes); err != nil {
+		t.Fatalf("failed to unmarshal space search response: %v", err)
+	}
+	if len(spaceRes.Results) != 2 || spaceRes.Results[0].Id != 10 || spaceRes.Results[1].Id != 11 {
+		t.Fatalf("expected [10, 11] for 'space' keyword match, got %+v", spaceRes.Results)
+	}
 }

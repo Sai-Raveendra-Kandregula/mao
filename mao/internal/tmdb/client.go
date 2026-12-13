@@ -176,6 +176,25 @@ func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFet
 	}, nil
 }
 
+// FetchMovieKeywordsAndLanguage fetches only the TMDB keywords and original language for a movie.
+func (c *Client) FetchMovieKeywordsAndLanguage(ctx context.Context, movieID int) ([]string, string, error) {
+	url := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?append_to_response=keywords", movieID)
+	var detail RawMovieDetail
+	if err := c.get(ctx, url, &detail); err != nil {
+		return nil, "", err
+	}
+	keywords := make([]string, 0)
+	if detail.Keywords != nil {
+		for _, kw := range detail.Keywords.Keywords {
+			name := strings.TrimSpace(kw.Name)
+			if name != "" {
+				keywords = append(keywords, name)
+			}
+		}
+	}
+	return keywords, detail.OriginalLanguage, nil
+}
+
 func (c *Client) get(ctx context.Context, url string, target interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

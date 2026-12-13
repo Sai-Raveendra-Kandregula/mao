@@ -51,12 +51,16 @@ func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Clie
 		}
 		_ = database.SaveWatchProgress(ctx, profileID, movieID, mfIDPtr, audioTrackID, subTrackID, positionSeconds, durationSeconds, completed)
 	})
-	return &Server{
+	s := &Server{
 		db:         database,
 		mediaStore: mediaStore,
 		tmdbClient: tmdbClient,
 		streamMgr:  mgr,
 	}
+	if tmdbClient != nil && mediaStore != nil {
+		go s.BackfillMissingKeywords(context.Background())
+	}
+	return s
 }
 
 func (s *Server) SetScannerAndWatcher(sc *scanner.Scanner, w *scanner.Watcher) {

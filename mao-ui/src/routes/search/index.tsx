@@ -169,12 +169,20 @@ function SearchPage() {
         return () => clearTimeout(timer)
     }, [queryText, navigate])
 
-    const { data, isFetching, isError, error, refetch } = useSearchMovies({
-        query: {
-            q: debouncedQuery || undefined,
-            limit: 50,
+    const { data, isFetching, isError, error, refetch } = useSearchMovies(
+        {
+            query: {
+                q: debouncedQuery || undefined,
+                limit: 50,
+            },
         },
-    })
+        {
+            query: {
+                staleTime: 0,
+                placeholderData: (prev) => prev,
+            },
+        }
+    )
 
     const results = data?.results ?? []
     const suggestions = useMemo(() => (data?.suggestions ?? []).slice(0, 25), [data?.suggestions])
