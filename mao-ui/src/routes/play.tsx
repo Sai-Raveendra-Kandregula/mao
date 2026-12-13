@@ -559,6 +559,7 @@ function RouteComponent() {
   const wasPlayingBeforeSeekRef = useRef(false)
   const seekDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isSeekingRef = useRef(false)
+  const seekValueRef = useRef(0)
   const pendingSeekTargetRef = useRef<number | null>(null)
   const seekSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -1176,6 +1177,7 @@ function RouteComponent() {
     // Lock seeking state until playback of new position actually starts
     setIsSeeking(true)
     isSeekingRef.current = true
+    seekValueRef.current = clampedTarget
     setSeekValue(clampedTarget)
     pendingSeekTargetRef.current = clampedTarget
 
@@ -1265,12 +1267,13 @@ function RouteComponent() {
         videoRef.current.pause()
       }
     }
-    const currentPos = isSeekingRef.current ? seekValue : currentMovieTime
+    const currentPos = isSeekingRef.current ? seekValueRef.current : currentMovieTime
     // Ensure base position is aligned to 10s intervals
     const basePos = Math.round(currentPos / 10) * 10
     const nextPos = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, basePos + delta))
     setIsSeeking(true)
     isSeekingRef.current = true
+    seekValueRef.current = nextPos
     setSeekValue(nextPos)
 
     if (seekDebounceTimerRef.current) {
@@ -1278,13 +1281,13 @@ function RouteComponent() {
     }
     seekDebounceTimerRef.current = setTimeout(() => {
       seekTo(nextPos)
-    }, 350)
+    }, 1000)
   }
 
   const togglePlay = () => {
     if (!videoRef.current) return
     if (isSeekingRef.current) {
-      seekTo(seekValue)
+      seekTo(seekValueRef.current)
       hasUserPausedRef.current = false
       videoRef.current.play().catch(() => { })
       return
@@ -1905,7 +1908,7 @@ function RouteComponent() {
       if (isSeeking && (e.key === 'Enter' || keyCode === 13 || e.key === ' ' || e.key === 'k')) {
         e.preventDefault()
         e.stopPropagation()
-        seekTo(seekValue)
+        seekTo(seekValueRef.current)
         return
       }
 
@@ -2363,6 +2366,7 @@ function RouteComponent() {
                             }
                             setIsSeeking(true)
                             isSeekingRef.current = true
+                            seekValueRef.current = v
                             setSeekValue(v)
                           }}
                           onValueCommitted={(val) => {
