@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { PawPrintIcon, Lock, Plus, Delete } from 'lucide-react'
+import { PawPrintIcon, Lock, LogOut, Plus, Delete } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
 import {
@@ -416,7 +416,7 @@ function AddProfileDialog({
 function ProfilesPage() {
   const navigate = useNavigate()
   const { setType } = useHeaderContext()
-  const { selectProfile, token } = useAuth()
+  const { selectProfile, token, logout } = useAuth()
   const { data: profiles, refetch } = useGetProfiles()
   const selectMutation = useSelectProfile()
 
@@ -492,17 +492,21 @@ function ProfilesPage() {
       </div>
 
       <FocusContext.Provider value={gridFocusKey}>
-        <div ref={gridRef} className="flex flex-wrap items-center justify-center gap-6 max-w-4xl">
-          {profiles?.map((p) => (
-            <ProfileCard
-              key={p.id}
-              profile={p}
-              onSelect={() => handleProfileClick(p)}
-            />
-          ))}
+        <div ref={gridRef} className="flex flex-col items-center gap-8 max-w-4xl">
+          <div className="flex flex-wrap items-center justify-center gap-6">
+            {profiles?.map((p) => (
+              <ProfileCard
+                key={p.id}
+                profile={p}
+                onSelect={() => handleProfileClick(p)}
+              />
+            ))}
 
-          {/* Add Profile Card */}
-          <AddProfileCard onOpen={() => setAddDialogOpen(true)} />
+            {/* Add Profile Card */}
+            <AddProfileCard onOpen={() => setAddDialogOpen(true)} />
+          </div>
+
+          <SignOutButton onSignOut={() => void logout()} />
         </div>
       </FocusContext.Provider>
 
@@ -606,5 +610,28 @@ function AddProfileCard({ onOpen }: { onOpen: () => void }) {
         Add Profile
       </span>
     </div>
+  )
+}
+
+function SignOutButton({ onSignOut }: { onSignOut: () => void }) {
+  const { ref, focused } = useFocusable({
+    focusKey: 'PROFILES_SIGN_OUT',
+    onEnterPress: onSignOut,
+  })
+
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant="ghost"
+      onClick={onSignOut}
+      className={cn(
+        'h-11 px-6 gap-2 rounded-full border border-white/10 bg-white/5 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 cursor-pointer transition-all',
+        focused && 'ring-2 ring-white bg-rose-500/30 text-white scale-105'
+      )}
+    >
+      <LogOut className="h-4 w-4" />
+      <span>Sign Out</span>
+    </Button>
   )
 }
