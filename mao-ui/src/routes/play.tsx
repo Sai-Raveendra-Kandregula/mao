@@ -19,6 +19,7 @@ import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFoc
 import { z } from 'zod'
 import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
 import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
+import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } from '#lib/media-capabilities'
 import { FocusableCard } from '#components/mao/focusable-div'
 import { MaoCarousel } from '#components/mao/perf-components/CSSCarousel'
 
@@ -73,25 +74,6 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
 export const Route = createFileRoute('/play')({
   validateSearch: playSearchSchema,
   gcTime: 0,
-  beforeLoad: ({ search }) => {
-    return { search }
-  },
-  loader: async ({ context: { search: { title_id } }, location }) => {
-    const search = (location.search || {}) as any
-    const fromStart = Boolean(search?.from_start)
-    const body: any = {}
-    if (fromStart) body.from_start = true
-    if (search?.mediaId) body.media_file_id = Number(search.mediaId)
-    if (search?.audio !== undefined) body.audio_track_id = Number(search.audio)
-    if (search?.sub !== undefined) body.subtitle_track_id = Number(search.sub)
-    if (search?.start_at !== undefined) body.start_seconds = Number(search.start_at)
-
-    const session = await createPlaybackSession({
-      path: { id: title_id },
-      body,
-    }).unwrap()
-    return { id: title_id, initialSession: session }
-  },
   component: RouteComponent,
   errorComponent: PlayErrorComponent,
 })
@@ -525,18 +507,15 @@ function RouteComponent() {
     },
   )
 
-  const { initialSession } = Route.useLoaderData()
   const navigate = useNavigate({ from: Route.fullPath })
   const createPlaybackSessionMutation = useCreatePlaybackSession()
 
-  const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse>(initialSession)
+  const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse | null>(null)
   const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
-  const [streamStartTime, setStreamStartTime] = useState<number>(
-    initialSession.stream_url && !initialSession.stream_url.includes('.m3u8') ? 0 : initialSession.start_seconds
-  )
+  const [streamStartTime, setStreamStartTime] = useState<number>(0)
 
-  const streamIdRef = useRef(playbackSession.stream_id)
-  streamIdRef.current = playbackSession.stream_id
+  const streamIdRef = useRef(playbackSession?.stream_id ?? '')
+  streamIdRef.current = playbackSession?.stream_id ?? ''
 
   useEffect(() => {
     if (stopHlsTimer) {
@@ -544,12 +523,6 @@ function RouteComponent() {
       stopHlsTimer = null
     }
   }, [])
-
-  useEffect(() => {
-    setPlaybackSession(initialSession)
-    const direct = Boolean(initialSession.stream_url && !initialSession.stream_url.includes('.m3u8'))
-    setStreamStartTime(direct ? 0 : initialSession.start_seconds)
-  }, [initialSession])
 
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -577,6 +550,52 @@ function RouteComponent() {
   const [isBackgroundBuffering, setIsBackgroundBuffering] = useState(false)
   const [playbackError, setPlaybackError] = useState<{ title: string; message: string; details?: string } | null>(null)
   const progressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setPlaybackSession(null)
+    setPlaybackError(null)
+    setIsBuffering(true)
+    setCurrentTime(0)
+    setStreamStartTime(0)
+
+    const startSession = async () => {
+      try {
+        const body: Record<string, unknown> = {
+          capabilities: await getClientPlaybackCapabilities(),
+        }
+        if (search.from_start) body.from_start = true
+        if (search.mediaId) body.media_file_id = Number(search.mediaId)
+        if (search.audio !== undefined) body.audio_track_id = Number(search.audio)
+        if (search.sub !== undefined) body.subtitle_track_id = Number(search.sub)
+        if (search.start_at !== undefined) body.start_seconds = Number(search.start_at)
+
+        const session = await createPlaybackSession({
+          path: { id: search.title_id },
+          body,
+        }).unwrap()
+        if (cancelled) return
+        setPlaybackSession(session)
+        const direct = Boolean(session.stream_url && !session.stream_url.includes('.m3u8'))
+        setStreamStartTime(direct ? 0 : session.start_seconds)
+      } catch (err: any) {
+        if (cancelled) return
+        console.error('Failed to start playback session:', err)
+        const { message, details } = extractErrorMessage(err, 'Failed to start playback session for this title.')
+        setPlaybackError({
+          title: 'Playback Failed',
+          message,
+          details,
+        })
+        setIsBuffering(false)
+      }
+    }
+
+    void startSession()
+    return () => {
+      cancelled = true
+    }
+  }, [search.title_id, search.mediaId, search.audio, search.sub, search.from_start, search.start_at])
 
   const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current && !playbackError
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
@@ -626,24 +645,24 @@ function RouteComponent() {
 
   // Derived selection state: media file ID and track IDs
   const mediaFiles = movieInfo.data?.media_files || []
-  const activeMediaFile = (playbackSession.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
-  const selectedMediaId = activeMediaFile?.id || playbackSession.media_file_id
+  const activeMediaFile = (playbackSession?.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
+  const selectedMediaId = activeMediaFile?.id || playbackSession?.media_file_id || search.mediaId
 
-  const selectedAudioTrackId = playbackSession.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
+  const selectedAudioTrackId = playbackSession?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
 
   const [selectedSubTrackId, setSelectedSubTrackId] = useState<number | undefined>(() => {
-    return (playbackSession.subtitle_track_id !== null && playbackSession.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
+    return (playbackSession?.subtitle_track_id !== null && playbackSession?.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
       ? playbackSession.subtitle_track_id
       : undefined
   })
 
   useEffect(() => {
     setSelectedSubTrackId(
-      (playbackSession.subtitle_track_id !== null && playbackSession.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
+      (playbackSession?.subtitle_track_id !== null && playbackSession?.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
         ? playbackSession.subtitle_track_id
         : undefined
     )
-  }, [playbackSession.subtitle_track_id])
+  }, [playbackSession?.subtitle_track_id])
 
   const selectedAudioTrackIdRef = useRef(selectedAudioTrackId)
   selectedAudioTrackIdRef.current = selectedAudioTrackId
@@ -651,8 +670,8 @@ function RouteComponent() {
   selectedSubTrackIdRef.current = selectedSubTrackId
 
   const chapters = useMemo(
-    () => playbackSession.chapters ?? activeMediaFile?.chapters ?? [],
-    [playbackSession.chapters, activeMediaFile?.chapters]
+    () => playbackSession?.chapters ?? activeMediaFile?.chapters ?? [],
+    [playbackSession?.chapters, activeMediaFile?.chapters]
   )
 
   const getChapterAtTime = useCallback(
@@ -754,37 +773,94 @@ function RouteComponent() {
   const selectedAudio = activeMediaFile?.audio_codec?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_codec?.[0]
   const selectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
 
+  const isAudioTranscoding = Boolean(
+    playbackSession?.audio_transcoding &&
+    playbackSession?.target_audio_codec &&
+    playbackSession.target_audio_codec !== 'copy'
+  )
+
+  const transcodedAudioLabel = useMemo(() => {
+    if (!isAudioTranscoding) return ''
+    const codecMap: Record<string, string> = {
+      eac3: 'DD+',
+      ac3: 'DD',
+      aac: 'AAC',
+      mp3: 'MP3',
+      opus: 'Opus',
+      flac: 'FLAC',
+    }
+    const codecKey = (playbackSession?.target_audio_codec || '').toLowerCase()
+    const codecLabel = codecMap[codecKey] || codecKey.toUpperCase()
+    const ch = playbackSession?.target_audio_channels
+    const chLabel = ch === 6 ? '5.1' : ch === 8 ? '7.1' : ch === 2 ? '2.0' : ch ? `${ch}ch` : ''
+    return [codecLabel, chLabel].filter(Boolean).join(' ')
+  }, [isAudioTranscoding, playbackSession?.target_audio_codec, playbackSession?.target_audio_channels])
+
   // Stream tags for currently selected tracks
   const streamTags = useMemo(() => {
-    const tags: string[] = []
+    const tags: Array<{ key: string; label: string; dimmed?: boolean; accent?: boolean }> = []
 
     // 1. Video resolution and HDR tags from the active media file
     if (activeMediaFile?.tags && activeMediaFile.tags.length > 0) {
-      tags.push(...activeMediaFile.tags)
+      for (const t of activeMediaFile.tags) {
+        tags.push({ key: `v-${t}`, label: t })
+      }
+    }
+    if (playbackSession?.video_transcoding && playbackSession?.target_video_codec && playbackSession.target_video_codec !== 'copy') {
+      tags.push({
+        key: `v-trans-${playbackSession.target_video_codec}`,
+        label: `→ ${playbackSession.target_video_codec.toUpperCase()}`,
+        accent: true,
+      })
     }
 
     // 2. Audio tags from the SELECTED audio track (codec, channels, language)
     if (selectedAudio?.tags && selectedAudio.tags.length > 0) {
-      tags.push(...selectedAudio.tags)
+      for (const t of selectedAudio.tags) {
+        tags.push({ key: `a-${t}`, label: t, dimmed: isAudioTranscoding })
+      }
     } else if (selectedAudio) {
-      if (selectedAudio.codec) tags.push(selectedAudio.codec)
-      if (selectedAudio.channels === '7.1' || selectedAudio.channels === '5.1') tags.push(selectedAudio.channels)
-      if (selectedAudio.language) tags.push(selectedAudio.language.toUpperCase().slice(0, 3))
+      if (selectedAudio.codec) tags.push({ key: `a-c-${selectedAudio.codec}`, label: selectedAudio.codec, dimmed: isAudioTranscoding })
+      if (selectedAudio.channels === '7.1' || selectedAudio.channels === '5.1') {
+        tags.push({ key: `a-ch-${selectedAudio.channels}`, label: selectedAudio.channels, dimmed: isAudioTranscoding })
+      }
+      if (selectedAudio.language) {
+        const lang = selectedAudio.language.toUpperCase().slice(0, 3)
+        tags.push({ key: `a-l-${lang}`, label: lang, dimmed: isAudioTranscoding })
+      }
+    }
+    if (isAudioTranscoding && transcodedAudioLabel) {
+      tags.push({
+        key: `a-trans-${transcodedAudioLabel}`,
+        label: `→ ${transcodedAudioLabel}`,
+        accent: true,
+      })
     }
 
     // 3. Subtitle tags from the SELECTED subtitle track (language, SDH, CC)
     if (selectedSubTrackId !== undefined && selectedSubtitle) {
       if (selectedSubtitle.tags && selectedSubtitle.tags.length > 0) {
-        tags.push(...selectedSubtitle.tags)
+        for (const t of selectedSubtitle.tags) {
+          tags.push({ key: `s-${t}`, label: t })
+        }
       } else {
         const subLang = selectedSubtitle.language ? selectedSubtitle.language.toUpperCase().slice(0, 3) : ''
-        if (subLang) tags.push(`SUB: ${subLang}`)
-        if (selectedSubtitle.is_sdh) tags.push('SDH')
+        if (subLang) tags.push({ key: `s-l-${subLang}`, label: `SUB: ${subLang}` })
+        if (selectedSubtitle.is_sdh) tags.push({ key: 's-sdh', label: 'SDH' })
       }
     }
 
     return tags
-  }, [activeMediaFile?.tags, selectedAudio, selectedSubtitle, selectedSubTrackId])
+  }, [
+    activeMediaFile?.tags,
+    playbackSession?.video_transcoding,
+    playbackSession?.target_video_codec,
+    selectedAudio,
+    isAudioTranscoding,
+    transcodedAudioLabel,
+    selectedSubtitle,
+    selectedSubTrackId,
+  ])
 
   useEffect(() => {
     if (fallbackDuration > 0 && (!duration || !isFinite(duration) || duration === 0)) {
@@ -1025,7 +1101,7 @@ function RouteComponent() {
         hlsRef.current = null
       }
 
-      const initialStart = playbackSession.start_seconds || 0
+      const initialStart = playbackSession?.start_seconds || 0
       const applyStartAndPlay = () => {
         if (initialStart > 0) {
           video.currentTime = initialStart
@@ -1230,6 +1306,7 @@ function RouteComponent() {
             audio_track_id: selectedAudioTrackId,
             subtitle_track_id: selectedSubTrackId ?? null,
             start_seconds: startSec,
+            capabilities: getCachedClientPlaybackCapabilities(),
           },
         })
         .then((newSession) => {
@@ -1748,6 +1825,7 @@ function RouteComponent() {
           audio_track_id: selectedAudioTrackId,
           subtitle_track_id: selectedSubTrackId ?? null,
           start_seconds: currentPos,
+          capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
       setStreamStartTime(newSession.start_seconds)
@@ -1778,6 +1856,7 @@ function RouteComponent() {
           audio_track_id: trackId,
           subtitle_track_id: selectedSubTrackId ?? null,
           start_seconds: currentPos,
+          capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
       setStreamStartTime(newSession.start_seconds)
@@ -1798,10 +1877,10 @@ function RouteComponent() {
   const handleSelectSubtitle = (trackId?: number) => {
     setSelectedSubTrackId(trackId)
     const currentPos = Math.floor(currentMovieTime)
-    setPlaybackSession((prev) => ({
+    setPlaybackSession((prev) => (prev ? {
       ...prev,
       subtitle_track_id: trackId ?? null,
-    }))
+    } : prev))
     setSubtitleDialogOpen(false)
     applySubtitleTrack(videoRef.current, trackId)
 
@@ -1812,6 +1891,7 @@ function RouteComponent() {
         audio_track_id: selectedAudioTrackId,
         subtitle_track_id: trackId ?? -1,
         start_seconds: streamStartTime,
+        capabilities: getCachedClientPlaybackCapabilities(),
       },
     })
     reportProgress(currentPos, true, selectedAudioTrackId, trackId ?? null)
@@ -1829,6 +1909,7 @@ function RouteComponent() {
         body: {
           media_file_id: fileId,
           start_seconds: currentPos,
+          capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
       setStreamStartTime(newSession.start_seconds)
@@ -2200,10 +2281,16 @@ function RouteComponent() {
                         <div className="flex items-center gap-1.5 flex-wrap justify-end">
                           {streamTags.map((tag) => (
                             <span
-                              key={tag}
-                              className="border border-white/20 bg-black/60 text-white/90 text-xs px-2.5 py-0.5 rounded-sm font-semibold tracking-wide shadow-sm uppercase select-none"
+                              key={tag.key}
+                              className={cn(
+                                'border text-xs px-2.5 py-0.5 rounded-sm font-semibold tracking-wide shadow-sm uppercase select-none',
+                                tag.accent
+                                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+                                  : 'border-white/20 bg-black/60 text-white/90',
+                                tag.dimmed && 'opacity-45'
+                              )}
                             >
-                              {tag}
+                              {tag.label}
                             </span>
                           ))}
                         </div>
@@ -2461,7 +2548,21 @@ function RouteComponent() {
                           audioFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                         )}
                       >
-                        Audio: {selectedAudio ? (selectedAudio.track_name || [formatLanguageName(selectedAudio.language), selectedAudio.codec, selectedAudio.channels].filter(Boolean).join(' ')) : 'No Audio Available'}
+                        {(() => {
+                          const baseLabel = selectedAudio
+                            ? (selectedAudio.track_name || [formatLanguageName(selectedAudio.language), selectedAudio.codec, selectedAudio.channels].filter(Boolean).join(' '))
+                            : 'No Audio Available'
+                          if (!isAudioTranscoding || !transcodedAudioLabel) {
+                            return <>Audio: {baseLabel}</>
+                          }
+                          return (
+                            <>
+                              <span>Audio:</span>{' '}
+                              <span className="opacity-50">{baseLabel}</span>
+                              <span className="ml-1.5 text-amber-300 font-medium">→ {transcodedAudioLabel}</span>
+                            </>
+                          )
+                        })()}
                       </Button>
                       <AudioTrackDialog
                         open={audioDialogOpen}

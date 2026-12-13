@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { ClientPlaybackCapabilities } from './ClientPlaybackCapabilities'
+
 export type CreatePlaybackSessionRequest = {
   /**
    * @description Optional media file ID (defaults to saved progress or primary file)
@@ -31,4 +33,9 @@ export type CreatePlaybackSessionRequest = {
    * @type boolean | undefined
    */
   from_start?: boolean | null;
+  /**
+   * @description Client-reported video and audio codec support used to decide direct copy vs transcoding
+   * @type object | undefined
+   */
+  capabilities?: ClientPlaybackCapabilities;
 };

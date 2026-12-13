@@ -2297,6 +2297,33 @@ components:
           type: boolean
           nullable: true
           description: If true, ignore saved progress position and start from 0:00
+        capabilities:
+          $ref: '#/components/schemas/ClientPlaybackCapabilities'
+
+    ClientPlaybackCapabilities:
+      type: object
+      description: Client-reported video and audio codec support used to decide direct copy vs transcoding
+      properties:
+        video_codecs:
+          type: array
+          items:
+            type: string
+          description: Supported canonical video codecs (e.g. h264, hevc, vp9, av1)
+        audio_codecs:
+          type: array
+          items:
+            type: string
+          description: Supported canonical audio codecs (e.g. eac3, ac3, aac, opus, flac, mp3, dts, truehd)
+        audio_channel_codecs:
+          type: object
+          additionalProperties:
+            type: integer
+          nullable: true
+          description: Optional map of canonical audio codec to max supported channels (e.g. eac3=6, ac3=6, aac=2)
+        max_audio_channels:
+          type: integer
+          nullable: true
+          description: Optional fallback maximum audio channel count supported by the player
 
     PlaybackSessionResponse:
       type: object
@@ -2348,6 +2375,26 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ChapterInfo'
+        video_transcoding:
+          type: boolean
+          nullable: true
+          description: Whether the video stream is being transcoded
+        audio_transcoding:
+          type: boolean
+          nullable: true
+          description: Whether the audio stream is being transcoded
+        target_video_codec:
+          type: string
+          nullable: true
+          description: Canonical target video codec (or copy)
+        target_audio_codec:
+          type: string
+          nullable: true
+          description: Canonical target audio codec (or copy)
+        target_audio_channels:
+          type: integer
+          nullable: true
+          description: Target audio channel count when audio is transcoded (e.g. 6 for 5.1, 2 for 2.0)
 
     MovieFiltersResponse:
       type: object

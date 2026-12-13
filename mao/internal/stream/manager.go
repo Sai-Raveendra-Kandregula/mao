@@ -34,6 +34,7 @@ type Session struct {
 	StartSeconds    float64
 	DurationSeconds float64
 	VideoCodec      string
+	Plan            TranscodePlan
 	Dir             string
 	Cmd             *exec.Cmd
 	Cancel          context.CancelFunc
@@ -95,9 +96,10 @@ func (m *Manager) GetOrCreateSession(
 	startSeconds float64,
 	durationSeconds float64,
 	videoCodec string,
+	plan TranscodePlan,
 ) (*Session, error) {
 	clientHash := hashKey(clientKey)
-	sessionID := fmt.Sprintf("c%s_m%d_a%d_s%d", clientHash, mediaFileID, audioIndex, int(startSeconds))
+	sessionID := fmt.Sprintf("c%s_m%d_a%d_%s_s%d", clientHash, mediaFileID, audioIndex, plan.ProfileKey(), int(startSeconds))
 
 	m.mu.Lock()
 	if s, exists := m.sessions[sessionID]; exists {
@@ -152,6 +154,7 @@ func (m *Manager) GetOrCreateSession(
 		StartSeconds:    startSeconds,
 		DurationSeconds: durationSeconds,
 		VideoCodec:      videoCodec,
+		Plan:            plan,
 		Dir:             sessionDir,
 		Cancel:          cancel,
 		CreatedAt:       time.Now(),
@@ -175,7 +178,7 @@ func (m *Manager) GetOrCreateSession(
 	case <-time.After(5 * time.Second):
 		// Check if initial segment exists despite timeout
 		checkPath := filepath.Join(sessionDir, "segment_0000.ts")
-		if isMKV(filePath) {
+		if plan.UseFMP4 {
 			checkPath = filepath.Join(sessionDir, "init.mp4")
 		}
 		if fileExists(checkPath) && fileExists(filepath.Join(sessionDir, "stream.m3u8")) {
@@ -236,28 +239,42 @@ func buildFfmpegArgs(s *Session) []string {
 	}
 
 	if s.StartSeconds > 0 {
+		if s.Plan.VideoCopy || len(s.Plan.VideoArgs) == 0 {
+			args = append(args, "-noaccurate_seek")
+		}
 		args = append(args, "-ss", fmt.Sprintf("%.3f", s.StartSeconds))
 	}
 
 	args = append(args,
 		"-i", s.FilePath,
-		"-map", "0:v:0", "-c:v", "copy",
+		"-map", "0:v:0",
 	)
-
-	if strings.Contains(strings.ToLower(s.VideoCodec), "hevc") || strings.Contains(strings.ToLower(s.VideoCodec), "h265") {
-		args = append(args, "-tag:v", "hvc1")
+	if len(s.Plan.VideoArgs) > 0 {
+		args = append(args, s.Plan.VideoArgs...)
+	} else {
+		args = append(args, "-c:v", "copy")
+		if strings.Contains(strings.ToLower(s.VideoCodec), "hevc") || strings.Contains(strings.ToLower(s.VideoCodec), "h265") {
+			args = append(args, "-tag:v", "hvc1")
+		}
 	}
 
 	if s.AudioIndex >= 0 {
-		args = append(args,
-			"-map", fmt.Sprintf("0:a:%d", s.AudioIndex), "-c:a", "copy",
-		)
+		args = append(args, "-map", fmt.Sprintf("0:a:%d", s.AudioIndex))
+		if len(s.Plan.AudioArgs) > 0 {
+			if !s.Plan.AudioCopy {
+				args = append(args, "-af", "aresample=async=1")
+			}
+			args = append(args, s.Plan.AudioArgs...)
+		} else {
+			args = append(args, "-c:a", "copy")
+		}
 	}
 
 	args = append(args,
 		"-strict", "unofficial",
 		"-copyts",
 		"-avoid_negative_ts", "make_zero",
+		"-muxdelay", "0",
 		"-f", "hls",
 		"-hls_time", "4",
 		"-hls_playlist_type", "event",
@@ -265,7 +282,7 @@ func buildFfmpegArgs(s *Session) []string {
 		"-hls_flags", "append_list+temp_file+independent_segments",
 	)
 
-	if isMKV(s.FilePath) {
+	if s.Plan.UseFMP4 || isMKV(s.FilePath) {
 		args = append(args,
 			"-hls_segment_type", "fmp4",
 			"-hls_fmp4_init_filename", "init.mp4",
@@ -300,23 +317,23 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		return
 	}
 
-	// Poll for stream.m3u8 and initial segment (plus init.mp4 for MKV fmp4) before marking ready
+	// Poll for stream.m3u8 and initial segment (plus init.mp4 for fmp4) before marking ready
 	go func() {
-		mkv := isMKV(s.FilePath)
+		fmp4 := s.Plan.UseFMP4 || isMKV(s.FilePath)
 		initPath := filepath.Join(s.Dir, "init.mp4")
 		m3u8Path := filepath.Join(s.Dir, "stream.m3u8")
 		seg0Path := filepath.Join(s.Dir, "segment_0000.ts")
-		if mkv {
+		if fmp4 {
 			seg0Path = filepath.Join(s.Dir, "segment_0000.m4s")
 		}
 
 		for i := 0; i < 100; i++ {
-			ready := fileExists(m3u8Path) && fileExists(seg0Path) && (!mkv || fileExists(initPath))
+			ready := fileExists(m3u8Path) && fileExists(seg0Path) && (!fmp4 || fileExists(initPath))
 			if ready {
 				fi2, err2 := os.Stat(m3u8Path)
 				fi3, err3 := os.Stat(seg0Path)
 				initOK := true
-				if mkv {
+				if fmp4 {
 					fi1, err1 := os.Stat(initPath)
 					initOK = err1 == nil && fi1.Size() > 0
 				}

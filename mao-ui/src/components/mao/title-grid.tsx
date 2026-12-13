@@ -24,7 +24,7 @@ export interface TitleGridProps {
 }
 
 const GRID_CLASS =
-    'grid grid-cols-2 gap-6 sm:grid-cols-3 md:grid-cols-4 md:gap-8 lg:grid-cols-5 xl:grid-cols-6'
+    'grid grid-cols-2 gap-6 @lg:grid-cols-3 @2xl:grid-cols-4 @2xl:gap-8 @4xl:grid-cols-5 @5xl:grid-cols-6'
 
 export function TitleGrid({
     movies,
@@ -86,13 +86,15 @@ export function TitleGrid({
 
     if (isLoading) {
         return (
-            <div className={cn(GRID_CLASS, className)}>
-                {Array.from({ length: 12 }).map((_, i) => (
-                    <div
-                        key={i}
-                        className="aspect-2/3 w-full animate-pulse rounded-2xl border border-zinc-800/80 bg-zinc-900/50"
-                    />
-                ))}
+            <div className={cn('@container', className)}>
+                <div className={GRID_CLASS}>
+                    {Array.from({ length: 12 }).map((_, i) => (
+                        <div
+                            key={i}
+                            className="aspect-2/3 w-full animate-pulse rounded-2xl border border-zinc-800/80 bg-zinc-900/50"
+                        />
+                    ))}
+                </div>
             </div>
         )
     }
@@ -112,7 +114,7 @@ export function TitleGrid({
     }
 
     return (
-        <div className={cn('space-y-8', className)}>
+        <div className={cn('@container space-y-8', className)}>
             <div className={GRID_CLASS}>
                 {movies.map((movie, idx) => (
                     <MovieItem

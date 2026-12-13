@@ -59,4 +59,29 @@ export type PlaybackSessionResponse = {
    */
   duration_seconds: number;
   chapters?: ChapterInfo[];
+  /**
+   * @description Whether the video stream is being transcoded
+   * @type boolean | undefined
+   */
+  video_transcoding?: boolean | null;
+  /**
+   * @description Whether the audio stream is being transcoded
+   * @type boolean | undefined
+   */
+  audio_transcoding?: boolean | null;
+  /**
+   * @description Canonical target video codec (or copy)
+   * @type string | undefined
+   */
+  target_video_codec?: string | null;
+  /**
+   * @description Canonical target audio codec (or copy)
+   * @type string | undefined
+   */
+  target_audio_codec?: string | null;
+  /**
+   * @description Target audio channel count when audio is transcoded (e.g. 6 for 5.1, 2 for 2.0)
+   * @type integer | undefined
+   */
+  target_audio_channels?: number | null;
 };

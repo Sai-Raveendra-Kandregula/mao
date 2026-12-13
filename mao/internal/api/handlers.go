@@ -1682,7 +1682,7 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 		}
 	}
 
-	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec)
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec, stream.ResolveTranscodePlan(mf.VideoCodec, "", 0, mf.FilePath, nil))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
@@ -1762,7 +1762,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	} else if savedProgress != nil && savedProgress.AudioTrackID != nil {
 		audioTrackID = *savedProgress.AudioTrackID
 	}
-	audioStreamIndex := resolveAudioStreamIndex(activeMF, audioTrackID)
+	audioStreamIndex, audioCodec, audioChannels := resolveAudioTrackMeta(activeMF, audioTrackID)
 	var audioTrackIDPtr *int
 	if audioTrackID >= 0 {
 		audioTrackIDPtr = &audioTrackID
@@ -1788,19 +1788,29 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		startSeconds = float64(savedProgress.PositionSeconds)
 	}
 
+	caps := toStreamCapabilities(req.Capabilities)
+	plan := stream.ResolveTranscodePlan(activeMF.VideoCodec, audioCodec, audioChannels, activeMF.FilePath, caps)
+
 	ext := strings.ToLower(filepath.Ext(activeMF.FilePath))
-	if ext != ".mkv" && ext != ".mp4" && ext != ".m4v" {
+	if ext != ".mkv" && ext != ".mp4" && ext != ".m4v" && plan.VideoCopy && plan.AudioCopy {
 		chapters := extractChaptersFromMediaFile(*activeMF)
+		vTrans := false
+		aTrans := false
+		copyStr := "copy"
 		c.JSON(http.StatusOK, PlaybackSessionResponse{
-			StreamId:        fmt.Sprintf("direct_%d_%d", id, activeMF.ID),
-			StreamUrl:       fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
-			MovieId:         id,
-			MediaFileId:     activeMF.ID,
-			AudioTrackId:    audioTrackIDPtr,
-			SubtitleTrackId: subTrackIDPtr,
-			StartSeconds:    float32(startSeconds),
-			DurationSeconds: float32(duration),
-			Chapters:        &chapters,
+			StreamId:         fmt.Sprintf("direct_%d_%d", id, activeMF.ID),
+			StreamUrl:        fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
+			MovieId:          id,
+			MediaFileId:      activeMF.ID,
+			AudioTrackId:     audioTrackIDPtr,
+			SubtitleTrackId:  subTrackIDPtr,
+			StartSeconds:     float32(startSeconds),
+			DurationSeconds:  float32(duration),
+			Chapters:         &chapters,
+			VideoTranscoding: &vTrans,
+			AudioTranscoding: &aTrans,
+			TargetVideoCodec: &copyStr,
+			TargetAudioCodec: &copyStr,
 		})
 		return
 	}
@@ -1818,6 +1828,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		startSeconds,
 		duration,
 		activeMF.VideoCodec,
+		plan,
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
@@ -1827,16 +1838,30 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	}
 
 	chapters := extractChaptersFromMediaFile(*activeMF)
+	vTrans := !plan.VideoCopy
+	aTrans := !plan.AudioCopy
+	targetV := plan.TargetVideoCodec
+	targetA := plan.TargetAudioCodec
+	var targetACh *int
+	if plan.TargetAudioCh > 0 {
+		ch := plan.TargetAudioCh
+		targetACh = &ch
+	}
 	resp := PlaybackSessionResponse{
-		StreamId:        session.ID,
-		StreamUrl:       fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
-		MovieId:         id,
-		MediaFileId:     activeMF.ID,
-		AudioTrackId:    audioTrackIDPtr,
-		SubtitleTrackId: subTrackIDPtr,
-		StartSeconds:    float32(startSeconds),
-		DurationSeconds: float32(duration),
-		Chapters:        &chapters,
+		StreamId:            session.ID,
+		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
+		MovieId:             id,
+		MediaFileId:         activeMF.ID,
+		AudioTrackId:        audioTrackIDPtr,
+		SubtitleTrackId:     subTrackIDPtr,
+		StartSeconds:        float32(startSeconds),
+		DurationSeconds:     float32(duration),
+		Chapters:            &chapters,
+		VideoTranscoding:    &vTrans,
+		AudioTranscoding:    &aTrans,
+		TargetVideoCodec:    &targetV,
+		TargetAudioCodec:    &targetA,
+		TargetAudioChannels: targetACh,
 	}
 
 	c.JSON(http.StatusOK, resp)
@@ -1899,7 +1924,7 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 		}
 	}
 
-	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec)
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec, stream.ResolveTranscodePlan(primary.VideoCodec, "", 0, primary.FilePath, nil))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
@@ -1984,30 +2009,84 @@ func (s *Server) handleSubtitleVtt(c *gin.Context) {
 	}
 }
 
+func toStreamCapabilities(c *ClientPlaybackCapabilities) *stream.Capabilities {
+	if c == nil {
+		return nil
+	}
+	caps := &stream.Capabilities{}
+	if c.VideoCodecs != nil {
+		caps.VideoCodecs = *c.VideoCodecs
+	}
+	if c.AudioCodecs != nil {
+		caps.AudioCodecs = *c.AudioCodecs
+	}
+	if c.AudioChannelCodecs != nil {
+		caps.AudioChannelCodecs = *c.AudioChannelCodecs
+	}
+	if c.MaxAudioChannels != nil {
+		caps.MaxAudioChannels = *c.MaxAudioChannels
+	}
+	return caps
+}
+
 func resolveAudioStreamIndex(mf *db.MediaFile, audioTrackID int) int {
+	idx, _, _ := resolveAudioTrackMeta(mf, audioTrackID)
+	return idx
+}
+
+func resolveAudioTrackMeta(mf *db.MediaFile, audioTrackID int) (int, string, int) {
 	if mf == nil || mf.MediaInfoJSON == "" {
-		return 0
+		return 0, "", 0
 	}
 	var raw mediainfo.RawMediaInfoOutput
 	if err := json.Unmarshal([]byte(mf.MediaInfoJSON), &raw); err != nil {
-		return 0
+		return 0, "", 0
 	}
 
 	audioIdx := 0
+	firstCodec := ""
+	firstChannels := 0
 	for _, track := range raw.Media.Track {
 		trackType, _ := track["@type"].(string)
 		if trackType == "Audio" {
+			codec, _ := track["Format"].(string)
+			if codec == "" {
+				codec, _ = track["CodecID"].(string)
+			}
+			channels := parseAudioChannels(track)
+			if audioIdx == 0 {
+				firstCodec = codec
+				firstChannels = channels
+			}
 			if audioTrackID > 0 {
 				if idStr, ok := track["ID"].(string); ok {
 					if id, err := strconv.Atoi(idStr); err == nil && id == audioTrackID {
-						return audioIdx
+						return audioIdx, codec, channels
 					}
 				}
 				if audioIdx+1 == audioTrackID {
-					return audioIdx
+					return audioIdx, codec, channels
 				}
 			}
 			audioIdx++
+		}
+	}
+	return 0, firstCodec, firstChannels
+}
+
+func parseAudioChannels(track map[string]interface{}) int {
+	for _, key := range []string{"Channels", "Channel(s)"} {
+		if v, ok := track[key]; ok {
+			switch val := v.(type) {
+			case float64:
+				if val > 0 {
+					return int(val)
+				}
+			case string:
+				if n, err := strconv.Atoi(strings.Fields(val)[0]); err == nil && n > 0 {
+					return n
+				}
+			}
 		}
 	}
 	return 0
