@@ -1,17 +1,9 @@
 import { createFileRoute, useSearch } from '@tanstack/react-router'
 import { useState, useEffect, useMemo, Fragment, type ReactNode } from 'react'
-import {
-  Clock,
-  Calendar,
-  Sparkles,
-  Heart,
-  RotateCcw,
-} from 'lucide-react'
-import { useGetMovies } from '../../api/generated/hooks/useGetMovies'
-import { useGetFeaturedMovies } from '../../api/generated/hooks/useGetFeaturedMovies'
-import { useGetGenres } from '../../api/generated/hooks/useGetGenres'
-import { useGetWatchProgress } from '../../api/generated/hooks/useGetWatchProgress'
-import { useGetRecommendedMovies } from '../../api/generated/hooks/useGetRecommendedMovies'
+import { useGetHome } from '../../api/generated/hooks/useGetHome'
+import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
+import type { GetMoviesSortKey } from '../../api/generated/types/GetMovies'
+import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 import { useHeaderContext } from '../../context/header'
 import { cn } from 'cn'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
@@ -26,7 +18,6 @@ import { MovieSection } from '#components/mao/movie-section'
 import { CollectionsSection } from '#components/mao/collections-section'
 import { ContinueWatchingSection } from '#components/mao/continue-watching-section'
 import { GenresSection } from '#components/mao/genres-section'
-import { useListCollections } from '../../api/generated/hooks/useListCollections'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 
 export const Route = createFileRoute('/_home/')({
@@ -37,64 +28,25 @@ function RouteComponent() {
   const { setType: setHeaderType } = useHeaderContext()
 
   const {
-    data: recentlyAdded = [],
-    isLoading: isRecentlyAddedLoading,
-    isError: isRecentlyAddedError,
-    error: recentlyAddedError,
-  } = useGetMovies({
-    query: { sort: 'recently_added', limit: 15 },
+    data: homeData,
+    isLoading: isHomeLoading,
+    isError: isHomeError,
+    error: homeError,
+  } = useGetHome({
+    query: { refetchOnMount: 'always' },
   })
 
-  const {
-    data: recentlyReleased = [],
-    isLoading: isRecentlyReleasedLoading,
-  } = useGetMovies({
-    query: { sort: 'recently_released', limit: 15 },
-  })
-
-  const {
-    data: topRated = [],
-    isLoading: isTopRatedLoading,
-  } = useGetMovies({
-    query: { sort: 'rating', limit: 15 },
-  })
-
-  const { data: featuredMovies = [] } = useGetFeaturedMovies({
-    query: { limit: 15 },
-  })
-
-  const { data: genres = [] } = useGetGenres()
-
-  const { data: watchProgress = [] } = useGetWatchProgress(
-    { query: { limit: 10 } },
-    { query: { refetchOnMount: 'always' } }
-  )
-  const inProgressList = watchProgress.filter(
-    (item) => !item.completed && item.position_seconds > 0
-  )
-
-  const {
-    data: recommendationsData,
-    isLoading: isRecommendationsLoading,
-  } = useGetRecommendedMovies(
-    { query: { limit: 15 } },
-    { query: { refetchOnMount: 'always' } }
-  )
-  const recommendedMovies = recommendationsData?.recommended ?? []
-  const watchAgainMovies = recommendationsData?.watch_again ?? []
-
-  const isInitialLoading = isRecentlyAddedLoading && recentlyAdded.length === 0
+  const featuredMovies = homeData?.featured ?? []
+  const homeSections = homeData?.sections
+  const isInitialLoading = isHomeLoading && !homeData
   const hasAnyMovies =
     featuredMovies.length > 0 ||
-    recentlyAdded.length > 0 ||
-    recentlyReleased.length > 0 ||
-    topRated.length > 0
+    Object.values(homeSections ?? {}).some((sec) => sec.items.length > 0)
 
   const { focusKey: savedFocus } = getSavedHomeScroll()
 
   // Offload heavy curated sections from the first paint
   const [isReady, setIsReady] = useState(false)
-  const { data: collectionsData } = useListCollections()
 
   // Mount below-the-fold content right after the first paint
   useEffect(() => {
@@ -105,9 +57,9 @@ function RouteComponent() {
   }, [])
 
   // Once rendered, focusable takes charge and restores card focus (only when overlays are closed)
-  const { title_id: openTitleId, collection_id: openCollectionId, genre_name: openGenre, view_all_sort: openViewAllSort } = useSearch({ from: '/_home' })
+  const { title_id: openTitleId, collection_id: openCollectionId, genre_name: openGenre, view_all_sort: openViewAllSort, collections_all: openCollectionsAll } = useSearch({ from: '/_home' })
   useEffect(() => {
-    if (isReady && savedFocus && !openTitleId && !openCollectionId && !openGenre && !openViewAllSort) {
+    if (isReady && savedFocus && !openTitleId && !openCollectionId && !openGenre && !openViewAllSort && !openCollectionsAll) {
       const timer = setTimeout(() => {
         if (doesFocusableExist(savedFocus)) {
           setFocus(savedFocus)
@@ -116,7 +68,7 @@ function RouteComponent() {
       }, 50)
       return () => clearTimeout(timer)
     }
-  }, [isReady, savedFocus, openTitleId, openCollectionId, openGenre, openViewAllSort, collectionsData])
+  }, [isReady, savedFocus, openTitleId, openCollectionId, openGenre, openViewAllSort, openCollectionsAll, homeSections])
 
   useEffect(() => {
     setHeaderType('floating')
@@ -125,129 +77,62 @@ function RouteComponent() {
     }
   }, [setHeaderType])
 
-  // Active movie backdrop URL not needed separately since HeroSpotlight manages featuredMovies
-
   const curatedSections = useMemo(() => {
+    if (!homeSections) return []
+    const sortedEntries = Object.entries(homeSections).sort((a, b) => a[1].order - b[1].order)
     const sections: Array<{ key: string; title: string; component: ReactNode }> = []
 
-    if (inProgressList.length > 0) {
-      sections.push({
-        key: 'SECTION_CONTINUE_WATCHING',
-        title: 'Continue Watching',
-        component: <ContinueWatchingSection items={inProgressList} />,
-      })
-    }
+    for (const [title, section] of sortedEntries) {
+      if (!section.items || section.items.length === 0) continue
 
-    if (recommendedMovies.length > 0) {
-      sections.push({
-        key: 'SECTION_RECOMMENDED_FOR_YOU',
-        title: 'Recommended for You',
-        component: (
-          <MovieSection
-            title="Recommended for You"
-            icon={<Heart className="h-5 w-5 text-amber-400" />}
-            movies={recommendedMovies}
-            isLoading={isRecommendationsLoading}
-          />
-        ),
-      })
-    }
+      if (section.item_type === 'title') {
+        const movieItems = section.items as MovieSummary[]
+        if (title === 'Continue Watching') {
+          sections.push({
+            key: 'SECTION_CONTINUE_WATCHING',
+            title,
+            component: <ContinueWatchingSection movies={movieItems} />,
+          })
+          continue
+        }
 
-    if (watchAgainMovies.length > 0) {
-      sections.push({
-        key: 'SECTION_WATCH_AGAIN',
-        title: 'Watch Again',
-        component: (
-          <MovieSection
-            title="Watch Again"
-            icon={<RotateCcw className="h-5 w-5 text-amber-400" />}
-            movies={watchAgainMovies}
-            isLoading={isRecommendationsLoading}
-          />
-        ),
-      })
-    }
-
-    if (recentlyAdded.length > 0) {
-      sections.push({
-        key: 'SECTION_RECENTLY_ADDED',
-        title: 'Recently Added',
-        component: (
-          <MovieSection
-            title="Recently Added"
-            icon={<Clock className="h-5 w-5 text-amber-400" />}
-            movies={recentlyAdded}
-            isLoading={isRecentlyAddedLoading}
-            viewMoreSearch={{ sort: 'recently_added' }}
-          />
-        ),
-      })
-    }
-
-    if (topRated.length > 0) {
-      sections.push({
-        key: 'SECTION_TOP_RATED',
-        title: 'Top Rated',
-        component: (
-          <MovieSection
-            title="Top Rated"
-            icon={<Sparkles className="h-5 w-5 text-amber-400" />}
-            movies={topRated}
-            isLoading={isTopRatedLoading}
-            viewMoreSearch={{ sort: 'rating' }}
-            showRating
-          />
-        ),
-      })
-    }
-
-    if (recentlyReleased.length > 0) {
-      sections.push({
-        key: 'SECTION_RECENTLY_RELEASED',
-        title: 'Recently Released',
-        component: (
-          <MovieSection
-            title="Recently Released"
-            icon={<Calendar className="h-5 w-5 text-amber-400" />}
-            movies={recentlyReleased}
-            isLoading={isRecentlyReleasedLoading}
-            viewMoreSearch={{ sort: 'recently_released' }}
-          />
-        ),
-      })
-    }
-
-    if (collectionsData && collectionsData.length > 0) {
-      sections.push({
-        key: 'COLLECTIONS_SECTION',
-        title: 'Collections',
-        component: <CollectionsSection collections={collectionsData} fromTrigger="home_collection" />,
-      })
-    }
-
-    if (genres.length > 0) {
-      sections.push({
-        key: 'GENRES_SECTION',
-        title: 'Genres',
-        component: <GenresSection genres={genres} fromTrigger="home_genre" />,
-      })
+        const sectionKey = `SECTION_${title.replace(/\s+/g, '_').toUpperCase()}`
+        const sortKey = section.sort_key as GetMoviesSortKey | undefined
+        sections.push({
+          key: sectionKey,
+          title,
+          component: (
+            <MovieSection
+              title={title}
+              movies={movieItems}
+              viewMoreSearch={section.has_more && sortKey ? { sort: sortKey } : undefined}
+              showRating={title === 'Top Rated'}
+            />
+          ),
+        })
+      } else if (section.item_type === 'collection') {
+        sections.push({
+          key: 'COLLECTIONS_SECTION',
+          title,
+          component: (
+            <CollectionsSection
+              collections={section.items as CollectionSummary[]}
+              hasMore={section.has_more}
+              fromTrigger="home_collection"
+            />
+          ),
+        })
+      } else if (section.item_type === 'genre') {
+        sections.push({
+          key: 'GENRES_SECTION',
+          title,
+          component: <GenresSection genres={section.items as string[]} fromTrigger="home_genre" />,
+        })
+      }
     }
 
     return sections
-  }, [
-    inProgressList,
-    recommendedMovies,
-    watchAgainMovies,
-    isRecommendationsLoading,
-    recentlyAdded,
-    isRecentlyAddedLoading,
-    topRated,
-    isTopRatedLoading,
-    recentlyReleased,
-    isRecentlyReleasedLoading,
-    collectionsData,
-    genres,
-  ])
+  }, [homeSections])
 
   const sectionKeys = useMemo(
     () => ['HERO_SPOTLIGHT', ...curatedSections.map((section) => section.key)],
@@ -308,10 +193,10 @@ function RouteComponent() {
             )}
 
             {/* Error State */}
-            {isRecentlyAddedError && (
+            {isHomeError && (
               <div className="my-4 mx-20 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
                 Failed to load movies from backend cache.{' '}
-                {(recentlyAddedError as any)?.data?.error || recentlyAddedError?.message}
+                {(homeError as any)?.data?.error || homeError?.message}
               </div>
             )}
 

@@ -225,9 +225,11 @@ func (s *Server) TriggerLibraryScan(c *gin.Context) {
 }
 
 func (s *Server) GetScanStatus(c *gin.Context) {
+	_, unmatchedCount, _ := s.db.GetUnmatchedMediaFiles(c.Request.Context(), 1, 0)
 	if s.scanner == nil {
 		c.JSON(http.StatusOK, ScanStatusResponse{
-			IsScanning: false,
+			IsScanning:     false,
+			UnmatchedCount: unmatchedCount,
 		})
 		return
 	}
@@ -246,6 +248,7 @@ func (s *Server) GetScanStatus(c *gin.Context) {
 		FilesScanned:   st.FilesScanned,
 		FilesMatched:   st.FilesMatched,
 		FilesUnmatched: st.FilesUnmatched,
+		UnmatchedCount: unmatchedCount,
 		StartedAt:      startedAtStr,
 	})
 }
@@ -475,7 +478,7 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 		profileID = profile.ID
 	}
 
-	rows, err := s.db.ListMoviesFiltered(c.Request.Context(), db.MovieFilterParams{
+	filterParams := db.MovieFilterParams{
 		Query:             query,
 		Genres:            normalizeCommaValues(params.Genre),
 		HasChapters:       params.HasChapters,
@@ -498,13 +501,20 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 		Sort:              sort,
 		Limit:             limit,
 		Offset:            offset,
-	})
+	}
+
+	rows, err := s.db.ListMoviesFiltered(c.Request.Context(), filterParams)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error:   "Failed to list movies from database",
 			Details: ptr(err.Error()),
 		})
 		return
+	}
+
+	if total, countErr := s.db.CountMoviesFiltered(c.Request.Context(), filterParams); countErr == nil {
+		c.Header("X-Total-Count", strconv.Itoa(total))
+		c.Header("Access-Control-Expose-Headers", "X-Total-Count")
 	}
 
 	summaries := make([]MovieSummary, 0, len(rows))
@@ -537,19 +547,10 @@ func (s *Server) buildMovieSummary(id int, title, overview, releaseDate string, 
 	}
 }
 
-func (s *Server) GetFeaturedMovies(c *gin.Context, params GetFeaturedMoviesParams) {
-	limit := 15
-	if params.Limit != nil && *params.Limit > 0 {
-		limit = *params.Limit
-	}
-
-	rawList, err := s.db.ListFeaturedMoviesRaw(c.Request.Context(), limit)
+func (s *Server) buildFeaturedMovies(ctx context.Context, limit int) ([]MovieDetails, error) {
+	rawList, err := s.db.ListFeaturedMoviesRaw(ctx, limit)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error:   "Failed to fetch featured movies",
-			Details: ptr(err.Error()),
-		})
-		return
+		return nil, err
 	}
 
 	featured := make([]MovieDetails, 0, len(rawList))
@@ -569,6 +570,23 @@ func (s *Server) GetFeaturedMovies(c *gin.Context, params GetFeaturedMoviesParam
 		}
 		movie.Crew = directors
 		featured = append(featured, movie)
+	}
+	return featured, nil
+}
+
+func (s *Server) GetFeaturedMovies(c *gin.Context, params GetFeaturedMoviesParams) {
+	limit := 15
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+	}
+
+	featured, err := s.buildFeaturedMovies(c.Request.Context(), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to fetch featured movies",
+			Details: ptr(err.Error()),
+		})
+		return
 	}
 
 	c.JSON(http.StatusOK, featured)
@@ -674,6 +692,21 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 		movie.Collections = &colSummaries
 	}
 
+	if profile := GetCurrentProfile(c); profile != nil {
+		if wp, err := s.db.GetWatchProgress(c.Request.Context(), profile.ID, id); err == nil && wp != nil {
+			movie.WatchProgress = &WatchProgressItem{
+				MovieId:         wp.MovieID,
+				MediaFileId:     wp.MediaFileID,
+				AudioTrackId:    wp.AudioTrackID,
+				SubtitleTrackId: wp.SubtitleTrackID,
+				PositionSeconds: wp.PositionSeconds,
+				DurationSeconds: wp.DurationSeconds,
+				Completed:       wp.Completed,
+				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
+			}
+		}
+	}
+
 	c.JSON(http.StatusOK, movie)
 }
 
@@ -774,6 +807,21 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 			colSummaries = append(colSummaries, toCollectionSummary(col))
 		}
 		movie.Collections = &colSummaries
+	}
+
+	if profile := GetCurrentProfile(c); profile != nil {
+		if wp, err := s.db.GetWatchProgress(c.Request.Context(), profile.ID, id); err == nil && wp != nil {
+			movie.WatchProgress = &WatchProgressItem{
+				MovieId:         wp.MovieID,
+				MediaFileId:     wp.MediaFileID,
+				AudioTrackId:    wp.AudioTrackID,
+				SubtitleTrackId: wp.SubtitleTrackID,
+				PositionSeconds: wp.PositionSeconds,
+				DurationSeconds: wp.DurationSeconds,
+				Completed:       wp.Completed,
+				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
+			}
+		}
 	}
 
 	c.JSON(http.StatusOK, movie)

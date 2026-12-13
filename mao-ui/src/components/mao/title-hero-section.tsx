@@ -127,14 +127,17 @@ export function TitleHeroSection({
         trackChildren: true,
     })
 
-    const { data: progress, isPending: isProgressLoading } = useQuery({
+    const hasFullDetails = 'crew' in movie
+    const { data: fetchedProgress, isPending: isProgressQueryLoading } = useQuery({
         ...getMovieWatchProgressQueryOptions({ path: { movieId: movie.id } }),
-        enabled: showActions && movie.id > 0,
+        enabled: showActions && movie.id > 0 && !hasFullDetails,
         retry: (failureCount, error) => (error as { status?: number })?.status !== 404 && failureCount < 1,
         staleTime: 0,
         gcTime: 0,
         refetchOnMount: 'always',
     })
+    const progress = hasFullDetails ? (movie.watch_progress ?? undefined) : fetchedProgress
+    const isProgressLoading = !hasFullDetails && isProgressQueryLoading
 
     useEffect(() => {
         SpatialNavigation.updateAllLayouts()

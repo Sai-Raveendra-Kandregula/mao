@@ -106,6 +106,7 @@ export const CollectionMoviesRow = memo(function CollectionMoviesRow({
 
 interface CollectionsSectionProps {
     collections: CollectionSummary[]
+    hasMore?: boolean
     fromTrigger: string
 }
 
@@ -138,6 +139,7 @@ function ViewAllCollectionsCard({ onOpen }: { onOpen: () => void }) {
 
 export const CollectionsSection = memo(function CollectionsSection({
     collections,
+    hasMore: externalHasMore,
     fromTrigger,
 }: CollectionsSectionProps) {
     const navigate = useNavigate()
@@ -154,7 +156,7 @@ export const CollectionsSection = memo(function CollectionsSection({
 
     if (!collections || collections.length === 0) return null
 
-    const hasMore = collections.length > MAX_HOME_COLLECTIONS
+    const hasMore = externalHasMore ?? collections.length > MAX_HOME_COLLECTIONS
 
     const handleSelect = (id: number) => {
         saveCurrentHomeScroll(`COLLECTION_CARD_${id}`)

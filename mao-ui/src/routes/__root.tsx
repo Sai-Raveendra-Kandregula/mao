@@ -14,7 +14,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from '#components/ui/dialog'
-import { useGetUnmatchedMedia } from '../api/generated/hooks/useGetUnmatchedMedia'
 import { useGetScanStatus } from '../api/generated/hooks/useGetScanStatus'
 import { RefreshCw } from 'lucide-react'
 import { initPlatform, isWebOS } from '../lib/platform'
@@ -300,17 +299,13 @@ const RootLayout = () => {
   const { user, activeProfile, isSetup, isCheckingSetup, token } = useAuth()
   const showManage = !isWebOS() && Boolean(user?.is_admin)
 
-  const { data: unmatchedData } = useGetUnmatchedMedia(
-    { query: { limit: 1 } },
-    { query: { enabled: showManage } }
-  )
   const { data: scanStatus } = useGetScanStatus({
     query: {
       enabled: showManage,
       refetchInterval: (query) => (query.state.data?.is_scanning ? 1500 : 8000),
     },
   })
-  const totalUnmatched = unmatchedData?.total || 0
+  const totalUnmatched = scanStatus?.unmatched_count ?? 0
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
 
   const pathname = useRouterState({ select: (s) => s.location.pathname })

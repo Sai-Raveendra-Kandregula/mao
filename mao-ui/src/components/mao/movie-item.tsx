@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
-import { Film, Star } from "lucide-react"
+import { Film, Play, Star } from "lucide-react"
 import { memo, useEffect, useRef } from "react"
 import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -40,6 +40,8 @@ export const MovieItem = memo(function MovieItem({
     linkTo = '.',
     saveScrollState = true,
     cardClassName,
+    showProgress = false,
+    playOnEnter = false,
 }: {
     movie: MovieSummary
     index?: number
@@ -50,6 +52,8 @@ export const MovieItem = memo(function MovieItem({
     linkTo?: '.' | '/'
     saveScrollState?: boolean
     cardClassName?: string
+    showProgress?: boolean
+    playOnEnter?: boolean
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -57,12 +61,30 @@ export const MovieItem = memo(function MovieItem({
 
     const itemFocusKey = `MOVIE_${from.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${movie.id}`
 
+    const progress = movie.watch_progress
+    const progressPercent = progress
+        ? Math.min(100, Math.round((progress.position_seconds / (progress.duration_seconds || 1)) * 100))
+        : 0
+
     const handleNavigate = () => {
         const now = Date.now()
         if (now - lastNavRef.current < 400) return
         lastNavRef.current = now
         if (saveScrollState) {
             saveCurrentHomeScroll(itemFocusKey)
+        }
+        if (playOnEnter && progress) {
+            void navigate({
+                to: '/play',
+                search: {
+                    title_id: movie.id,
+                    mediaId: progress.media_file_id ?? undefined,
+                    audio: progress.audio_track_id ?? undefined,
+                    sub: progress.subtitle_track_id ?? undefined,
+                    from_start: false,
+                },
+            })
+            return
         }
         preloadImages([backdropUrl, logoUrl], { priority: 'high' })
         queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
@@ -135,7 +157,7 @@ export const MovieItem = memo(function MovieItem({
             >
                 {/* Poster Card Container */}
                 <div className={cn(
-                    'rounded-xl overflow-clip',
+                    'relative aspect-2/3 w-full rounded-xl overflow-clip',
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',
                     'group-hover:border-4 group-hover:border-white',
                     cardClassName
@@ -159,6 +181,27 @@ export const MovieItem = memo(function MovieItem({
                                 {movie.title}
                             </span>
                         </div>
+                    )}
+
+                    {showProgress && progress && (
+                        <>
+                            <div
+                                className={cn(
+                                    'absolute inset-0 flex items-center justify-center bg-black/40 transition-opacity',
+                                    'opacity-0 group-hover:opacity-100 group-data-[focused=true]:opacity-100'
+                                )}
+                            >
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black shadow-lg">
+                                    <Play className="h-5 w-5 fill-black ml-0.5" />
+                                </div>
+                            </div>
+                            <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/70 overflow-hidden">
+                                <div
+                                    className="h-full bg-amber-400 transition-all"
+                                    style={{ width: `${progressPercent}%` }}
+                                />
+                            </div>
+                        </>
                     )}
                 </div>
 

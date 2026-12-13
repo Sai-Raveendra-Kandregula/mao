@@ -1,8 +1,9 @@
 import { useCallback, useMemo } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { TitleGroup } from '#components/mao/title-group'
-import { useGetMoviesCount } from '../../api/generated/hooks/useGetMoviesCount'
-import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
+import { getMovies } from '../../api/generated/clients/getMovies'
+import { getMoviesInfiniteQueryKey } from '../../api/generated/hooks/useGetMoviesInfinite'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 
 export function GenrePreview() {
@@ -14,36 +15,48 @@ export function GenrePreview() {
     const trigger = fromTrigger || 'home_genre'
     const hasTitleOpen = Boolean(title_id)
 
+    const queryParams = useMemo(
+        () => ({
+            genre: selectedGenre ? [selectedGenre] : undefined,
+            sort: 'rating' as const,
+            limit: 50,
+        }),
+        [selectedGenre]
+    )
+
     const {
         data,
         fetchNextPage,
         hasNextPage,
         isFetchingNextPage,
-    } = useGetMoviesInfinite(
-        {
-            query: {
-                genre: selectedGenre ? [selectedGenre] : undefined,
-                sort: 'rating',
-                limit: 50,
-            },
+    } = useInfiniteQuery({
+        queryKey: getMoviesInfiniteQueryKey({ query: queryParams }),
+        queryFn: async ({ pageParam, signal }) => {
+            const res = await getMovies({
+                query: { ...queryParams, offset: pageParam },
+                signal,
+                throwOnError: true,
+            })
+            const totalHeader = res.headers.get('X-Total-Count')
+            const total = totalHeader ? Number.parseInt(totalHeader, 10) : undefined
+            return {
+                items: res.data,
+                total: Number.isFinite(total) ? total : undefined,
+            }
         },
-        { query: { enabled: Boolean(selectedGenre) } }
-    )
+        initialPageParam: 0,
+        getNextPageParam: (lastPage, allPages) => {
+            if (lastPage.items.length < 50) return undefined
+            return allPages.reduce((acc, p) => acc + p.items.length, 0)
+        },
+        enabled: Boolean(selectedGenre),
+    })
 
     const movies = useMemo<MovieSummary[]>(() => {
-        return data?.pages.flatMap((page) => page) ?? []
+        return data?.pages.flatMap((page) => page.items) ?? []
     }, [data])
 
-    const { data: countData } = useGetMoviesCount(
-        {
-            query: {
-                genre: selectedGenre ? [selectedGenre] : undefined,
-            },
-        },
-        { query: { enabled: Boolean(selectedGenre) } }
-    )
-
-    const totalCount = countData?.total ?? movies.length
+    const totalCount = data?.pages[0]?.total ?? movies.length
 
     const handleClose = useCallback(() => {
         if (history.length > 1) {

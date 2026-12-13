@@ -358,6 +358,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/home:
+    get:
+      summary: Get home page bootstrap data
+      description: Returns featured spotlight titles and ordered home sections keyed by section title.
+      operationId: getHome
+      responses:
+        '200':
+          description: Home page payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/movies/featured:
     get:
       summary: List featured movies for the home spotlight
@@ -1427,6 +1446,9 @@ components:
           type: number
         images:
           $ref: '#/components/schemas/MovieImages'
+        watch_progress:
+          $ref: '#/components/schemas/WatchProgressItem'
+          nullable: true
 
     MovieDetails:
       type: object
@@ -1468,6 +1490,9 @@ components:
             $ref: '#/components/schemas/Genre'
         images:
           $ref: '#/components/schemas/MovieImages'
+        watch_progress:
+          $ref: '#/components/schemas/WatchProgressItem'
+          nullable: true
         cast:
           type: array
           items:
@@ -1583,6 +1608,7 @@ components:
         - files_scanned
         - files_matched
         - files_unmatched
+        - unmatched_count
       properties:
         is_scanning:
           type: boolean
@@ -1596,6 +1622,8 @@ components:
         files_matched:
           type: integer
         files_unmatched:
+          type: integer
+        unmatched_count:
           type: integer
         started_at:
           type: string
@@ -2401,3 +2429,50 @@ components:
             type: string
         total:
           type: integer
+
+    HomeSectionItemType:
+      type: string
+      enum:
+        - title
+        - collection
+        - genre
+
+    HomeSection:
+      type: object
+      required:
+        - has_more
+        - item_type
+        - items
+        - order
+      properties:
+        has_more:
+          type: boolean
+        item_type:
+          $ref: '#/components/schemas/HomeSectionItemType'
+        order:
+          type: integer
+        sort_key:
+          type: string
+          nullable: true
+        items:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/MovieSummary'
+              - $ref: '#/components/schemas/CollectionSummary'
+              - type: string
+
+    HomeResponse:
+      type: object
+      required:
+        - featured
+        - sections
+      properties:
+        featured:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieDetails'
+        sections:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/HomeSection'

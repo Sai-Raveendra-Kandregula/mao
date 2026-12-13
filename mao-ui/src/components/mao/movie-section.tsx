@@ -12,7 +12,7 @@ import { MaoCarousel, useMaoCarouselItem } from "./perf-components/CSSCarousel"
 
 interface HomeMovieSectionProps {
     title: string
-    icon: React.ReactNode
+    icon?: React.ReactNode
     movies: MovieSummary[]
     isLoading?: boolean
     showRating?: boolean

@@ -812,7 +812,10 @@ function RouteComponent() {
             const key = query.queryKey?.[0] as any
             return (
               typeof key?.url === 'string' &&
-              (key.url.startsWith('/api/user/progress') || key.url === '/api/movies/recommended')
+              (key.url.startsWith('/api/user/progress') ||
+                key.url === '/api/movies/recommended' ||
+                key.url === '/api/home' ||
+                (key.url === '/api/movies/:id' && key.params?.id === search.title_id))
             )
           },
         })
@@ -862,7 +865,12 @@ function RouteComponent() {
       queryClient.invalidateQueries({
         predicate: (query) => {
           const key = query.queryKey?.[0] as any
-          return typeof key?.url === 'string' && key.url.startsWith('/api/user/progress')
+          return (
+            typeof key?.url === 'string' &&
+            (key.url.startsWith('/api/user/progress') ||
+              key.url === '/api/home' ||
+              (key.url === '/api/movies/:id' && key.params?.id === search.title_id))
+          )
         },
       })
     }
@@ -944,8 +952,13 @@ function RouteComponent() {
     }
   }, [navigate, search.title_id, search.fromTrigger])
 
-  const toggleFullscreen = () => {
+  const ignoreActivityUntilRef = useRef(0)
+
+  const toggleFullscreen = (suppressOverlay = false) => {
     if (!containerRef.current) return
+    if (suppressOverlay) {
+      ignoreActivityUntilRef.current = Date.now() + 500
+    }
     if (!document.fullscreenElement) {
       containerRef.current.requestFullscreen().catch(() => { })
     } else {
@@ -988,6 +1001,7 @@ function RouteComponent() {
 
     // Any mouse movement, focus shift, or key interaction restarts the inactivity countdown
     const onUserActivity = () => {
+      if (Date.now() < ignoreActivityUntilRef.current) return
       setMouseMoved(true)
       scheduleOverlayHide()
     }
@@ -1893,6 +1907,14 @@ function RouteComponent() {
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
+      // Fullscreen toggle ('f'/'F'): toggle without triggering the player overlay
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault()
+        e.stopPropagation()
+        toggleFullscreen(true)
+        return
+      }
+
       const wasOverlayHidden = !showOverlay
 
       // If overlay is hidden: show it immediately and focus Play/Pause, while still
@@ -1978,10 +2000,6 @@ function RouteComponent() {
           e.stopPropagation()
           seekRelative(10)
         }
-      } else if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault()
-        e.stopPropagation()
-        toggleFullscreen()
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault()
         e.stopPropagation()
@@ -2004,6 +2022,7 @@ function RouteComponent() {
         !showOverlay && isPlaying && !isDialogOpen ? 'cursor-none' : 'cursor-default'
       )}
       onMouseMove={() => {
+        if (Date.now() < ignoreActivityUntilRef.current) return
         setMouseMoved(true)
       }}
     >
