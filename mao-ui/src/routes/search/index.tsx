@@ -15,6 +15,8 @@ import {
 } from '#lib/spatial-navigation'
 import { useSearchMovies } from '../../api/generated/hooks/useSearchMovies'
 
+const SEARCH_FOCUS_STORAGE_KEY = 'mao_search_focus'
+
 const searchParamsSchema = z.object({
     q: z.string().optional(),
 })
@@ -152,6 +154,7 @@ function SearchPage() {
     const [queryText, setQueryText] = useState(() => urlQuery ?? '')
     const [debouncedQuery, setDebouncedQuery] = useState(() => (urlQuery ?? '').trim())
     const inputElRef = useRef<HTMLInputElement | null>(null)
+    const hasRestoredFocusRef = useRef(false)
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -220,16 +223,39 @@ function SearchPage() {
     })
 
     useEffect(() => {
+        if (hasRestoredFocusRef.current) return
+        if (debouncedQuery && isFetching) return
+
         const timer = setTimeout(() => {
+            if (hasRestoredFocusRef.current) return
+            const savedFocus =
+                typeof window !== 'undefined' ? window.sessionStorage.getItem(SEARCH_FOCUS_STORAGE_KEY) : null
+
+            if (savedFocus && doesFocusableExist(savedFocus)) {
+                hasRestoredFocusRef.current = true
+                window.sessionStorage.removeItem(SEARCH_FOCUS_STORAGE_KEY)
+                void setFocus(savedFocus)
+                return
+            }
+
+            if (savedFocus && debouncedQuery && results.length === 0) {
+                return
+            }
+
+            hasRestoredFocusRef.current = true
+            if (typeof window !== 'undefined') {
+                window.sessionStorage.removeItem(SEARCH_FOCUS_STORAGE_KEY)
+            }
             if (isTV) {
-                setFocus('SEARCH_KEY_A')
+                void setFocus('SEARCH_KEY_A')
             } else {
-                setFocus('SEARCH_INPUT')
+                void setFocus('SEARCH_INPUT')
                 inputElRef.current?.focus()
             }
-        }, 60)
+        }, 80)
+
         return () => clearTimeout(timer)
-    }, [isTV])
+    }, [isTV, isFetching, debouncedQuery, results.length])
 
     const appendChar = useCallback((char: string) => {
         setQueryText((prev) => prev + char)
@@ -471,6 +497,14 @@ function SearchPage() {
                                 movies={results}
                                 from="search"
                                 linkTo="/"
+                                onHoverMovie={(movie) => {
+                                    if (typeof window !== 'undefined') {
+                                        window.sessionStorage.setItem(
+                                            SEARCH_FOCUS_STORAGE_KEY,
+                                            `MOVIE_SEARCH_${movie.id}`
+                                        )
+                                    }
+                                }}
                                 isLoading={isFetching && Boolean(debouncedQuery)}
                                 isError={isError}
                                 error={error}

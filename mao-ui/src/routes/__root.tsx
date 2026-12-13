@@ -67,6 +67,8 @@ function HeaderNavButton({
     onEnterPress: () => {
       if (to === '/') {
         clearSavedHomeScroll()
+      } else if (to === '/search' && typeof window !== 'undefined') {
+        window.sessionStorage.removeItem('mao_search_focus')
       }
       navigate({ to: to })
     },
