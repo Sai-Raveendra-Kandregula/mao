@@ -1200,10 +1200,51 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 		return nil, fmt.Errorf("failed to load embedded OpenAPI spec: %w", err)
 	}
 	swagger.Servers = nil
-	r.Use(ginmiddleware.OapiRequestValidator(swagger))
+	validator := ginmiddleware.OapiRequestValidator(swagger)
+	r.Use(func(c *gin.Context) {
+		if !strings.HasPrefix(c.Request.URL.Path, "/api") {
+			c.Next()
+			return
+		}
+		validator(c)
+	})
 	r.Use(s.AuthMiddleware())
 
 	RegisterHandlers(r, s)
+
+	staticDir := os.Getenv("STATIC_DIR")
+	if staticDir == "" {
+		staticDir = "/app/public"
+	}
+	indexPath := filepath.Join(staticDir, "index.html")
+	if info, statErr := os.Stat(indexPath); statErr == nil && !info.IsDir() {
+		cleanRoot := filepath.Clean(staticDir)
+		r.NoRoute(func(c *gin.Context) {
+			reqPath := c.Request.URL.Path
+			if (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) ||
+				strings.HasPrefix(reqPath, "/api") ||
+				strings.HasPrefix(reqPath, "/images") {
+				c.JSON(http.StatusNotFound, ErrorResponse{Error: "Not found"})
+				return
+			}
+			rel := strings.TrimPrefix(filepath.Clean("/"+reqPath), "/")
+			if rel != "" && rel != "." {
+				candidate := filepath.Join(cleanRoot, rel)
+				if strings.HasPrefix(candidate, cleanRoot+string(os.PathSeparator)) {
+					if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
+						if strings.HasPrefix(reqPath, "/assets/") {
+							c.Header("Cache-Control", "public, max-age=31536000, immutable")
+						}
+						c.File(candidate)
+						return
+					}
+				}
+			}
+			c.Header("Cache-Control", "no-cache")
+			c.File(indexPath)
+		})
+	}
+
 	return r, nil
 }
 

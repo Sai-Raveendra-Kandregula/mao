@@ -117,8 +117,8 @@ func (s *Server) AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
 
-		// 1. Static and low-latency HLS file endpoints are open
-		if strings.HasPrefix(path, "/images") || strings.HasPrefix(path, "/api/hls") {
+		// 1. Static, SPA, and low-latency HLS file endpoints are open
+		if !strings.HasPrefix(path, "/api") || strings.HasPrefix(path, "/api/hls") {
 			c.Next()
 			return
 		}

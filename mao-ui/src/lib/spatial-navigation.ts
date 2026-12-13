@@ -279,6 +279,31 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
+    const target = e.target as HTMLElement | null
+    const isTextInput = Boolean(
+      target &&
+        (target instanceof HTMLTextAreaElement ||
+          target.isContentEditable ||
+          (target instanceof HTMLInputElement &&
+            !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(
+              (target.type || 'text').toLowerCase()
+            )))
+    )
+
+    if (
+      isTextInput &&
+      (keyCode === 37 ||
+        keyCode === 39 ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'Left' ||
+        e.key === 'Right')
+    ) {
+      // Let native cursor movement work inside text inputs without Norigin intercepting Left/Right
+      e.stopPropagation()
+      return
+    }
+
     // Remote navigation fallback: If D-pad is pressed but no element is currently focused
     const isNavigationKey =
       keyCode === 37 ||

@@ -1,0 +1,23 @@
+services:
+  mao:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mao
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      - PORT=8080
+      - DB_PATH=/app/data/mao.db
+      - MEDIA_DIR=/app/data/images
+      - STATIC_DIR=/app/public
+      - TMDB_TOKEN=${TMDB_TOKEN}
+    volumes:
+      - ./data-prod:/app/data
+      - type: bind
+        source: ${MOVIES_DIR:-/mnt/expansion/Movies}
+        target: /DATA/Movies
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped

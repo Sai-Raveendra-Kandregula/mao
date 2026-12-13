@@ -17,6 +17,7 @@ import {
 import { useGetScanStatus } from '../api/generated/hooks/useGetScanStatus'
 import { RefreshCw } from 'lucide-react'
 import { initPlatform, isWebOS } from '../lib/platform'
+import { ProfileMenuDialog } from '#components/mao/profile-menu-dialog'
 import { useAuth } from '../context/auth'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
@@ -94,6 +95,40 @@ function HeaderNavButton({
     >
       {children}
     </LinkButton>
+  )
+}
+
+function HeaderProfileButton({
+  focusKey,
+  className,
+  onClick,
+  children,
+}: {
+  focusKey: string
+  className?: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  const { ref, focused } = useFocusable({
+    focusKey,
+    onEnterPress: onClick,
+  })
+
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant={focused ? 'secondary' : 'header'}
+      size="header"
+      onClick={onClick}
+      className={cn(
+        className,
+        'cursor-pointer',
+        focused && 'ring-2 ring-white bg-white! text-black!'
+      )}
+    >
+      {children}
+    </Button>
   )
 }
 
@@ -296,7 +331,7 @@ function ExitConfirmDialog({
 const RootLayout = () => {
   const navigate = useNavigate()
   const { type } = useHeaderContext()
-  const { user, activeProfile, isSetup, isCheckingSetup, token } = useAuth()
+  const { user, activeProfile, isSetup, isCheckingSetup, token, logout } = useAuth()
   const showManage = !isWebOS() && Boolean(user?.is_admin)
 
   const { data: scanStatus } = useGetScanStatus({
@@ -307,6 +342,20 @@ const RootLayout = () => {
   })
   const totalUnmatched = scanStatus?.unmatched_count ?? 0
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const prevProfileMenuOpenRef = useRef(false)
+
+  useEffect(() => {
+    if (prevProfileMenuOpenRef.current && !profileMenuOpen) {
+      const timer = setTimeout(() => {
+        if (doesFocusableExist('NAV_PROFILE')) {
+          void setFocus('NAV_PROFILE')
+        }
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevProfileMenuOpenRef.current = profileMenuOpen
+  }, [profileMenuOpen])
 
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const cleanPath = pathname.replace(/\/+$/, '') || '/'
@@ -322,7 +371,7 @@ const RootLayout = () => {
     preferredChildFocusKey: preferredNavKey,
     saveLastFocusedChild: false,
     trackChildren: true,
-    focusable: type !== 'hidden' && !new URLSearchParams(window.location.search).has('title_id') && !new URLSearchParams(window.location.search).has('collection_id'),
+    focusable: type !== 'hidden' && !profileMenuOpen && !exitDialogOpen && !new URLSearchParams(window.location.search).has('title_id') && !new URLSearchParams(window.location.search).has('collection_id'),
     onArrowPress: (direction) => {
       if (direction === 'down' && doesFocusableExist('HERO_SPOTLIGHT')) {
         setFocus('HERO_SPOTLIGHT')
@@ -492,16 +541,16 @@ const RootLayout = () => {
           </div>
           <div className="h-full pr-6 flex items-center justify-end gap-3">
             {activeProfile && (
-              <HeaderNavButton
-                to="/profiles"
+              <HeaderProfileButton
                 focusKey="NAV_PROFILE"
+                onClick={() => setProfileMenuOpen(true)}
                 className="h-10 px-3.5 gap-2 rounded-full bg-muted/80 border border-white/10"
               >
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-foreground text-xs font-bold border border-white/10">
                   {activeProfile.name ? activeProfile.name[0].toUpperCase() : 'P'}
                 </span>
                 <span className="text-sm font-medium">{activeProfile.name}</span>
-              </HeaderNavButton>
+              </HeaderProfileButton>
             )}
           </div>
         </FocusContext.Provider>
@@ -513,6 +562,13 @@ const RootLayout = () => {
         )}
       />
       <Outlet />
+      <ProfileMenuDialog
+        open={profileMenuOpen}
+        onOpenChange={setProfileMenuOpen}
+        profileName={activeProfile?.name}
+        onSwitchProfile={() => void navigate({ to: '/profiles' })}
+        onSignOut={() => void logout()}
+      />
       {isWebOS() && <ExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />}
     </>
   )
