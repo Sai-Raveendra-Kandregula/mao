@@ -1,6 +1,6 @@
 import { createRootRouteWithContext, Outlet, useMatchRoute, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
 // import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-import { PawPrintIcon } from 'lucide-react'
+import { PawPrintIcon, Search } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import { useHeaderContext } from '../context/header'
 import { cn } from 'cn'
@@ -48,9 +48,19 @@ function HeaderNavButton({
     focusKey,
     forceFocus,
     onArrowPress: (direction) => {
-      if (direction === 'down' && doesFocusableExist('HERO_SPOTLIGHT')) {
-        void setFocus('HERO_SPOTLIGHT')
-        return false
+      if (direction === 'down') {
+        if (doesFocusableExist('HERO_SPOTLIGHT')) {
+          void setFocus('HERO_SPOTLIGHT')
+          return false
+        }
+        if (doesFocusableExist('SEARCH_KEY_A')) {
+          void setFocus('SEARCH_KEY_A')
+          return false
+        }
+        if (doesFocusableExist('SEARCH_INPUT')) {
+          void setFocus('SEARCH_INPUT')
+          return false
+        }
       }
       return true
     },
@@ -304,9 +314,11 @@ const RootLayout = () => {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const cleanPath = pathname.replace(/\/+$/, '') || '/'
 
-  const preferredNavKey = cleanPath.startsWith('/settings') && showManage
-    ? 'NAV_MANAGE'
-    : 'NAV_HOME'
+  const preferredNavKey = cleanPath.startsWith('/search')
+    ? 'NAV_SEARCH'
+    : cleanPath.startsWith('/settings') && showManage
+      ? 'NAV_MANAGE'
+      : 'NAV_HOME'
 
   const { ref: headerFocusRef, focusKey: headerFocusKey } = useFocusable({
     focusKey: 'NAV_HEADER',
@@ -458,6 +470,10 @@ const RootLayout = () => {
           >
             <HeaderNavButton to="/" focusKey="NAV_HOME">
               Home
+            </HeaderNavButton>
+            <HeaderNavButton to="/search" focusKey="NAV_SEARCH">
+              <Search className="size-4" />
+              <span>Search</span>
             </HeaderNavButton>
             {showManage && (
               <HeaderNavButton

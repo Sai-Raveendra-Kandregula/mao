@@ -15,6 +15,7 @@ import { Route as HomeIndexRouteImport } from './routes/_home/index'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthSetupRouteImport } from './routes/auth/setup'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
+import { Route as SearchIndexRouteImport } from './routes/search/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 
 const HomeRoute = HomeRouteImport.update({
@@ -46,6 +47,11 @@ const ProfilesIndexRoute = ProfilesIndexRouteImport.update({
   path: '/profiles/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SearchIndexRoute = SearchIndexRouteImport.update({
+  id: '/search/',
+  path: '/search/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsIndexRoute = SettingsIndexRouteImport.update({
   id: '/settings/',
   path: '/settings/',
@@ -58,6 +64,7 @@ export interface FileRoutesByFullPath {
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/profiles/': typeof ProfilesIndexRoute
+  '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -66,6 +73,7 @@ export interface FileRoutesByTo {
   '/auth/setup': typeof AuthSetupRoute
   '/': typeof HomeIndexRoute
   '/profiles': typeof ProfilesIndexRoute
+  '/search': typeof SearchIndexRoute
   '/settings': typeof SettingsIndexRoute
 }
 export interface FileRoutesById {
@@ -76,14 +84,28 @@ export interface FileRoutesById {
   '/auth/setup': typeof AuthSetupRoute
   '/_home/': typeof HomeIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
+  '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/play' | '/auth/login' | '/auth/setup' | '/profiles/' | '/settings/'
+    | '/'
+    | '/play'
+    | '/auth/login'
+    | '/auth/setup'
+    | '/profiles/'
+    | '/search/'
+    | '/settings/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/play' | '/auth/login' | '/auth/setup' | '/' | '/profiles' | '/settings'
+  to:
+    | '/play'
+    | '/auth/login'
+    | '/auth/setup'
+    | '/'
+    | '/profiles'
+    | '/search'
+    | '/settings'
   id:
     | '__root__'
     | '/_home'
@@ -92,6 +114,7 @@ export interface FileRouteTypes {
     | '/auth/setup'
     | '/_home/'
     | '/profiles/'
+    | '/search/'
     | '/settings/'
   fileRoutesById: FileRoutesById
 }
@@ -101,6 +124,7 @@ export interface RootRouteChildren {
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSetupRoute: typeof AuthSetupRoute
   ProfilesIndexRoute: typeof ProfilesIndexRoute
+  SearchIndexRoute: typeof SearchIndexRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
 }
 
@@ -148,6 +172,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfilesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/search/': {
+      id: '/search/'
+      path: '/search'
+      fullPath: '/search/'
+      preLoaderRoute: typeof SearchIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/': {
       id: '/settings/'
       path: '/settings'
@@ -174,6 +205,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthLoginRoute: AuthLoginRoute,
   AuthSetupRoute: AuthSetupRoute,
   ProfilesIndexRoute: ProfilesIndexRoute,
+  SearchIndexRoute: SearchIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
 }
 export const routeTree = rootRouteImport
