@@ -55,13 +55,25 @@ type RawMovieDetail struct {
 	Status           string               `json:"status"`
 	VoteAverage      float64              `json:"vote_average"`
 	VoteCount        int                  `json:"vote_count"`
-	PosterPath       string               `json:"poster_path"`
+	PosterPath          string `json:"poster_path"`
+	BelongsToCollection *struct {
+		ID           int    `json:"id"`
+		Name         string `json:"name"`
+		PosterPath   string `json:"poster_path"`
+		BackdropPath string `json:"backdrop_path"`
+	} `json:"belongs_to_collection"`
 	BackdropPath     string               `json:"backdrop_path"`
 	OriginalLanguage string               `json:"original_language"`
 	Genres           []struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
 	} `json:"genres"`
+	Keywords *struct {
+		Keywords []struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"keywords"`
+	} `json:"keywords"`
 	ReleaseDates ReleaseDatesResponse `json:"release_dates"`
 }
 
@@ -110,8 +122,8 @@ type MovieFetchResult struct {
 }
 
 func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFetchResult, error) {
-	// 1. Fetch details + release dates
-	detailsURL := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?append_to_response=release_dates", movieID)
+	// 1. Fetch details + release dates + keywords
+	detailsURL := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?append_to_response=release_dates,keywords", movieID)
 	var detail RawMovieDetail
 	if err := c.get(ctx, detailsURL, &detail); err != nil {
 		return nil, fmt.Errorf("failed to fetch movie details from TMDB: %w", err)
@@ -131,24 +143,29 @@ func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFet
 		return nil, fmt.Errorf("failed to fetch images from TMDB: %w", err)
 	}
 
-	// Pick the best logo (prioritize original language, then english, then first available)
-	var selectedLogoPath string
-	for _, logo := range images.Logos {
-		if logo.Iso6391 != nil && strings.EqualFold(*logo.Iso6391, detail.OriginalLanguage) {
-			selectedLogoPath = logo.FilePath
-			break
-		}
-	}
-	if selectedLogoPath == "" {
+	// Pick the best logo (prioritize original language, then english, then first available; prefer raster over SVG within each tier)
+	pickLogo := func(lang string) string {
+		var svgFallback string
 		for _, logo := range images.Logos {
-			if logo.Iso6391 != nil && strings.EqualFold(*logo.Iso6391, "en") {
-				selectedLogoPath = logo.FilePath
-				break
+			if lang != "" && (logo.Iso6391 == nil || !strings.EqualFold(*logo.Iso6391, lang)) {
+				continue
+			}
+			if !strings.HasSuffix(strings.ToLower(logo.FilePath), ".svg") {
+				return logo.FilePath
+			}
+			if svgFallback == "" {
+				svgFallback = logo.FilePath
 			}
 		}
+		return svgFallback
 	}
-	if selectedLogoPath == "" && len(images.Logos) > 0 {
-		selectedLogoPath = images.Logos[0].FilePath
+
+	selectedLogoPath := pickLogo(detail.OriginalLanguage)
+	if selectedLogoPath == "" {
+		selectedLogoPath = pickLogo("en")
+	}
+	if selectedLogoPath == "" {
+		selectedLogoPath = pickLogo("")
 	}
 
 	return &MovieFetchResult{
@@ -157,6 +174,25 @@ func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFet
 		Images:   images,
 		LogoPath: selectedLogoPath,
 	}, nil
+}
+
+// FetchMovieKeywordsAndLanguage fetches only the TMDB keywords and original language for a movie.
+func (c *Client) FetchMovieKeywordsAndLanguage(ctx context.Context, movieID int) ([]string, string, error) {
+	url := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?append_to_response=keywords", movieID)
+	var detail RawMovieDetail
+	if err := c.get(ctx, url, &detail); err != nil {
+		return nil, "", err
+	}
+	keywords := make([]string, 0)
+	if detail.Keywords != nil {
+		for _, kw := range detail.Keywords.Keywords {
+			name := strings.TrimSpace(kw.Name)
+			if name != "" {
+				keywords = append(keywords, name)
+			}
+		}
+	}
+	return keywords, detail.OriginalLanguage, nil
 }
 
 func (c *Client) get(ctx context.Context, url string, target interface{}) error {

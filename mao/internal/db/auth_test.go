@@ -135,3 +135,59 @@ func TestAuthAndProfiles(t *testing.T) {
 		t.Fatalf("Expected 1 watch progress item, got %d", len(wpList))
 	}
 }
+
+func TestListMoviesForRecommendationAndWatchStats(t *testing.T) {
+	database, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open in-memory db: %v", err)
+	}
+	defer database.Close()
+
+	ctx := context.Background()
+	_, adminProfile, err := database.CreateAdminSetup(ctx, "TestServer", "admin", "hash", "Owner", nil)
+	if err != nil {
+		t.Fatalf("CreateAdminSetup failed: %v", err)
+	}
+	otherProfile, err := database.CreateProfile(ctx, "Guest", "#000000", "user", false, nil)
+	if err != nil {
+		t.Fatalf("CreateProfile failed: %v", err)
+	}
+
+	_ = database.SaveMovie(ctx, 1, map[string]interface{}{
+		"id":           1,
+		"title":        "Sci-Fi One",
+		"release_date": "2022-01-01",
+		"vote_average": 8.0,
+		"genres":       []map[string]interface{}{{"id": 878, "name": "Science Fiction"}},
+		"crew":         []map[string]interface{}{{"id": 10, "name": "Director X", "job": "Director"}},
+		"cast":         []map[string]interface{}{{"id": 20, "name": "Actor Y"}},
+	})
+	colID, err := database.UpsertTMDBCollection(ctx, 999, "Test Collection", "", "", "")
+	if err != nil {
+		t.Fatalf("UpsertCollection failed: %v", err)
+	}
+	if err := database.AddMovieToCollection(ctx, 1, colID, 0); err != nil {
+		t.Fatalf("AddMovieToCollection failed: %v", err)
+	}
+
+	recs, err := database.ListMoviesForRecommendation(ctx)
+	if err != nil {
+		t.Fatalf("ListMoviesForRecommendation failed: %v", err)
+	}
+	if len(recs) != 1 || recs[0].CollectionID == nil || *recs[0].CollectionID != colID || len(recs[0].Genres) != 1 {
+		t.Fatalf("unexpected recommendation row: %+v", recs)
+	}
+
+	if err := database.SaveWatchProgress(ctx, adminProfile.ID, 1, nil, nil, nil, 1000, 1000, true); err != nil {
+		t.Fatalf("SaveWatchProgress failed: %v", err)
+	}
+
+	adminStats, err := database.ListProfileWatchStats(ctx, adminProfile.ID)
+	if err != nil || len(adminStats) != 1 || adminStats[0].CompletedCount != 1 {
+		t.Fatalf("unexpected admin stats: %+v, err=%v", adminStats, err)
+	}
+	guestStats, err := database.ListProfileWatchStats(ctx, otherProfile.ID)
+	if err != nil || len(guestStats) != 0 {
+		t.Fatalf("expected 0 stats for guest profile, got %+v, err=%v", guestStats, err)
+	}
+}

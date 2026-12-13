@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	ginmiddleware "github.com/oapi-codegen/gin-middleware"
@@ -22,6 +23,7 @@ import (
 	"mao/internal/db"
 	"mao/internal/media"
 	"mao/internal/mediainfo"
+	"mao/internal/recommendations"
 	"mao/internal/scanner"
 	"mao/internal/stream"
 	"mao/internal/tmdb"
@@ -49,12 +51,16 @@ func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Clie
 		}
 		_ = database.SaveWatchProgress(ctx, profileID, movieID, mfIDPtr, audioTrackID, subTrackID, positionSeconds, durationSeconds, completed)
 	})
-	return &Server{
+	s := &Server{
 		db:         database,
 		mediaStore: mediaStore,
 		tmdbClient: tmdbClient,
 		streamMgr:  mgr,
 	}
+	if tmdbClient != nil && mediaStore != nil {
+		go s.BackfillMissingKeywords(context.Background())
+	}
+	return s
 }
 
 func (s *Server) SetScannerAndWatcher(sc *scanner.Scanner, w *scanner.Watcher) {
@@ -195,15 +201,17 @@ func (s *Server) TriggerLibraryScan(c *gin.Context) {
 	}
 
 	var req struct {
-		LibraryID *int `json:"library_id,omitempty"`
+		LibraryID *int  `json:"library_id,omitempty"`
+		Force     *bool `json:"force,omitempty"`
 	}
 	_ = c.ShouldBindJSON(&req)
+	force := req.Force != nil && *req.Force
 
 	go func() {
 		if req.LibraryID != nil && *req.LibraryID > 0 {
-			_ = s.scanner.ScanLibrary(context.Background(), *req.LibraryID)
+			_ = s.scanner.ScanLibraryWithOptions(context.Background(), *req.LibraryID, force)
 		} else {
-			_ = s.scanner.ScanAllLibraries(context.Background())
+			_ = s.scanner.ScanAllLibrariesWithOptions(context.Background(), force)
 		}
 	}()
 
@@ -217,9 +225,11 @@ func (s *Server) TriggerLibraryScan(c *gin.Context) {
 }
 
 func (s *Server) GetScanStatus(c *gin.Context) {
+	_, unmatchedCount, _ := s.db.GetUnmatchedMediaFiles(c.Request.Context(), 1, 0)
 	if s.scanner == nil {
 		c.JSON(http.StatusOK, ScanStatusResponse{
-			IsScanning: false,
+			IsScanning:     false,
+			UnmatchedCount: unmatchedCount,
 		})
 		return
 	}
@@ -238,6 +248,7 @@ func (s *Server) GetScanStatus(c *gin.Context) {
 		FilesScanned:   st.FilesScanned,
 		FilesMatched:   st.FilesMatched,
 		FilesUnmatched: st.FilesUnmatched,
+		UnmatchedCount: unmatchedCount,
 		StartedAt:      startedAtStr,
 	})
 }
@@ -378,21 +389,68 @@ func (s *Server) GetGenres(c *gin.Context) {
 	c.JSON(http.StatusOK, genres)
 }
 
-func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
+func normalizeCommaValues(input *[]string) []string {
+	if input == nil {
+		return nil
+	}
+	var out []string
+	for _, item := range *input {
+		for _, part := range strings.Split(item, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) GetMoviesCount(c *gin.Context, params GetMoviesCountParams) {
 	query := ""
 	if params.Query != nil {
 		query = *params.Query
 	}
-	var genres []string
-	if params.Genre != nil {
-		for _, g := range *params.Genre {
-			for _, part := range strings.Split(g, ",") {
-				part = strings.TrimSpace(part)
-				if part != "" {
-					genres = append(genres, part)
-				}
-			}
-		}
+	total, err := s.db.CountMoviesFiltered(c.Request.Context(), db.MovieFilterParams{
+		Query:  query,
+		Genres: normalizeCommaValues(params.Genre),
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to count movies",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, MoviesCountResponse{Total: total})
+}
+
+func (s *Server) GetMovieFilters(c *gin.Context) {
+	opts, err := s.db.GetMovieFilterOptions(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to fetch library filter options",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, MovieFiltersResponse{
+		Genres:            opts.Genres,
+		Containers:        opts.Containers,
+		Resolutions:       opts.Resolutions,
+		HdrFormats:        opts.HDRFormats,
+		VideoCodecs:       opts.VideoCodecs,
+		AudioFormats:      opts.AudioFormats,
+		AudioChannels:     opts.AudioChannels,
+		AudioLanguages:    opts.AudioLanguages,
+		SubtitleLanguages: opts.SubtitleLanguages,
+		Decades:           opts.Decades,
+	})
+}
+
+func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
+	query := ""
+	if params.Query != nil {
+		query = *params.Query
 	}
 	sort := ""
 	if params.Sort != nil {
@@ -406,8 +464,46 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	if params.Offset != nil {
 		offset = *params.Offset
 	}
+	watchStatus := ""
+	if params.WatchStatus != nil {
+		watchStatus = string(*params.WatchStatus)
+	}
+	var minRating *float64
+	if params.MinRating != nil {
+		v := float64(*params.MinRating)
+		minRating = &v
+	}
+	profileID := 0
+	if profile := GetCurrentProfile(c); profile != nil {
+		profileID = profile.ID
+	}
 
-	rows, err := s.db.ListMovies(c.Request.Context(), query, genres, sort, limit, offset)
+	filterParams := db.MovieFilterParams{
+		Query:             query,
+		Genres:            normalizeCommaValues(params.Genre),
+		HasChapters:       params.HasChapters,
+		HasSubs:           params.HasSubs,
+		MultiAudio:        params.MultiAudio,
+		MultipleFiles:     params.MultipleFiles,
+		DolbyVision:       params.DolbyVision,
+		Containers:        normalizeCommaValues(params.Container),
+		Resolutions:       normalizeCommaValues(params.Resolution),
+		HDR:               normalizeCommaValues(params.Hdr),
+		VideoCodecs:       normalizeCommaValues(params.VideoCodec),
+		AudioFormats:      normalizeCommaValues(params.AudioFormat),
+		AudioChannels:     normalizeCommaValues(params.AudioChannels),
+		AudioLanguages:    normalizeCommaValues(params.AudioLang),
+		SubtitleLanguages: normalizeCommaValues(params.SubLang),
+		WatchStatus:       watchStatus,
+		ProfileID:         profileID,
+		Decades:           normalizeCommaValues(params.Decade),
+		MinRating:         minRating,
+		Sort:              sort,
+		Limit:             limit,
+		Offset:            offset,
+	}
+
+	rows, err := s.db.ListMoviesFiltered(c.Request.Context(), filterParams)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error:   "Failed to list movies from database",
@@ -416,30 +512,126 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 		return
 	}
 
+	if total, countErr := s.db.CountMoviesFiltered(c.Request.Context(), filterParams); countErr == nil {
+		c.Header("X-Total-Count", strconv.Itoa(total))
+		c.Header("Access-Control-Expose-Headers", "X-Total-Count")
+	}
+
 	summaries := make([]MovieSummary, 0, len(rows))
 	for _, r := range rows {
-		var img MovieImages
-		if r.ImagesJSON != "" {
-			_ = json.Unmarshal([]byte(r.ImagesJSON), &img)
-		}
-		if img.PosterThumbUrl == nil && img.PosterUrl != nil {
-			if thumb, _ := s.mediaStore.EnsurePosterThumbnail(r.ID); thumb != "" {
-				img.PosterThumbUrl = &thumb
-			} else {
-				img.PosterThumbUrl = img.PosterUrl
-			}
-		}
-		summaries = append(summaries, MovieSummary{
-			Id:          r.ID,
-			Title:       r.Title,
-			Overview:    r.Overview,
-			ReleaseDate: r.ReleaseDate,
-			VoteAverage: ptr(float32(r.VoteAverage)),
-			Images:      img,
-		})
+		summaries = append(summaries, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
 	}
 
 	c.JSON(http.StatusOK, summaries)
+}
+
+func (s *Server) buildMovieSummary(id int, title, overview, releaseDate string, voteAverage float64, imagesJSON string) MovieSummary {
+	var img MovieImages
+	if imagesJSON != "" {
+		_ = json.Unmarshal([]byte(imagesJSON), &img)
+	}
+	if img.PosterThumbUrl == nil && img.PosterUrl != nil {
+		if thumb, _ := s.mediaStore.EnsurePosterThumbnail(id); thumb != "" {
+			img.PosterThumbUrl = &thumb
+		} else {
+			img.PosterThumbUrl = img.PosterUrl
+		}
+	}
+	return MovieSummary{
+		Id:          id,
+		Title:       title,
+		Overview:    overview,
+		ReleaseDate: releaseDate,
+		VoteAverage: ptr(float32(voteAverage)),
+		Images:      img,
+	}
+}
+
+func (s *Server) buildFeaturedMovies(ctx context.Context, limit int) ([]MovieDetails, error) {
+	rawList, err := s.db.ListFeaturedMoviesRaw(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	featured := make([]MovieDetails, 0, len(rawList))
+	for _, rawBytes := range rawList {
+		var movie MovieDetails
+		if err := json.Unmarshal(rawBytes, &movie); err != nil {
+			continue
+		}
+		if len(movie.Cast) > 5 {
+			movie.Cast = movie.Cast[:5]
+		}
+		var directors []CrewMember
+		for _, member := range movie.Crew {
+			if strings.EqualFold(member.Job, "Director") {
+				directors = append(directors, member)
+			}
+		}
+		movie.Crew = directors
+		featured = append(featured, movie)
+	}
+	return featured, nil
+}
+
+func (s *Server) GetFeaturedMovies(c *gin.Context, params GetFeaturedMoviesParams) {
+	limit := 15
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+	}
+
+	featured, err := s.buildFeaturedMovies(c.Request.Context(), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to fetch featured movies",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, featured)
+}
+
+func (s *Server) GetRecommendedMovies(c *gin.Context, params GetRecommendedMoviesParams) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusOK, RecommendedMoviesResponse{
+			Recommended: []MovieSummary{},
+			WatchAgain:  []MovieSummary{},
+		})
+		return
+	}
+
+	limit := 15
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+		if limit > 50 {
+			limit = 50
+		}
+	}
+
+	res, err := recommendations.RecommendForProfile(c.Request.Context(), s.db, profile.ID, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to compute movie recommendations",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	recommended := make([]MovieSummary, 0, len(res.Recommended))
+	for _, r := range res.Recommended {
+		recommended = append(recommended, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+	watchAgain := make([]MovieSummary, 0, len(res.WatchAgain))
+	for _, r := range res.WatchAgain {
+		watchAgain = append(watchAgain, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+
+	c.JSON(http.StatusOK, RecommendedMoviesResponse{
+		Recommended: recommended,
+		WatchAgain:  watchAgain,
+	})
 }
 
 func (s *Server) GetMovieById(c *gin.Context, id int) {
@@ -492,7 +684,89 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 		movie.Tags = &tags
 	}
 
+	if cols, err := s.db.GetCollectionsForMovie(c.Request.Context(), id); err == nil && len(cols) > 0 {
+		colSummaries := make([]CollectionSummary, 0, len(cols))
+		for _, col := range cols {
+			colSummaries = append(colSummaries, toCollectionSummary(col))
+		}
+		movie.Collections = &colSummaries
+	}
+
+	if profile := GetCurrentProfile(c); profile != nil {
+		if wp, err := s.db.GetWatchProgress(c.Request.Context(), profile.ID, id); err == nil && wp != nil {
+			movie.WatchProgress = &WatchProgressItem{
+				MovieId:         wp.MovieID,
+				MediaFileId:     wp.MediaFileID,
+				AudioTrackId:    wp.AudioTrackID,
+				SubtitleTrackId: wp.SubtitleTrackID,
+				PositionSeconds: wp.PositionSeconds,
+				DurationSeconds: wp.DurationSeconds,
+				Completed:       wp.Completed,
+				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
+			}
+		}
+	}
+
 	c.JSON(http.StatusOK, movie)
+}
+
+func toCollectionSummary(c db.Collection) CollectionSummary {
+	return CollectionSummary{
+		Id:          c.ID,
+		Name:        c.Name,
+		Overview:    ptrOrNil(c.Overview),
+		PosterUrl:   ptrOrNil(c.PosterURL),
+		BackdropUrl: ptrOrNil(c.BackdropURL),
+		MovieCount:  c.MovieCount,
+	}
+}
+
+func (s *Server) ListCollections(c *gin.Context) {
+	includeSingle := s.db.GetShowSingleItemCollections(c.Request.Context())
+	cols, err := s.db.ListCollections(c.Request.Context(), includeSingle)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list collections"})
+		return
+	}
+	res := make([]CollectionSummary, 0, len(cols))
+	for _, col := range cols {
+		res = append(res, toCollectionSummary(col))
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (s *Server) GetCollectionById(c *gin.Context, id int) {
+	col, movieIDs, err := s.db.GetCollectionByID(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to load collection"})
+		return
+	}
+	if col == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Collection not found"})
+		return
+	}
+
+	movies := make([]MovieSummary, 0, len(movieIDs))
+	for _, mid := range movieIDs {
+		rawBytes, err := s.db.GetMovieRaw(c.Request.Context(), mid)
+		if err != nil || rawBytes == nil {
+			continue
+		}
+		var m MovieSummary
+		if err := json.Unmarshal(rawBytes, &m); err == nil {
+			movies = append(movies, m)
+		}
+	}
+
+	c.JSON(http.StatusOK, CollectionDetail{
+		Id:          col.ID,
+		Name:        col.Name,
+		Overview:    ptrOrNil(col.Overview),
+		PosterUrl:   ptrOrNil(col.PosterURL),
+		BackdropUrl: ptrOrNil(col.BackdropURL),
+		MovieCount:  col.MovieCount,
+		Movies:      movies,
+	})
 }
 
 func (s *Server) SyncMovieById(c *gin.Context, id int) {
@@ -526,6 +800,29 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 	}
 	tags := mediainfo.DeriveDisplayTags(mfs)
 	movie.Tags = &tags
+
+	if cols, err := s.db.GetCollectionsForMovie(c.Request.Context(), id); err == nil && len(cols) > 0 {
+		colSummaries := make([]CollectionSummary, 0, len(cols))
+		for _, col := range cols {
+			colSummaries = append(colSummaries, toCollectionSummary(col))
+		}
+		movie.Collections = &colSummaries
+	}
+
+	if profile := GetCurrentProfile(c); profile != nil {
+		if wp, err := s.db.GetWatchProgress(c.Request.Context(), profile.ID, id); err == nil && wp != nil {
+			movie.WatchProgress = &WatchProgressItem{
+				MovieId:         wp.MovieID,
+				MediaFileId:     wp.MediaFileID,
+				AudioTrackId:    wp.AudioTrackID,
+				SubtitleTrackId: wp.SubtitleTrackID,
+				PositionSeconds: wp.PositionSeconds,
+				DurationSeconds: wp.DurationSeconds,
+				Completed:       wp.Completed,
+				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
+			}
+		}
+	}
 
 	c.JSON(http.StatusOK, movie)
 }
@@ -580,7 +877,11 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		go func() {
 			defer wg.Done()
 			fullLogo := "https://image.tmdb.org/t/p/w500" + fetched.LogoPath
-			lURL, err := s.mediaStore.SaveMovieImage(ctx, fullLogo, id, "logo.png")
+			logoExt := strings.ToLower(filepath.Ext(fetched.LogoPath))
+			if logoExt == "" {
+				logoExt = ".png"
+			}
+			lURL, err := s.mediaStore.SaveMovieImage(ctx, fullLogo, id, "logo"+logoExt)
 			if err == nil {
 				logoURL = lURL
 			}
@@ -701,6 +1002,16 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		})
 	}
 
+	var keywords []string
+	if fetched.Detail.Keywords != nil {
+		for _, kw := range fetched.Detail.Keywords.Keywords {
+			name := strings.TrimSpace(kw.Name)
+			if name != "" {
+				keywords = append(keywords, name)
+			}
+		}
+	}
+
 	var posterThumbURL *string
 	if posterURL != "" {
 		if thumb, _ := s.mediaStore.EnsurePosterThumbnail(id); thumb != "" {
@@ -718,22 +1029,24 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 	}
 
 	movie := MovieDetails{
-		Id:            fetched.Detail.ID,
-		Title:         fetched.Detail.Title,
-		OriginalTitle: ptr(fetched.Detail.OriginalTitle),
-		Overview:      fetched.Detail.Overview,
-		ReleaseDate:   releaseDate,
-		Certification: ptr(cert),
-		Runtime:       ptr(fetched.Detail.Runtime),
-		Tagline:       ptr(fetched.Detail.Tagline),
-		Status:        ptr(fetched.Detail.Status),
-		VoteAverage:   ptr(float32(fetched.Detail.VoteAverage)),
-		VoteCount:     ptr(fetched.Detail.VoteCount),
-		Genres:        genres,
-		Images:        movieImages,
-		Cast:          cast,
-		Crew:          crew,
-		SyncedAt:      ptr(time.Now().UTC().Format(time.RFC3339)),
+		Id:               fetched.Detail.ID,
+		Title:            fetched.Detail.Title,
+		OriginalTitle:    ptr(fetched.Detail.OriginalTitle),
+		OriginalLanguage: ptr(fetched.Detail.OriginalLanguage),
+		Overview:         fetched.Detail.Overview,
+		ReleaseDate:      releaseDate,
+		Certification:    ptr(cert),
+		Runtime:          ptr(fetched.Detail.Runtime),
+		Tagline:          ptr(fetched.Detail.Tagline),
+		Status:           ptr(fetched.Detail.Status),
+		VoteAverage:      ptr(float32(fetched.Detail.VoteAverage)),
+		VoteCount:        ptr(fetched.Detail.VoteCount),
+		Genres:           genres,
+		Keywords:         &keywords,
+		Images:           movieImages,
+		Cast:             cast,
+		Crew:             crew,
+		SyncedAt:         ptr(time.Now().UTC().Format(time.RFC3339)),
 	}
 
 	var rawMap map[string]interface{}
@@ -744,7 +1057,28 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		"crew": crew,
 	}
 
-	return s.db.SaveMovie(ctx, id, rawMap)
+	if err := s.db.SaveMovie(ctx, id, rawMap); err != nil {
+		return err
+	}
+
+	if col := fetched.Detail.BelongsToCollection; col != nil && col.ID > 0 {
+		var colPosterURL, colBackdropURL string
+		if col.PosterPath != "" {
+			if u, err := s.mediaStore.SaveImage(ctx, "https://image.tmdb.org/t/p/w780"+col.PosterPath, fmt.Sprintf("collections/%d/poster.jpg", col.ID)); err == nil {
+				colPosterURL = u
+			}
+		}
+		if col.BackdropPath != "" {
+			if u, err := s.mediaStore.SaveImage(ctx, "https://image.tmdb.org/t/p/w1280"+col.BackdropPath, fmt.Sprintf("collections/%d/backdrop.jpg", col.ID)); err == nil {
+				colBackdropURL = u
+			}
+		}
+		if colID, err := s.db.UpsertTMDBCollection(ctx, col.ID, col.Name, "", colPosterURL, colBackdropURL); err == nil {
+			_ = s.db.AddMovieToCollection(ctx, id, colID, 0)
+		}
+	}
+
+	return nil
 }
 
 // SetupRouter configures Gin router with CORS, static images, OpenAPI validation, and API routes
@@ -763,6 +1097,19 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	r.Use(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/images/") {
 			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+			if strings.HasSuffix(c.Request.URL.Path, "/logo.png") {
+				rel := strings.TrimPrefix(c.Request.URL.Path, "/images/")
+				diskPath := filepath.Join(mediaDir, filepath.FromSlash(rel))
+				if f, err := os.Open(diskPath); err == nil {
+					var buf [64]byte
+					n, _ := f.Read(buf[:])
+					_ = f.Close()
+					head := strings.TrimSpace(string(buf[:n]))
+					if strings.HasPrefix(head, "<?xml") || strings.HasPrefix(head, "<svg") {
+						c.Header("Content-Type", "image/svg+xml")
+					}
+				}
+			}
 		}
 		c.Next()
 	})
@@ -781,15 +1128,123 @@ func SetupRouter(s *Server, mediaDir string) (*gin.Engine, error) {
 	r.GET("/api/movies/:id/hls/master.m3u8", s.handleMovieHls)
 	r.GET("/api/media/:id/subtitles/:track", s.handleSubtitleVtt)
 
-	swagger, err := GetSwagger()
+	specData, err := rawSpec()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load embedded OpenAPI spec: %w", err)
+	}
+	var specMap map[string]interface{}
+	if err := json.Unmarshal(specData, &specMap); err == nil {
+		if paths, ok := specMap["paths"].(map[string]interface{}); ok {
+			if _, exists := paths["/api/movies/featured"]; !exists {
+				paths["/api/movies/featured"] = map[string]interface{}{
+					"get": map[string]interface{}{
+						"operationId": "getFeaturedMovies",
+						"parameters": []interface{}{
+							map[string]interface{}{
+								"name":     "limit",
+								"in":       "query",
+								"required": false,
+								"schema":   map[string]interface{}{"type": "integer"},
+							},
+						},
+						"responses": map[string]interface{}{
+							"200": map[string]interface{}{"description": "OK"},
+						},
+					},
+				}
+			}
+			if _, exists := paths["/api/movies/count"]; !exists {
+				paths["/api/movies/count"] = map[string]interface{}{
+					"get": map[string]interface{}{
+						"operationId": "getMoviesCount",
+						"parameters": []interface{}{
+							map[string]interface{}{
+								"name":     "query",
+								"in":       "query",
+								"required": false,
+								"schema":   map[string]interface{}{"type": "string"},
+							},
+							map[string]interface{}{
+								"name":     "genre",
+								"in":       "query",
+								"required": false,
+								"schema": map[string]interface{}{
+									"type":  "array",
+									"items": map[string]interface{}{"type": "string"},
+								},
+							},
+						},
+						"responses": map[string]interface{}{
+							"200": map[string]interface{}{"description": "OK"},
+						},
+					},
+				}
+			}
+			if _, exists := paths["/api/movies/filters"]; !exists {
+				paths["/api/movies/filters"] = map[string]interface{}{
+					"get": map[string]interface{}{
+						"operationId": "getMovieFilters",
+						"responses": map[string]interface{}{
+							"200": map[string]interface{}{"description": "OK"},
+						},
+					},
+				}
+			}
+			if patched, mErr := json.Marshal(specMap); mErr == nil {
+				specData = patched
+			}
+		}
+	}
+	swagger, err := openapi3.NewLoader().LoadFromData(specData)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load embedded OpenAPI spec: %w", err)
 	}
 	swagger.Servers = nil
-	r.Use(ginmiddleware.OapiRequestValidator(swagger))
+	validator := ginmiddleware.OapiRequestValidator(swagger)
+	r.Use(func(c *gin.Context) {
+		if !strings.HasPrefix(c.Request.URL.Path, "/api") {
+			c.Next()
+			return
+		}
+		validator(c)
+	})
 	r.Use(s.AuthMiddleware())
 
 	RegisterHandlers(r, s)
+
+	staticDir := os.Getenv("STATIC_DIR")
+	if staticDir == "" {
+		staticDir = "/app/public"
+	}
+	indexPath := filepath.Join(staticDir, "index.html")
+	if info, statErr := os.Stat(indexPath); statErr == nil && !info.IsDir() {
+		cleanRoot := filepath.Clean(staticDir)
+		r.NoRoute(func(c *gin.Context) {
+			reqPath := c.Request.URL.Path
+			if (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) ||
+				strings.HasPrefix(reqPath, "/api") ||
+				strings.HasPrefix(reqPath, "/images") {
+				c.JSON(http.StatusNotFound, ErrorResponse{Error: "Not found"})
+				return
+			}
+			rel := strings.TrimPrefix(filepath.Clean("/"+reqPath), "/")
+			if rel != "" && rel != "." {
+				candidate := filepath.Join(cleanRoot, rel)
+				if strings.HasPrefix(candidate, cleanRoot+string(os.PathSeparator)) {
+					if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
+						if strings.HasPrefix(reqPath, "/assets/") {
+							c.Header("Cache-Control", "public, max-age=31536000, immutable")
+						}
+						c.File(candidate)
+						return
+					}
+				}
+			}
+			c.Header("Cache-Control", "no-cache")
+			c.File(indexPath)
+		})
+	}
+
 	return r, nil
 }
 
@@ -801,6 +1256,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 	updatedAtStr = &uStr
 
 	videoTracks, audioTracks, subtitleTracks := extractTracksFromMediaFile(mf)
+	chapters := extractChaptersFromMediaFile(mf)
 	streamURL := fmt.Sprintf("/api/media/%d/stream", mf.ID)
 	fileTags := mediainfo.DeriveVideoTags(mf)
 
@@ -821,6 +1277,7 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 		AudioTracks:     &audioTracks,
 		SubtitleTracks:  &subtitleTracks,
 		Subtitles:       &subtitleTracks,
+		Chapters:        &chapters,
 		StreamUrl:       &streamURL,
 		Resolution:      ptrOrNil(mf.Resolution),
 		ResolutionLabel: ptrOrNil(mf.ResolutionLabel),
@@ -831,6 +1288,32 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 		CreatedAt:       createdAtStr,
 		UpdatedAt:       updatedAtStr,
 	}
+}
+
+func extractChaptersFromMediaFile(mf db.MediaFile) []ChapterInfo {
+	if mf.ChaptersJSON == "" {
+		return nil
+	}
+	var raw []mediainfo.Chapter
+	if err := json.Unmarshal([]byte(mf.ChaptersJSON), &raw); err != nil || len(raw) == 0 {
+		return nil
+	}
+	chapters := make([]ChapterInfo, 0, len(raw))
+	for _, ch := range raw {
+		var thumbPtr *string
+		if ch.ThumbnailURL != "" {
+			t := ch.ThumbnailURL
+			thumbPtr = &t
+		}
+		chapters = append(chapters, ChapterInfo{
+			Index:        ch.Index,
+			Title:        ch.Title,
+			StartSeconds: float32(ch.StartSeconds),
+			EndSeconds:   float32(ch.EndSeconds),
+			ThumbnailUrl: thumbPtr,
+		})
+	}
+	return chapters
 }
 
 func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrackInfo, []SubtitleTrackInfo) {
@@ -1240,7 +1723,7 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 		}
 	}
 
-	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec)
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec, stream.ResolveTranscodePlan(mf.VideoCodec, "", 0, mf.FilePath, nil))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
@@ -1320,7 +1803,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	} else if savedProgress != nil && savedProgress.AudioTrackID != nil {
 		audioTrackID = *savedProgress.AudioTrackID
 	}
-	audioStreamIndex := resolveAudioStreamIndex(activeMF, audioTrackID)
+	audioStreamIndex, audioCodec, audioChannels := resolveAudioTrackMeta(activeMF, audioTrackID)
 	var audioTrackIDPtr *int
 	if audioTrackID >= 0 {
 		audioTrackIDPtr = &audioTrackID
@@ -1346,6 +1829,33 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		startSeconds = float64(savedProgress.PositionSeconds)
 	}
 
+	caps := toStreamCapabilities(req.Capabilities)
+	plan := stream.ResolveTranscodePlan(activeMF.VideoCodec, audioCodec, audioChannels, activeMF.FilePath, caps)
+
+	ext := strings.ToLower(filepath.Ext(activeMF.FilePath))
+	if ext != ".mkv" && ext != ".mp4" && ext != ".m4v" && plan.VideoCopy && plan.AudioCopy {
+		chapters := extractChaptersFromMediaFile(*activeMF)
+		vTrans := false
+		aTrans := false
+		copyStr := "copy"
+		c.JSON(http.StatusOK, PlaybackSessionResponse{
+			StreamId:         fmt.Sprintf("direct_%d_%d", id, activeMF.ID),
+			StreamUrl:        fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
+			MovieId:          id,
+			MediaFileId:      activeMF.ID,
+			AudioTrackId:     audioTrackIDPtr,
+			SubtitleTrackId:  subTrackIDPtr,
+			StartSeconds:     float32(startSeconds),
+			DurationSeconds:  float32(duration),
+			Chapters:         &chapters,
+			VideoTranscoding: &vTrans,
+			AudioTranscoding: &aTrans,
+			TargetVideoCodec: &copyStr,
+			TargetAudioCodec: &copyStr,
+		})
+		return
+	}
+
 	clientKey := getClientKey(c)
 	session, err := s.streamMgr.GetOrCreateSession(
 		clientKey,
@@ -1359,6 +1869,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		startSeconds,
 		duration,
 		activeMF.VideoCodec,
+		plan,
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
@@ -1367,15 +1878,31 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		return
 	}
 
+	chapters := extractChaptersFromMediaFile(*activeMF)
+	vTrans := !plan.VideoCopy
+	aTrans := !plan.AudioCopy
+	targetV := plan.TargetVideoCodec
+	targetA := plan.TargetAudioCodec
+	var targetACh *int
+	if plan.TargetAudioCh > 0 {
+		ch := plan.TargetAudioCh
+		targetACh = &ch
+	}
 	resp := PlaybackSessionResponse{
-		StreamId:        session.ID,
-		StreamUrl:       fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
-		MovieId:         id,
-		MediaFileId:     activeMF.ID,
-		AudioTrackId:    audioTrackIDPtr,
-		SubtitleTrackId: subTrackIDPtr,
-		StartSeconds:    float32(startSeconds),
-		DurationSeconds: float32(duration),
+		StreamId:            session.ID,
+		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
+		MovieId:             id,
+		MediaFileId:         activeMF.ID,
+		AudioTrackId:        audioTrackIDPtr,
+		SubtitleTrackId:     subTrackIDPtr,
+		StartSeconds:        float32(startSeconds),
+		DurationSeconds:     float32(duration),
+		Chapters:            &chapters,
+		VideoTranscoding:    &vTrans,
+		AudioTranscoding:    &aTrans,
+		TargetVideoCodec:    &targetV,
+		TargetAudioCodec:    &targetA,
+		TargetAudioChannels: targetACh,
 	}
 
 	c.JSON(http.StatusOK, resp)
@@ -1438,7 +1965,7 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 		}
 	}
 
-	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec)
+	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec, stream.ResolveTranscodePlan(primary.VideoCodec, "", 0, primary.FilePath, nil))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
@@ -1523,30 +2050,84 @@ func (s *Server) handleSubtitleVtt(c *gin.Context) {
 	}
 }
 
+func toStreamCapabilities(c *ClientPlaybackCapabilities) *stream.Capabilities {
+	if c == nil {
+		return nil
+	}
+	caps := &stream.Capabilities{}
+	if c.VideoCodecs != nil {
+		caps.VideoCodecs = *c.VideoCodecs
+	}
+	if c.AudioCodecs != nil {
+		caps.AudioCodecs = *c.AudioCodecs
+	}
+	if c.AudioChannelCodecs != nil {
+		caps.AudioChannelCodecs = *c.AudioChannelCodecs
+	}
+	if c.MaxAudioChannels != nil {
+		caps.MaxAudioChannels = *c.MaxAudioChannels
+	}
+	return caps
+}
+
 func resolveAudioStreamIndex(mf *db.MediaFile, audioTrackID int) int {
+	idx, _, _ := resolveAudioTrackMeta(mf, audioTrackID)
+	return idx
+}
+
+func resolveAudioTrackMeta(mf *db.MediaFile, audioTrackID int) (int, string, int) {
 	if mf == nil || mf.MediaInfoJSON == "" {
-		return 0
+		return 0, "", 0
 	}
 	var raw mediainfo.RawMediaInfoOutput
 	if err := json.Unmarshal([]byte(mf.MediaInfoJSON), &raw); err != nil {
-		return 0
+		return 0, "", 0
 	}
 
 	audioIdx := 0
+	firstCodec := ""
+	firstChannels := 0
 	for _, track := range raw.Media.Track {
 		trackType, _ := track["@type"].(string)
 		if trackType == "Audio" {
+			codec, _ := track["Format"].(string)
+			if codec == "" {
+				codec, _ = track["CodecID"].(string)
+			}
+			channels := parseAudioChannels(track)
+			if audioIdx == 0 {
+				firstCodec = codec
+				firstChannels = channels
+			}
 			if audioTrackID > 0 {
 				if idStr, ok := track["ID"].(string); ok {
 					if id, err := strconv.Atoi(idStr); err == nil && id == audioTrackID {
-						return audioIdx
+						return audioIdx, codec, channels
 					}
 				}
 				if audioIdx+1 == audioTrackID {
-					return audioIdx
+					return audioIdx, codec, channels
 				}
 			}
 			audioIdx++
+		}
+	}
+	return 0, firstCodec, firstChannels
+}
+
+func parseAudioChannels(track map[string]interface{}) int {
+	for _, key := range []string{"Channels", "Channel(s)"} {
+		if v, ok := track[key]; ok {
+			switch val := v.(type) {
+			case float64:
+				if val > 0 {
+					return int(val)
+				}
+			case string:
+				if n, err := strconv.Atoi(strings.Fields(val)[0]); err == nil && n > 0 {
+					return n
+				}
+			}
 		}
 	}
 	return 0

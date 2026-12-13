@@ -1,6 +1,6 @@
-import { createRootRouteWithContext, Outlet, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
+import { createRootRouteWithContext, Outlet, useMatchRoute, useNavigate, useRouterState, type LinkComponentProps } from '@tanstack/react-router'
 // import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-import { PawPrintIcon } from 'lucide-react'
+import { PawPrintIcon, Search } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import { useHeaderContext } from '../context/header'
 import { cn } from 'cn'
@@ -14,12 +14,15 @@ import {
   DialogDescription,
   DialogFooter,
 } from '#components/ui/dialog'
-import { useGetUnmatchedMedia } from '../api/generated/hooks/useGetUnmatchedMedia'
+import { useGetScanStatus } from '../api/generated/hooks/useGetScanStatus'
+import { RefreshCw } from 'lucide-react'
 import { initPlatform, isWebOS } from '../lib/platform'
+import { ProfileMenuDialog } from '#components/mao/profile-menu-dialog'
 import { useAuth } from '../context/auth'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
   initSpatialNavigation,
+  initNavigationTracking,
   useFocusable,
   FocusContext,
   setFocus,
@@ -44,46 +47,46 @@ function HeaderNavButton({
   const { ref, focused } = useFocusable({
     focusKey,
     forceFocus,
-    onEnterPress: () => {
-      if (to === '/') {
-        clearSavedHomeScroll()
-      }
-      navigate({ to: to })
-    },
     onArrowPress: (direction) => {
       if (direction === 'down') {
-        const cleanPath = (window.location.pathname || '').replace(/\/+$/, '') || '/'
-        if (cleanPath === '/' && doesFocusableExist('HERO_SPOTLIGHT')) {
-          setFocus('HERO_SPOTLIGHT')
+        if (doesFocusableExist('HERO_SPOTLIGHT')) {
+          void setFocus('HERO_SPOTLIGHT')
+          return false
+        }
+        if (doesFocusableExist('SEARCH_KEY_A')) {
+          void setFocus('SEARCH_KEY_A')
+          return false
+        }
+        if (doesFocusableExist('SEARCH_INPUT')) {
+          void setFocus('SEARCH_INPUT')
           return false
         }
       }
       return true
     },
-  })
-
-  useEffect(() => {
-    if (focused) {
-      const scrollContainer =
-        document.querySelector('[data-slot="scroll-area-viewport"]') ||
-        document.querySelector('main')?.parentElement
-      if (scrollContainer && typeof scrollContainer.scrollTo === 'function') {
-        scrollContainer.scrollTo({ top: 0, behavior: 'smooth' })
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' })
+    onEnterPress: () => {
+      if (to === '/') {
+        clearSavedHomeScroll()
+      } else if (to === '/search' && typeof window !== 'undefined') {
+        window.sessionStorage.removeItem('mao_search_focus')
       }
-    }
-  }, [focused])
+      navigate({ to: to })
+    },
+  })
+  const matchRoute = useMatchRoute()
+  const active = matchRoute({
+    to,
+  })
 
   return (
     <LinkButton
       ref={ref}
       tabIndex={0}
-      variant={focused ? 'secondary' : 'header'}
+      variant={focused || !!active ? 'secondary' : 'header'}
       size="header"
       to={to as any}
-      activeProps={{
-        variant: 'secondary',
+      activeOptions={{
+        includeSearch: false
       }}
       className={cn(
         className,
@@ -95,6 +98,40 @@ function HeaderNavButton({
   )
 }
 
+function HeaderProfileButton({
+  focusKey,
+  className,
+  onClick,
+  children,
+}: {
+  focusKey: string
+  className?: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  const { ref, focused } = useFocusable({
+    focusKey,
+    onEnterPress: onClick,
+  })
+
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant={focused ? 'secondary' : 'header'}
+      size="header"
+      onClick={onClick}
+      className={cn(
+        className,
+        'cursor-pointer',
+        focused && 'ring-2 ring-white bg-white! text-black!'
+      )}
+    >
+      {children}
+    </Button>
+  )
+}
+
 function ExitConfirmDialog({
   open,
   onOpenChange,
@@ -102,10 +139,6 @@ function ExitConfirmDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  if (!isWebOS()) {
-    return null
-  }
-
   const [activeBtn, setActiveBtn] = useState<'cancel' | 'exit'>('cancel')
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null)
   const exitButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -241,6 +274,10 @@ function ExitConfirmDialog({
   const isCancelFocused = cancelFocused || activeBtn === 'cancel'
   const isExitFocused = exitFocused || activeBtn === 'exit'
 
+  if (!isWebOS()) {
+    return null
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false} className="max-w-md p-6 rounded-2xl shadow-2xl">
@@ -294,31 +331,54 @@ function ExitConfirmDialog({
 const RootLayout = () => {
   const navigate = useNavigate()
   const { type } = useHeaderContext()
-  const { user, activeProfile, isSetup, isCheckingSetup, token } = useAuth()
+  const { user, activeProfile, isSetup, isCheckingSetup, token, logout } = useAuth()
   const showManage = !isWebOS() && Boolean(user?.is_admin)
 
-  const { data: unmatchedData } = useGetUnmatchedMedia(
-    { query: { limit: 1 } },
-    { query: { enabled: showManage } }
-  )
-  const totalUnmatched = unmatchedData?.total || 0
+  const { data: scanStatus } = useGetScanStatus({
+    query: {
+      enabled: showManage,
+      refetchInterval: (query) => (query.state.data?.is_scanning ? 1500 : 8000),
+    },
+  })
+  const totalUnmatched = scanStatus?.unmatched_count ?? 0
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const prevProfileMenuOpenRef = useRef(false)
+
+  useEffect(() => {
+    if (prevProfileMenuOpenRef.current && !profileMenuOpen) {
+      const timer = setTimeout(() => {
+        if (doesFocusableExist('NAV_PROFILE')) {
+          void setFocus('NAV_PROFILE')
+        }
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevProfileMenuOpenRef.current = profileMenuOpen
+  }, [profileMenuOpen])
 
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const cleanPath = pathname.replace(/\/+$/, '') || '/'
 
-  const preferredNavKey = cleanPath.startsWith('/library')
-    ? 'NAV_LIBRARY'
+  const preferredNavKey = cleanPath.startsWith('/search')
+    ? 'NAV_SEARCH'
     : cleanPath.startsWith('/settings') && showManage
-    ? 'NAV_MANAGE'
-    : 'NAV_HOME'
+      ? 'NAV_MANAGE'
+      : 'NAV_HOME'
 
   const { ref: headerFocusRef, focusKey: headerFocusKey } = useFocusable({
     focusKey: 'NAV_HEADER',
     preferredChildFocusKey: preferredNavKey,
     saveLastFocusedChild: false,
     trackChildren: true,
-    focusable: type !== 'hidden',
+    focusable: type !== 'hidden' && !profileMenuOpen && !exitDialogOpen && !new URLSearchParams(window.location.search).has('title_id') && !new URLSearchParams(window.location.search).has('collection_id'),
+    onArrowPress: (direction) => {
+      if (direction === 'down' && doesFocusableExist('HERO_SPOTLIGHT')) {
+        setFocus('HERO_SPOTLIGHT')
+        return false
+      }
+      return true
+    },
   })
 
   useEffect(() => {
@@ -369,6 +429,7 @@ const RootLayout = () => {
   }, [isSetup, isCheckingSetup, token, activeProfile, pathname, navigate])
 
   useEffect(() => {
+    initNavigationTracking()
     initPlatform()
     const cleanup = initSpatialNavigation()
     return cleanup
@@ -389,6 +450,9 @@ const RootLayout = () => {
     if (exitDialogOpen) return
 
     const timer = setTimeout(() => {
+      if (doesFocusableExist('TITLE_PREVIEW') || new URLSearchParams(window.location.search).has('title_id') || new URLSearchParams(window.location.search).has('collection_id')) {
+        return
+      }
       const cleanPath = pathname.replace(/\/+$/, '') || '/'
       if (cleanPath === '/') {
         const { focusKey: savedFocus } = getSavedHomeScroll()
@@ -401,14 +465,26 @@ const RootLayout = () => {
         } else if (doesFocusableExist('NAV_HOME')) {
           setFocus('NAV_HOME')
         }
-      } else if (cleanPath === '/library') {
-        if (doesFocusableExist('NAV_LIBRARY')) {
-          setFocus('NAV_LIBRARY')
-        }
       }
     }, 60)
     return () => clearTimeout(timer)
   }, [exitDialogOpen, pathname])
+
+  const [isScrolled, setIsScrolled] = useState(false)
+
+  useEffect(() => {
+    setIsScrolled(false)
+    const handleScroll = (e: Event) => {
+      const target = e.target as HTMLElement | Document | null
+      const top =
+        target instanceof HTMLElement
+          ? target.scrollTop
+          : window.scrollY || document.documentElement.scrollTop || 0
+      setIsScrolled(top > 20)
+    }
+    window.addEventListener('scroll', handleScroll, true)
+    return () => window.removeEventListener('scroll', handleScroll, true)
+  }, [pathname])
 
   useEffect(() => {
     if(isWebOS()){
@@ -422,10 +498,11 @@ const RootLayout = () => {
         ref={headerFocusRef}
         className={cn(
           'grid grid-cols-[1fr_auto_1fr] gap-3',
-          'sticky',
-          type === 'floating' && 'fixed',
+          'relative',
+          type === 'floating' && 'absolute',
           type === 'hidden' && 'hidden',
-          'top-0 h-24 px-6 w-full bg-linear-to-b from-black to-transparent z-100'
+          'top-0 h-24 px-6 w-full z-100 transition-colors duration-200',
+          isScrolled && 'bg-linear-to-b from-popover/90 via-popover/50 via-55% to-transparent'
         )}
       >
         <div className="h-full pl-6 flex items-center gap-3">
@@ -440,8 +517,9 @@ const RootLayout = () => {
             <HeaderNavButton to="/" focusKey="NAV_HOME">
               Home
             </HeaderNavButton>
-            <HeaderNavButton to="/library" focusKey="NAV_LIBRARY">
-              Library
+            <HeaderNavButton to="/search" focusKey="NAV_SEARCH">
+              <Search className="size-4" />
+              <span>Search</span>
             </HeaderNavButton>
             {showManage && (
               <HeaderNavButton
@@ -450,6 +528,9 @@ const RootLayout = () => {
                 className="relative inline-flex items-center gap-1.5"
               >
                 <span>Manage</span>
+                {scanStatus?.is_scanning && (
+                  <RefreshCw className="size-3.5 animate-spin text-amber-400" />
+                )}
                 {totalUnmatched > 0 && (
                   <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-zinc-950">
                     {totalUnmatched}
@@ -460,16 +541,16 @@ const RootLayout = () => {
           </div>
           <div className="h-full pr-6 flex items-center justify-end gap-3">
             {activeProfile && (
-              <HeaderNavButton
-                to="/profiles"
+              <HeaderProfileButton
                 focusKey="NAV_PROFILE"
-                className="h-10 px-3.5 gap-2 rounded-full border border-white/10"
+                onClick={() => setProfileMenuOpen(true)}
+                className="h-10 px-3.5 gap-2 rounded-full bg-muted/80 border border-white/10"
               >
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-foreground text-xs font-bold border border-white/10">
                   {activeProfile.name ? activeProfile.name[0].toUpperCase() : 'P'}
                 </span>
                 <span className="text-sm font-medium">{activeProfile.name}</span>
-              </HeaderNavButton>
+              </HeaderProfileButton>
             )}
           </div>
         </FocusContext.Provider>
@@ -481,6 +562,13 @@ const RootLayout = () => {
         )}
       />
       <Outlet />
+      <ProfileMenuDialog
+        open={profileMenuOpen}
+        onOpenChange={setProfileMenuOpen}
+        profileName={activeProfile?.name}
+        onSwitchProfile={() => void navigate({ to: '/profiles' })}
+        onSignOut={() => void logout()}
+      />
       {isWebOS() && <ExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />}
     </>
   )

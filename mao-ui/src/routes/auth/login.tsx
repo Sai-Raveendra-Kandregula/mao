@@ -45,12 +45,29 @@ function LoginPage() {
 
   const { ref: usernameFocusRef, focused: usernameFocused } = useFocusable({
     focusKey: 'LOGIN_USERNAME',
-    onEnterPress: () => usernameRef.current?.focus(),
+    onEnterPress: () => {
+      if (document.activeElement === usernameRef.current) {
+        if (password) {
+          void handleSubmit()
+        } else {
+          void setFocus('LOGIN_PASSWORD')
+          passwordRef.current?.focus()
+        }
+        return
+      }
+      usernameRef.current?.focus()
+    },
   })
 
   const { ref: passwordFocusRef, focused: passwordFocused } = useFocusable({
     focusKey: 'LOGIN_PASSWORD',
-    onEnterPress: () => passwordRef.current?.focus(),
+    onEnterPress: () => {
+      if (document.activeElement === passwordRef.current) {
+        void handleSubmit()
+        return
+      }
+      passwordRef.current?.focus()
+    },
   })
 
   const { ref: submitFocusRef, focused: submitFocused } = useFocusable({
@@ -123,6 +140,18 @@ function LoginPage() {
                   ref={usernameRef}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (password) {
+                        void handleSubmit()
+                      } else {
+                        void setFocus('LOGIN_PASSWORD')
+                        passwordRef.current?.focus()
+                      }
+                    }
+                  }}
                   placeholder="Enter your username"
                   autoComplete="username"
                   required
@@ -144,6 +173,13 @@ function LoginPage() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      void handleSubmit()
+                    }
+                  }}
                   placeholder="Enter your password"
                   autoComplete="current-password"
                   required

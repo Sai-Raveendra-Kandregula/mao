@@ -96,6 +96,23 @@ func (d *DB) GetCompletionThreshold(ctx context.Context) int {
 	return 90
 }
 
+// GetWatchAgainCooldownDays returns the configured cooldown in days before completed titles reappear in Watch Again (default 7).
+func (d *DB) GetWatchAgainCooldownDays(ctx context.Context) int {
+	val, err := d.GetConfig(ctx, "watch_again_cooldown_days")
+	if err == nil {
+		if n, parseErr := strconv.Atoi(val); parseErr == nil && n >= 0 && n <= 365 {
+			return n
+		}
+	}
+	return 7
+}
+
+// GetShowSingleItemCollections returns whether collections with only 1 item should be served (default false).
+func (d *DB) GetShowSingleItemCollections(ctx context.Context) bool {
+	val, err := d.GetConfig(ctx, "show_single_item_collections")
+	return err == nil && val == "true"
+}
+
 // IsServerSetup checks whether any user accounts exist.
 func (d *DB) IsServerSetup(ctx context.Context) (bool, error) {
 	var count int
@@ -601,7 +618,20 @@ func (d *DB) DeleteProfileSessions(ctx context.Context, profileID int) error {
 	return err
 }
 
-// SaveWatchProgress updates or inserts the watch position for a profile and movie.
+const watchSessionGap = 30 * time.Minute
+
+// ProfileMovieWatchStat summarizes watch history for a single movie within a profile.
+type ProfileMovieWatchStat struct {
+	MovieID          int
+	WatchCount       int
+	CompletedCount   int
+	MaxProgressRatio float64
+	LastWatchedAt    time.Time
+	IsInProgress     bool
+}
+
+// SaveWatchProgress updates or inserts the watch position for a profile and movie,
+// and records or updates the active watch_history session.
 func (d *DB) SaveWatchProgress(
 	ctx context.Context,
 	profileID int,
@@ -613,6 +643,12 @@ func (d *DB) SaveWatchProgress(
 	durationSeconds int,
 	completed bool,
 ) error {
+	tx, err := d.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
 	query := `
 	INSERT INTO watch_progress (profile_id, movie_id, media_file_id, audio_track_id, subtitle_track_id, position_seconds, duration_seconds, completed, updated_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -625,8 +661,96 @@ func (d *DB) SaveWatchProgress(
 		completed = excluded.completed,
 		updated_at = CURRENT_TIMESTAMP;
 	`
-	_, err := d.conn.ExecContext(ctx, query, profileID, movieID, mediaFileID, audioTrackID, subtitleTrackID, positionSeconds, durationSeconds, completed)
-	return err
+	if _, err := tx.ExecContext(ctx, query, profileID, movieID, mediaFileID, audioTrackID, subtitleTrackID, positionSeconds, durationSeconds, completed); err != nil {
+		return err
+	}
+
+	var prevID int
+	var prevPos int
+	var prevCompleted bool
+	var prevLastWatched string
+	histErr := tx.QueryRowContext(ctx, `
+		SELECT id, position_seconds, completed, last_watched_at
+		FROM watch_history
+		WHERE profile_id = ? AND movie_id = ?
+		ORDER BY last_watched_at DESC, id DESC
+		LIMIT 1
+	`, profileID, movieID).Scan(&prevID, &prevPos, &prevCompleted, &prevLastWatched)
+
+	reuseSession := false
+	if histErr == nil {
+		lastTime := parseSQLiteTime(prevLastWatched)
+		restartedAfterComplete := prevCompleted && !completed && positionSeconds < prevPos
+		if !lastTime.IsZero() && time.Since(lastTime) <= watchSessionGap && !restartedAfterComplete {
+			reuseSession = true
+		}
+	} else if histErr != sql.ErrNoRows {
+		return histErr
+	}
+
+	if reuseSession {
+		mergedCompleted := prevCompleted || completed
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE watch_history
+			SET media_file_id = coalesce(?, media_file_id),
+			    position_seconds = ?,
+			    duration_seconds = ?,
+			    completed = ?,
+			    last_watched_at = CURRENT_TIMESTAMP
+			WHERE id = ?
+		`, mediaFileID, positionSeconds, durationSeconds, mergedCompleted, prevID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO watch_history (profile_id, movie_id, media_file_id, position_seconds, duration_seconds, completed)
+			VALUES (?, ?, ?, ?, ?, ?)
+		`, profileID, movieID, mediaFileID, positionSeconds, durationSeconds, completed); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+// ListProfileWatchStats returns per-movie watch history aggregates strictly scoped to profileID.
+func (d *DB) ListProfileWatchStats(ctx context.Context, profileID int) ([]ProfileMovieWatchStat, error) {
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT
+			wh.movie_id,
+			COUNT(*) AS watch_count,
+			SUM(CASE WHEN wh.completed = 1 THEN 1 ELSE 0 END) AS completed_count,
+			MAX(CASE
+				WHEN wh.duration_seconds > 0 THEN MIN(1.0, CAST(wh.position_seconds AS REAL) / wh.duration_seconds)
+				ELSE 0.0
+			END) AS max_progress_ratio,
+			MAX(wh.last_watched_at) AS last_watched_at,
+			COALESCE(MAX(CASE WHEN wp.completed = 0 AND wp.position_seconds > 0 THEN 1 ELSE 0 END), 0) AS is_in_progress
+		FROM watch_history wh
+		LEFT JOIN watch_progress wp
+			ON wp.profile_id = wh.profile_id AND wp.movie_id = wh.movie_id
+		WHERE wh.profile_id = ?
+		GROUP BY wh.movie_id
+		ORDER BY last_watched_at DESC
+	`, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stats []ProfileMovieWatchStat
+	for rows.Next() {
+		var s ProfileMovieWatchStat
+		var lastWatched string
+		var inProgressInt int
+		if err := rows.Scan(&s.MovieID, &s.WatchCount, &s.CompletedCount, &s.MaxProgressRatio, &lastWatched, &inProgressInt); err != nil {
+			return nil, err
+		}
+		s.LastWatchedAt = parseSQLiteTime(lastWatched)
+		s.IsInProgress = inProgressInt == 1
+		stats = append(stats, s)
+	}
+	return stats, rows.Err()
 }
 
 // GetWatchProgress fetches current playback progress for a profile and movie.

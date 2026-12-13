@@ -4,10 +4,12 @@
 */
 
 import type { CastMember } from './CastMember'
+import type { CollectionSummary } from './CollectionSummary'
 import type { CrewMember } from './CrewMember'
 import type { Genre } from './Genre'
 import type { MediaFileItem } from './MediaFileItem'
 import type { MovieImages } from './MovieImages'
+import type { WatchProgressItem } from './WatchProgressItem'
 
 export type MovieDetails = {
   id: number;
@@ -23,6 +25,7 @@ export type MovieDetails = {
   vote_count?: number;
   genres: Genre[];
   images: MovieImages;
+  watch_progress?: WatchProgressItem | (null | null);
   cast: CastMember[];
   crew: CrewMember[];
   synced_at?: string;
@@ -32,10 +35,23 @@ export type MovieDetails = {
    */
   tags?: string[];
   /**
+   * @description ISO 639-1 original language code from TMDB
+   * @example en
+   * @type string | undefined
+   */
+  original_language?: string | null;
+  /**
+   * @description TMDB keywords/tags associated with this movie
+   * @example ["time travel","heist","dream"]
+   * @type array | undefined
+   */
+  keywords?: string[] | null;
+  /**
    * @description Direct stream URL for the primary media file of this movie
    * @example /api/movies/27205/stream
    * @type string | undefined
    */
   stream_url?: string | null;
   media_files?: MediaFileItem[];
+  collections?: CollectionSummary[];
 };

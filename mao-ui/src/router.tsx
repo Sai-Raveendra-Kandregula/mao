@@ -42,6 +42,10 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
   )
 }
 
+if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
+  window.history.scrollRestoration = 'manual'
+}
+
 export const router = createRouter({ 
   routeTree,
   defaultPreload: false,

@@ -39,7 +39,12 @@ func Open(dbPath string) (*DB, error) {
 		return nil, fmt.Errorf("failed to migrate schema: %w", err)
 	}
 
-	return &DB{conn: db}, nil
+	d := &DB{conn: db}
+	if err := d.backfillMediaFilterMeta(context.Background()); err != nil {
+		return nil, fmt.Errorf("failed to backfill media filter metadata: %w", err)
+	}
+
+	return d, nil
 }
 
 func (d *DB) Close() error {
@@ -63,6 +68,26 @@ func migrate(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title);
 	CREATE INDEX IF NOT EXISTS idx_movies_release_date ON movies(release_date);
 	CREATE INDEX IF NOT EXISTS idx_movies_updated_at ON movies(updated_at);
+
+	CREATE TABLE IF NOT EXISTS collections (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		overview TEXT,
+		poster_url TEXT,
+		backdrop_url TEXT,
+		tmdb_id INTEGER UNIQUE,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_collections_tmdb_id ON collections(tmdb_id);
+
+	CREATE TABLE IF NOT EXISTS movie_collections (
+		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+		collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+		sort_order INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (movie_id, collection_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_movie_collections_collection_id ON movie_collections(collection_id);
 
 	CREATE TABLE IF NOT EXISTS libraries (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,6 +120,7 @@ func migrate(db *sql.DB) error {
 		audio_codec TEXT,
 		audio_channels TEXT,
 		duration_seconds INTEGER,
+		chapters_json TEXT,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
@@ -110,6 +136,7 @@ func migrate(db *sql.DB) error {
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	INSERT OR IGNORE INTO server_config (key, value) VALUES ('completion_threshold_percent', '90');
+	INSERT OR IGNORE INTO server_config (key, value) VALUES ('watch_again_cooldown_days', '7');
 
 	-- User accounts table
 	CREATE TABLE IF NOT EXISTS users (
@@ -165,6 +192,26 @@ func migrate(db *sql.DB) error {
 		PRIMARY KEY (profile_id, movie_id)
 	);
 	CREATE INDEX IF NOT EXISTS idx_watch_progress_profile ON watch_progress(profile_id, updated_at DESC);
+
+	-- Profile-scoped watch history sessions table
+	CREATE TABLE IF NOT EXISTS watch_history (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+		media_file_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+		started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		last_watched_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		position_seconds INTEGER NOT NULL DEFAULT 0,
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		completed BOOLEAN NOT NULL DEFAULT 0
+	);
+	CREATE INDEX IF NOT EXISTS idx_watch_history_profile_recent ON watch_history(profile_id, last_watched_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_watch_history_profile_movie ON watch_history(profile_id, movie_id, last_watched_at DESC);
+
+	INSERT INTO watch_history (profile_id, movie_id, media_file_id, started_at, last_watched_at, position_seconds, duration_seconds, completed)
+	SELECT profile_id, movie_id, media_file_id, updated_at, updated_at, position_seconds, duration_seconds, completed
+	FROM watch_progress
+	WHERE NOT EXISTS (SELECT 1 FROM watch_history);
 	`
 	_, err := db.Exec(schema)
 	if err != nil {
@@ -172,6 +219,16 @@ func migrate(db *sql.DB) error {
 	}
 	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN audio_track_id INTEGER NULL;")
 	_, _ = db.Exec("ALTER TABLE watch_progress ADD COLUMN subtitle_track_id INTEGER NULL;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN chapters_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN has_chapters BOOLEAN NOT NULL DEFAULT 0;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN has_subs BOOLEAN NOT NULL DEFAULT 0;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_track_count INTEGER NOT NULL DEFAULT 0;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_formats_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_channels_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN audio_languages_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN subtitle_languages_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN hdr_tags_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN video_codec_norm TEXT;")
 	return nil
 }
 
@@ -202,6 +259,38 @@ func (d *DB) GetMovieRaw(ctx context.Context, id int) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(dataStr), nil
+}
+
+func (d *DB) ListFeaturedMoviesRaw(ctx context.Context, limit int) ([][]byte, error) {
+	if limit <= 0 {
+		limit = 15
+	}
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT data
+		FROM movies
+		WHERE EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id)
+		ORDER BY
+			CASE WHEN COALESCE(data->'images'->>'backdrop_url', '') != '' THEN 0 ELSE 1 END ASC,
+			CASE WHEN COALESCE(data->'images'->>'logo_url', '') != '' THEN 0 ELSE 1 END ASC,
+			CAST(COALESCE(data->>'vote_average', 0) AS REAL) DESC,
+			created_at DESC,
+			id DESC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results [][]byte
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		results = append(results, []byte(raw))
+	}
+	return results, rows.Err()
 }
 
 type MovieSummaryRow struct {
@@ -428,21 +517,29 @@ type MediaFile struct {
 	AudioCodec      string     `json:"audio_codec,omitempty"`
 	AudioChannels   string     `json:"audio_channels,omitempty"`
 	DurationSeconds int        `json:"duration_seconds,omitempty"`
+	ChaptersJSON    string     `json:"chapters_json,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
+	meta := ExtractMediaFilterMeta(mf.MediaInfoJSON, mf.ChaptersJSON, mf.HDRFormat, mf.VideoCodec, mf.AudioCodec, mf.AudioChannels)
 	query := `
 	INSERT INTO media_files (
 		library_id, file_path, file_name, file_size, extension, mod_time,
 		parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		audio_channels, duration_seconds, updated_at
+		audio_channels, duration_seconds, chapters_json,
+		has_chapters, has_subs, audio_track_count, audio_formats_json,
+		audio_channels_json, audio_languages_json, subtitle_languages_json,
+		hdr_tags_json, video_codec_norm, updated_at
 	) VALUES (
 		?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?,
+		?, ?, ?,
+		?, ?, ?, ?,
+		?, ?, ?,
 		?, ?, CURRENT_TIMESTAMP
 	)
 	ON CONFLICT(file_path) DO UPDATE SET
@@ -463,6 +560,16 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		audio_codec = excluded.audio_codec,
 		audio_channels = excluded.audio_channels,
 		duration_seconds = excluded.duration_seconds,
+		chapters_json = excluded.chapters_json,
+		has_chapters = excluded.has_chapters,
+		has_subs = excluded.has_subs,
+		audio_track_count = excluded.audio_track_count,
+		audio_formats_json = excluded.audio_formats_json,
+		audio_channels_json = excluded.audio_channels_json,
+		audio_languages_json = excluded.audio_languages_json,
+		subtitle_languages_json = excluded.subtitle_languages_json,
+		hdr_tags_json = excluded.hdr_tags_json,
+		video_codec_norm = excluded.video_codec_norm,
 		updated_at = CURRENT_TIMESTAMP
 	RETURNING id;
 	`
@@ -472,7 +579,10 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		mf.LibraryID, mf.FilePath, mf.FileName, mf.FileSize, mf.Extension, mf.ModTime,
 		mf.ParsedTitle, mf.ParsedYear, mf.MovieID, mf.MatchStatus, mf.MediaInfoJSON,
 		mf.VideoCodec, mf.Resolution, mf.ResolutionLabel, mf.HDRFormat, mf.AudioCodec,
-		mf.AudioChannels, mf.DurationSeconds,
+		mf.AudioChannels, mf.DurationSeconds, mf.ChaptersJSON,
+		meta.HasChapters, meta.HasSubs, meta.AudioTrackCount, meta.AudioFormatsJSON,
+		meta.AudioChannelsJSON, meta.AudioLanguagesJSON, meta.SubtitleLanguagesJSON,
+		meta.HDRTagsJSON, meta.VideoCodecNorm,
 	).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("failed to upsert media file: %w", err)
@@ -486,7 +596,7 @@ func (d *DB) GetMediaFileByPath(ctx context.Context, path string) (*MediaFile, e
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE file_path = ?`,
 		path,
 	)
@@ -498,7 +608,7 @@ func (d *DB) GetMediaFileByID(ctx context.Context, id int) (*MediaFile, error) {
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE id = ?`,
 		id,
 	)
@@ -510,7 +620,7 @@ func (d *DB) GetMediaFilesForMovie(ctx context.Context, movieID int) ([]MediaFil
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE movie_id = ? ORDER BY file_size DESC`,
 		movieID,
 	)
@@ -542,7 +652,7 @@ func (d *DB) GetUnmatchedMediaFiles(ctx context.Context, limit, offset int) ([]M
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
 		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
-		        audio_channels, duration_seconds, created_at, updated_at
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE match_status = 'unmatched'
 		 ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
@@ -562,6 +672,166 @@ func (d *DB) UpdateMediaFileMatch(ctx context.Context, id int, movieID *int, mat
 		movieID, matchStatus, id,
 	)
 	return err
+}
+
+func (d *DB) UpdateMediaFileChapters(ctx context.Context, id int, chaptersJSON string) error {
+	_, err := d.conn.ExecContext(ctx,
+		`UPDATE media_files SET chapters_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		chaptersJSON, id,
+	)
+	return err
+}
+
+// ----------------------------------------------------------------------------
+// Collections
+// ----------------------------------------------------------------------------
+
+type Collection struct {
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	Overview    string    `json:"overview,omitempty"`
+	PosterURL   string    `json:"poster_url,omitempty"`
+	BackdropURL string    `json:"backdrop_url,omitempty"`
+	TMDBID      *int      `json:"tmdb_id,omitempty"`
+	MovieCount  int       `json:"movie_count"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (d *DB) UpsertTMDBCollection(ctx context.Context, tmdbID int, name, overview, posterURL, backdropURL string) (int, error) {
+	query := `
+	INSERT INTO collections (tmdb_id, name, overview, poster_url, backdrop_url, updated_at)
+	VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+	ON CONFLICT(tmdb_id) DO UPDATE SET
+		name = excluded.name,
+		overview = COALESCE(NULLIF(excluded.overview, ''), collections.overview),
+		poster_url = COALESCE(NULLIF(excluded.poster_url, ''), collections.poster_url),
+		backdrop_url = COALESCE(NULLIF(excluded.backdrop_url, ''), collections.backdrop_url),
+		updated_at = CURRENT_TIMESTAMP
+	RETURNING id;
+	`
+	var id int
+	err := d.conn.QueryRowContext(ctx, query, tmdbID, name, overview, posterURL, backdropURL).Scan(&id)
+	return id, err
+}
+
+func (d *DB) AddMovieToCollection(ctx context.Context, movieID, collectionID, sortOrder int) error {
+	_, err := d.conn.ExecContext(ctx, `
+		INSERT INTO movie_collections (movie_id, collection_id, sort_order)
+		VALUES (?, ?, ?)
+		ON CONFLICT(movie_id, collection_id) DO UPDATE SET sort_order = excluded.sort_order
+	`, movieID, collectionID, sortOrder)
+	return err
+}
+
+func (d *DB) GetCollectionsForMovie(ctx context.Context, movieID int) ([]Collection, error) {
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT c.id, c.name, COALESCE(c.overview, ''), COALESCE(c.poster_url, ''), COALESCE(c.backdrop_url, ''),
+		       c.tmdb_id, (SELECT COUNT(*) FROM movie_collections mc2 WHERE mc2.collection_id = c.id) AS movie_count,
+		       c.created_at, c.updated_at
+		FROM collections c
+		INNER JOIN movie_collections mc ON mc.collection_id = c.id
+		WHERE mc.movie_id = ?
+		ORDER BY c.name ASC
+	`, movieID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var cols []Collection
+	for rows.Next() {
+		var c Collection
+		var tmdbID sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.Name, &c.Overview, &c.PosterURL, &c.BackdropURL, &tmdbID, &c.MovieCount, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if tmdbID.Valid {
+			v := int(tmdbID.Int64)
+			c.TMDBID = &v
+		}
+		cols = append(cols, c)
+	}
+	return cols, rows.Err()
+}
+
+func (d *DB) ListCollections(ctx context.Context, includeSingleItem bool) ([]Collection, error) {
+	havingClause := "HAVING movie_count > 1"
+	if includeSingleItem {
+		havingClause = "HAVING movie_count > 0"
+	}
+	rows, err := d.conn.QueryContext(ctx, fmt.Sprintf(`
+		SELECT c.id, c.name, COALESCE(c.overview, ''), COALESCE(c.poster_url, ''), COALESCE(c.backdrop_url, ''),
+		       c.tmdb_id, COUNT(mc.movie_id) AS movie_count, c.created_at, c.updated_at
+		FROM collections c
+		INNER JOIN movie_collections mc ON mc.collection_id = c.id
+		GROUP BY c.id
+		%s
+		ORDER BY c.name ASC
+	`, havingClause))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var cols []Collection
+	for rows.Next() {
+		var c Collection
+		var tmdbID sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.Name, &c.Overview, &c.PosterURL, &c.BackdropURL, &tmdbID, &c.MovieCount, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if tmdbID.Valid {
+			v := int(tmdbID.Int64)
+			c.TMDBID = &v
+		}
+		cols = append(cols, c)
+	}
+	return cols, rows.Err()
+}
+
+func (d *DB) GetCollectionByID(ctx context.Context, collectionID int) (*Collection, []int, error) {
+	var c Collection
+	var tmdbID sql.NullInt64
+	err := d.conn.QueryRowContext(ctx, `
+		SELECT c.id, c.name, COALESCE(c.overview, ''), COALESCE(c.poster_url, ''), COALESCE(c.backdrop_url, ''),
+		       c.tmdb_id, (SELECT COUNT(*) FROM movie_collections mc2 WHERE mc2.collection_id = c.id) AS movie_count,
+		       c.created_at, c.updated_at
+		FROM collections c
+		WHERE c.id = ?
+	`, collectionID).Scan(&c.ID, &c.Name, &c.Overview, &c.PosterURL, &c.BackdropURL, &tmdbID, &c.MovieCount, &c.CreatedAt, &c.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if tmdbID.Valid {
+		v := int(tmdbID.Int64)
+		c.TMDBID = &v
+	}
+
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT mc.movie_id
+		FROM movie_collections mc
+		LEFT JOIN movies m ON m.id = mc.movie_id
+		WHERE mc.collection_id = ?
+		ORDER BY COALESCE(NULLIF(m.release_date, ''), '9999-12-31') ASC, mc.sort_order ASC, mc.movie_id ASC
+	`, collectionID)
+	if err != nil {
+		return &c, nil, err
+	}
+	defer rows.Close()
+
+	var movieIDs []int
+	for rows.Next() {
+		var mid int
+		if err := rows.Scan(&mid); err != nil {
+			return &c, nil, err
+		}
+		movieIDs = append(movieIDs, mid)
+	}
+	return &c, movieIDs, rows.Err()
 }
 
 func (d *DB) DeleteMediaFileByPath(ctx context.Context, filePath string) error {
@@ -591,13 +861,14 @@ func scanMediaFile(s scannable) (*MediaFile, error) {
 		audioCodec      sql.NullString
 		audioChannels   sql.NullString
 		durationSeconds sql.NullInt64
+		chaptersJSON    sql.NullString
 	)
 
 	err := s.Scan(
 		&mf.ID, &mf.LibraryID, &mf.FilePath, &mf.FileName, &mf.FileSize, &mf.Extension, &mf.ModTime,
 		&parsedTitle, &parsedYear, &movieID, &mf.MatchStatus, &mediainfoJSON,
 		&videoCodec, &resolution, &resolutionLabel, &hdrFormat, &audioCodec,
-		&audioChannels, &durationSeconds, &mf.CreatedAt, &mf.UpdatedAt,
+		&audioChannels, &durationSeconds, &chaptersJSON, &mf.CreatedAt, &mf.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -619,6 +890,9 @@ func scanMediaFile(s scannable) (*MediaFile, error) {
 	}
 	if mediainfoJSON.Valid {
 		mf.MediaInfoJSON = mediainfoJSON.String
+	}
+	if chaptersJSON.Valid {
+		mf.ChaptersJSON = chaptersJSON.String
 	}
 	if videoCodec.Valid {
 		mf.VideoCodec = videoCodec.String
@@ -655,6 +929,95 @@ func scanMediaFiles(rows *sql.Rows) ([]MediaFile, error) {
 		if mf != nil {
 			results = append(results, *mf)
 		}
+	}
+	return results, rows.Err()
+}
+
+// MovieRecommendationRow holds movie summary and content features used by the recommendation engine.
+type MovieRecommendationRow struct {
+	ID           int
+	Title        string
+	Overview     string
+	ReleaseDate  string
+	VoteAverage  float64
+	ImagesJSON   string
+	CollectionID *int
+	Genres       []string
+	Directors    []string
+	TopCast      []string
+}
+
+// ListMoviesForRecommendation returns all cached movies with extracted metadata features.
+func (d *DB) ListMoviesForRecommendation(ctx context.Context) ([]MovieRecommendationRow, error) {
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT m.id, COALESCE(m.title, ''), COALESCE(m.overview, ''), COALESCE(m.release_date, ''), COALESCE(m.data->>'vote_average', 0), m.data->'images',
+		       (SELECT mc.collection_id FROM movie_collections mc WHERE mc.movie_id = m.id LIMIT 1), m.data
+		FROM movies m
+		ORDER BY m.created_at DESC, m.id DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type movieFeatureJSON struct {
+		Genres []struct {
+			Name string `json:"name"`
+		} `json:"genres"`
+		Cast []struct {
+			Name string `json:"name"`
+		} `json:"cast"`
+		Crew []struct {
+			Name string `json:"name"`
+			Job  string `json:"job"`
+		} `json:"crew"`
+	}
+
+	var results []MovieRecommendationRow
+	for rows.Next() {
+		var r MovieRecommendationRow
+		var voteAvg sql.NullFloat64
+		var imagesJSON sql.NullString
+		var collectionID sql.NullInt64
+		var rawData string
+		if err := rows.Scan(&r.ID, &r.Title, &r.Overview, &r.ReleaseDate, &voteAvg, &imagesJSON, &collectionID, &rawData); err != nil {
+			return nil, err
+		}
+		if voteAvg.Valid {
+			r.VoteAverage = voteAvg.Float64
+		}
+		if imagesJSON.Valid {
+			r.ImagesJSON = imagesJSON.String
+		}
+		if collectionID.Valid {
+			cid := int(collectionID.Int64)
+			r.CollectionID = &cid
+		}
+
+		var feat movieFeatureJSON
+		if rawData != "" && json.Unmarshal([]byte(rawData), &feat) == nil {
+			for _, g := range feat.Genres {
+				if g.Name != "" {
+					r.Genres = append(r.Genres, g.Name)
+				}
+			}
+			for _, cr := range feat.Crew {
+				if strings.EqualFold(cr.Job, "Director") && cr.Name != "" {
+					r.Directors = append(r.Directors, cr.Name)
+				}
+			}
+			maxCast := 5
+			if len(feat.Cast) < maxCast {
+				maxCast = len(feat.Cast)
+			}
+			for i := 0; i < maxCast; i++ {
+				if feat.Cast[i].Name != "" {
+					r.TopCast = append(r.TopCast, feat.Cast[i].Name)
+				}
+			}
+		}
+
+		results = append(results, r)
 	}
 	return results, rows.Err()
 }

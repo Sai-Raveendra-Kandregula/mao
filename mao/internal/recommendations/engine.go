@@ -1,0 +1,216 @@
+package recommendations
+
+import (
+	"context"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"gonum.org/v1/gonum/mat"
+	"mao/internal/db"
+)
+
+// RecommendationResult holds profile-scoped recommendation lists.
+type RecommendationResult struct {
+	Recommended []db.MovieRecommendationRow
+	WatchAgain  []db.MovieRecommendationRow
+}
+
+const (
+	weightGenre      = 3.0
+	weightDirector   = 2.0
+	weightCast       = 1.5
+	weightCollection = 1.5
+	weightDecade     = 1.0
+	recencyHalfLife  = 60.0
+)
+
+// RecommendForProfile computes personalized unwatched recommendations and Watch Again
+// suggestions strictly from the given profile's watch_history.
+func RecommendForProfile(ctx context.Context, database *db.DB, profileID int, limit int) (*RecommendationResult, error) {
+	movies, err := database.ListMoviesForRecommendation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stats, err := database.ListProfileWatchStats(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	cooldownDays := database.GetWatchAgainCooldownDays(ctx)
+	return ComputeRecommendations(movies, stats, cooldownDays, limit, time.Now().UTC()), nil
+}
+
+// ComputeRecommendations builds movie feature vectors with Gonum and ranks
+// unwatched recommendations and Watch Again candidates for a single profile.
+func ComputeRecommendations(
+	movies []db.MovieRecommendationRow,
+	stats []db.ProfileMovieWatchStat,
+	cooldownDays int,
+	limit int,
+	now time.Time,
+) *RecommendationResult {
+	if limit <= 0 {
+		limit = 15
+	}
+	if len(movies) == 0 {
+		return &RecommendationResult{}
+	}
+
+	featureIdx := make(map[string]int)
+	addFeature := func(key string) int {
+		if idx, ok := featureIdx[key]; ok {
+			return idx
+		}
+		idx := len(featureIdx)
+		featureIdx[key] = idx
+		return idx
+	}
+
+	type weightedFeat struct {
+		idx    int
+		weight float64
+	}
+	movieFeatures := make([][]weightedFeat, len(movies))
+	for i, m := range movies {
+		var feats []weightedFeat
+		for _, g := range m.Genres {
+			if norm := strings.TrimSpace(strings.ToLower(g)); norm != "" {
+				feats = append(feats, weightedFeat{idx: addFeature("genre:" + norm), weight: weightGenre})
+			}
+		}
+		for _, d := range m.Directors {
+			if norm := strings.TrimSpace(strings.ToLower(d)); norm != "" {
+				feats = append(feats, weightedFeat{idx: addFeature("director:" + norm), weight: weightDirector})
+			}
+		}
+		for _, c := range m.TopCast {
+			if norm := strings.TrimSpace(strings.ToLower(c)); norm != "" {
+				feats = append(feats, weightedFeat{idx: addFeature("cast:" + norm), weight: weightCast})
+			}
+		}
+		if m.CollectionID != nil && *m.CollectionID > 0 {
+			feats = append(feats, weightedFeat{idx: addFeature("collection:" + strconv.Itoa(*m.CollectionID)), weight: weightCollection})
+		}
+		if len(m.ReleaseDate) >= 4 {
+			if yr, err := strconv.Atoi(m.ReleaseDate[:4]); err == nil && yr > 1800 {
+				decade := (yr / 10) * 10
+				feats = append(feats, weightedFeat{idx: addFeature("decade:" + strconv.Itoa(decade)), weight: weightDecade})
+			}
+		}
+		movieFeatures[i] = feats
+	}
+
+	dim := len(featureIdx)
+	movieVecs := make([]*mat.VecDense, len(movies))
+	if dim > 0 {
+		for i, feats := range movieFeatures {
+			v := mat.NewVecDense(dim, nil)
+			for _, f := range feats {
+				v.SetVec(f.idx, v.AtVec(f.idx)+f.weight)
+			}
+			if norm := mat.Norm(v, 2); norm > 0 {
+				v.ScaleVec(1.0/norm, v)
+			}
+			movieVecs[i] = v
+		}
+	}
+
+	statsByMovie := make(map[int]db.ProfileMovieWatchStat, len(stats))
+	for _, s := range stats {
+		statsByMovie[s.MovieID] = s
+	}
+
+	var profileVec *mat.VecDense
+	hasProfileTaste := false
+	if dim > 0 {
+		profileVec = mat.NewVecDense(dim, nil)
+		for i, m := range movies {
+			s, watched := statsByMovie[m.ID]
+			if !watched {
+				continue
+			}
+			completionFactor := 0.2 + 0.6*math.Max(0, math.Min(1.0, s.MaxProgressRatio))
+			if s.CompletedCount > 0 {
+				completionFactor = 1.0
+			}
+			freqBoost := 1.0 + math.Log1p(float64(s.WatchCount))
+			days := 0.0
+			if !s.LastWatchedAt.IsZero() {
+				days = math.Max(0, now.Sub(s.LastWatchedAt).Hours()/24.0)
+			}
+			recencyDecay := math.Exp(-days / recencyHalfLife)
+			weight := completionFactor * freqBoost * recencyDecay
+			profileVec.AddScaledVec(profileVec, weight, movieVecs[i])
+		}
+		if norm := mat.Norm(profileVec, 2); norm > 0 {
+			profileVec.ScaleVec(1.0/norm, profileVec)
+			hasProfileTaste = true
+		}
+	}
+
+	type scoredMovie struct {
+		movie db.MovieRecommendationRow
+		score float64
+	}
+
+	var recCandidates []scoredMovie
+	var watchAgainCandidates []scoredMovie
+	cooldown := time.Duration(cooldownDays) * 24 * time.Hour
+
+	for i, m := range movies {
+		s, watched := statsByMovie[m.ID]
+		sim := 0.0
+		if hasProfileTaste && dim > 0 {
+			sim = mat.Dot(profileVec, movieVecs[i])
+		}
+
+		// Unwatched (or not completed & not actively in-progress) -> Recommended for You
+		if !watched || (s.CompletedCount == 0 && !s.IsInProgress) {
+			score := m.VoteAverage / 10.0
+			if hasProfileTaste {
+				score = sim + 0.05*(m.VoteAverage/10.0)
+			}
+			recCandidates = append(recCandidates, scoredMovie{movie: m, score: score})
+		}
+
+		// Completed at least once & not currently in-progress -> Watch Again
+		if watched && s.CompletedCount > 0 && !s.IsInProgress {
+			if cooldownDays > 0 && !s.LastWatchedAt.IsZero() && now.Sub(s.LastWatchedAt) < cooldown {
+				continue
+			}
+			days := 30.0
+			if !s.LastWatchedAt.IsZero() {
+				days = math.Max(0, now.Sub(s.LastWatchedAt).Hours()/24.0)
+			}
+			recencyFactor := math.Min(1.0, days/30.0)
+			score := 0.4*math.Log1p(float64(s.CompletedCount)) + 0.4*sim + 0.2*recencyFactor
+			watchAgainCandidates = append(watchAgainCandidates, scoredMovie{movie: m, score: score})
+		}
+	}
+
+	sortScored := func(items []scoredMovie) {
+		sort.SliceStable(items, func(i, j int) bool {
+			if math.Abs(items[i].score-items[j].score) > 1e-9 {
+				return items[i].score > items[j].score
+			}
+			if items[i].movie.VoteAverage != items[j].movie.VoteAverage {
+				return items[i].movie.VoteAverage > items[j].movie.VoteAverage
+			}
+			return items[i].movie.ID > items[j].movie.ID
+		})
+	}
+
+	sortScored(recCandidates)
+	sortScored(watchAgainCandidates)
+
+	res := &RecommendationResult{}
+	for i := 0; i < len(recCandidates) && i < limit; i++ {
+		res.Recommended = append(res.Recommended, recCandidates[i].movie)
+	}
+	for i := 0; i < len(watchAgainCandidates) && i < limit; i++ {
+		res.WatchAgain = append(res.WatchAgain, watchAgainCandidates[i].movie)
+	}
+	return res
+}

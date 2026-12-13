@@ -5,5 +5,7 @@
 
 export type UpdateServerConfigRequest = {
   completion_threshold_percent?: number | null;
+  watch_again_cooldown_days?: number | null;
+  show_single_item_collections?: boolean | null;
   server_name?: string | null;
 };

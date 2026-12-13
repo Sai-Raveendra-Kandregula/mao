@@ -2,7 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'mao_server_url';
-  const DEFAULT_PORT = '5173';
+  const DEFAULT_PORT = '8088';
 
   const connectingView = document.getElementById('connecting-view');
   const setupView = document.getElementById('setup-view');

@@ -20,6 +20,7 @@ type CarouselProps = {
   plugins?: CarouselPlugin
   orientation?: "horizontal" | "vertical"
   setApi?: (api: CarouselApi) => void
+  showOverflowIndicators?: boolean
 }
 
 type CarouselContextProps = {
@@ -52,6 +53,7 @@ function Carousel({
   opts,
   setApi,
   plugins = [WheelGesturesPlugin()],
+  showOverflowIndicators = true,
   className,
   children,
   ...props
@@ -92,9 +94,12 @@ function Carousel({
     onSelect(api)
     api.on("reInit", onSelect)
     api.on("select", onSelect)
+    api.on("scroll", onSelect)
 
     return () => {
+      api?.off("reInit", onSelect)
       api?.off("select", onSelect)
+      api?.off("scroll", onSelect)
     }
   }, [api, onSelect])
 
@@ -120,6 +125,34 @@ function Carousel({
         {...props}
       >
         {children}
+
+        {showOverflowIndicators && orientation === "horizontal" && canScrollPrev && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex w-14 items-center justify-start bg-linear-to-r from-popover/85 via-popover/30 to-transparent pl-2">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Scroll left"
+              onClick={scrollPrev}
+              className="pointer-events-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/85 hover:text-white"
+            >
+              <ChevronLeftIcon className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {showOverflowIndicators && orientation === "horizontal" && canScrollNext && (
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-10 flex w-14 items-center justify-end bg-linear-to-l from-popover/85 via-popover/30 to-transparent pr-2">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Scroll right"
+              onClick={scrollNext}
+              className="pointer-events-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/85 hover:text-white"
+            >
+              <ChevronRightIcon className="h-4 w-4" />
+            </button>
+          </div>
+        )}
       </div>
     </CarouselContext.Provider>
   )

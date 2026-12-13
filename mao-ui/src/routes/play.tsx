@@ -1,36 +1,40 @@
 import { createFileRoute, useNavigate, type ErrorComponentProps } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { useHeaderContext } from '../../../../context/header'
+import { useHeaderContext } from '../context/header'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
-import { useTitleContext } from '../../../../context/title'
-import { useAuth } from '../../../../context/auth'
-import { useUpdateWatchProgress } from '../../../../api/generated/hooks/useUpdateWatchProgress'
-import { createPlaybackSession } from '../../../../api/generated/clients/createPlaybackSession'
-import { useCreatePlaybackSession } from '../../../../api/generated/hooks/useCreatePlaybackSession'
-import type { PlaybackSessionResponse } from '../../../../api/generated/types/PlaybackSessionResponse'
+import { useAuth } from '../context/auth'
+import { useUpdateWatchProgress } from '../api/generated/hooks/useUpdateWatchProgress'
+import { createPlaybackSession } from '../api/generated/clients/createPlaybackSession'
+import { useCreatePlaybackSession } from '../api/generated/hooks/useCreatePlaybackSession'
+import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
 import { Button } from '#components/ui/button'
 import { ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
-import { LinkButton } from '#components/linkbutton'
 import { cn } from 'cn'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { Slider } from '#components/ui/slider'
 import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'motion/react'
 import { isWebOS } from '#lib/platform'
-import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack } from '#lib/spatial-navigation'
+import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack, canGoBackInApp } from '#lib/spatial-navigation'
 import { z } from 'zod'
 import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
+import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
+import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } from '#lib/media-capabilities'
+import { FocusableCard } from '#components/mao/focusable-div'
+import { MaoCarousel } from '#components/mao/perf-components/CSSCarousel'
 
 const playSearchSchema = z.object({
+  title_id: z.coerce.number(),
   mediaId: z.coerce.number().optional(),
   audio: z.coerce.number().optional(),
   sub: z.coerce.number().optional(),
   from_start: z.coerce.boolean().optional(),
+  start_at: z.coerce.number().optional(),
   fromTrigger: z.string().optional(),
-}).passthrough()
+})
 
 function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
-  const params = Route.useParams()
+  const params = Route.useSearch()
   const navigate = useNavigate()
   const { message, details } = extractErrorMessage(
     error,
@@ -39,12 +43,17 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
 
   const handleBack = () => {
     markNavigatingBack()
-    if (window.history.length > 1) {
+    if (canGoBackInApp()) {
       window.history.back()
     } else {
+      const from = params.fromTrigger || ''
       navigate({
-        to: '/library/title/$id',
-        params: { id: params.id },
+        to: '/',
+        replace: true,
+        search: {
+          title_id: params.title_id,
+          ...(from ? { fromTrigger: from } : {}),
+        },
       })
     }
   }
@@ -62,24 +71,9 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
   )
 }
 
-export const Route = createFileRoute('/library/title/$id/play')({
+export const Route = createFileRoute('/play')({
   validateSearch: playSearchSchema,
-  loader: async ({ params: { id }, location }) => {
-    const id_num = parseInt(id, 10)
-    const search = (location.search || {}) as any
-    const fromStart = Boolean(search?.from_start)
-    const body: any = {}
-    if (fromStart) body.from_start = true
-    if (search?.mediaId) body.media_file_id = Number(search.mediaId)
-    if (search?.audio !== undefined) body.audio_track_id = Number(search.audio)
-    if (search?.sub !== undefined) body.subtitle_track_id = Number(search.sub)
-
-    const session = await createPlaybackSession({
-      path: { id: id_num },
-      body,
-    }).unwrap()
-    return { id: id_num, initialSession: session }
-  },
+  gcTime: 0,
   component: RouteComponent,
   errorComponent: PlayErrorComponent,
 })
@@ -191,17 +185,22 @@ function AudioTrackDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
         <DialogHeader>
           <DialogTitle>Audio Tracks</DialogTitle>
         </DialogHeader>
-        <div>
-          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
+          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
             {tracks.map((a, idx) => {
               const isSelected = selectedAudioTrackId === a.id
               const isFocused = activeIndex === idx
               const lang = formatLanguageName(a.language)
-              const label = a.track_name || [lang, a.codec, a.channels].filter(Boolean).join(' ') || `Track ${a.id}`
+              const fallbackDetails = [a.codec, a.channels].filter(Boolean).join(' ')
+              const titleOrDetails = a.track_name || fallbackDetails
+              const label =
+                lang && titleOrDetails
+                  ? `${lang} • ${titleOrDetails}`
+                  : lang || titleOrDetails || `Track ${a.id}`
               return (
                 <Button
                   key={a.id}
@@ -210,11 +209,12 @@ function AudioTrackDialog({
                   size="list-item"
                   onClick={() => onSelect(a.id)}
                   className={cn(
-                    'cursor-pointer transition-all justify-start',
+                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
                     isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
                   )}
                 >
-                  {isSelected && <Check className="mr-2" />} {label}
+                  {isSelected && <Check className="mr-2 shrink-0" />}
+                  <span className="truncate">{label}</span>
                 </Button>
               )
             })}
@@ -317,23 +317,24 @@ function SubtitleTrackDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
         <DialogHeader>
           <DialogTitle>Subtitle Tracks</DialogTitle>
         </DialogHeader>
-        <div>
-          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
+          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
             <Button
               ref={(el) => { itemRefs.current[0] = el }}
               variant="ghost"
               size="list-item"
               onClick={() => onSelect(undefined)}
               className={cn(
-                'cursor-pointer transition-all justify-start',
+                'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
                 activeIndex === 0 && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
               )}
             >
-              {selectedSubTrackId === undefined && <Check className="mr-2" />} Off
+              {selectedSubTrackId === undefined && <Check className="mr-2 shrink-0" />}
+              <span className="truncate">Off</span>
             </Button>
             {tracks.map((s, idx) => {
               const itemIndex = idx + 1
@@ -349,11 +350,14 @@ function SubtitleTrackDialog({
                   size="list-item"
                   onClick={() => onSelect(s.id)}
                   className={cn(
-                    'cursor-pointer transition-all justify-start',
+                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
                     isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
                   )}
                 >
-                  {isSelected && <Check className="mr-2" />} {label} {s.is_sdh ? '(SDH)' : ''}
+                  {isSelected && <Check className="mr-2 shrink-0" />}
+                  <span className="truncate">
+                    {label} {s.is_sdh ? '(SDH)' : ''}
+                  </span>
                 </Button>
               )
             })}
@@ -490,19 +494,28 @@ let stopHlsTimer: ReturnType<typeof setTimeout> | null = null
 
 function RouteComponent() {
   const { setType } = useHeaderContext()
-  const { movieInfo } = useTitleContext()
-
-  const params = Route.useParams()
   const search = Route.useSearch()
-  const { initialSession } = Route.useLoaderData()
+  const movieInfo = useGetMovieById(
+    { path: { id: search.title_id } },
+    {
+      query: {
+        retry: (count, err: any) => {
+          if (err?.status === 404) return false
+          return count < 2
+        },
+      },
+    },
+  )
+
   const navigate = useNavigate({ from: Route.fullPath })
   const createPlaybackSessionMutation = useCreatePlaybackSession()
 
-  const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse>(initialSession)
-  const [streamStartTime, setStreamStartTime] = useState<number>(initialSession.start_seconds)
+  const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse | null>(null)
+  const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
+  const [streamStartTime, setStreamStartTime] = useState<number>(0)
 
-  const streamIdRef = useRef(playbackSession.stream_id)
-  streamIdRef.current = playbackSession.stream_id
+  const streamIdRef = useRef(playbackSession?.stream_id ?? '')
+  streamIdRef.current = playbackSession?.stream_id ?? ''
 
   useEffect(() => {
     if (stopHlsTimer) {
@@ -510,11 +523,6 @@ function RouteComponent() {
       stopHlsTimer = null
     }
   }, [])
-
-  useEffect(() => {
-    setPlaybackSession(initialSession)
-    setStreamStartTime(initialSession.start_seconds)
-  }, [initialSession])
 
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -524,10 +532,11 @@ function RouteComponent() {
   const wasPlayingBeforeSeekRef = useRef(false)
   const seekDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isSeekingRef = useRef(false)
+  const seekValueRef = useRef(0)
   const pendingSeekTargetRef = useRef<number | null>(null)
   const seekSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const [mouseMoved, setMouseMoved] = useState(true)
+  const [mouseMoved, setMouseMoved] = useState(false)
 
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -542,9 +551,69 @@ function RouteComponent() {
   const [playbackError, setPlaybackError] = useState<{ title: string; message: string; details?: string } | null>(null)
   const progressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  useEffect(() => {
+    let cancelled = false
+    setPlaybackSession(null)
+    setPlaybackError(null)
+    setIsBuffering(true)
+    setCurrentTime(0)
+    setStreamStartTime(0)
+
+    const startSession = async () => {
+      try {
+        const body: Record<string, unknown> = {
+          capabilities: await getClientPlaybackCapabilities(),
+        }
+        if (search.from_start) body.from_start = true
+        if (search.mediaId) body.media_file_id = Number(search.mediaId)
+        if (search.audio !== undefined) body.audio_track_id = Number(search.audio)
+        if (search.sub !== undefined) body.subtitle_track_id = Number(search.sub)
+        if (search.start_at !== undefined) body.start_seconds = Number(search.start_at)
+
+        const session = await createPlaybackSession({
+          path: { id: search.title_id },
+          body,
+        }).unwrap()
+        if (cancelled) return
+        setPlaybackSession(session)
+        const direct = Boolean(session.stream_url && !session.stream_url.includes('.m3u8'))
+        setStreamStartTime(direct ? 0 : session.start_seconds)
+      } catch (err: any) {
+        if (cancelled) return
+        console.error('Failed to start playback session:', err)
+        const { message, details } = extractErrorMessage(err, 'Failed to start playback session for this title.')
+        setPlaybackError({
+          title: 'Playback Failed',
+          message,
+          details,
+        })
+        setIsBuffering(false)
+      }
+    }
+
+    void startSession()
+    return () => {
+      cancelled = true
+    }
+  }, [search.title_id, search.mediaId, search.audio, search.sub, search.from_start, search.start_at])
+
   const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current && !playbackError
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
   const showTopRightBuffering = isPlaybackRunning && (isBuffering || isBackgroundBuffering)
+  const [isLongBuffering, setIsLongBuffering] = useState(false)
+
+  useEffect(() => {
+    if (!isWaitingOnData) {
+      setIsLongBuffering(false)
+      return
+    }
+    const timer = setTimeout(() => {
+      setIsLongBuffering(true)
+    }, 2000)
+    return () => clearTimeout(timer)
+  }, [isWaitingOnData])
+
+  const showOverlay = mouseMoved || Boolean(playbackError) || isLongBuffering
 
   const auth = useAuth()
   const token = auth?.token ?? (typeof window !== 'undefined' ? localStorage.getItem('mao_token') : null)
@@ -564,6 +633,9 @@ function RouteComponent() {
   const [audioDialogOpen, setAudioDialogOpen] = useState(false)
   const [subtitleDialogOpen, setSubtitleDialogOpen] = useState(false)
   const [versionDialogOpen, setVersionDialogOpen] = useState(false)
+  const [chaptersCarouselOpen, setChaptersCarouselOpen] = useState(false)
+  const [focusedChapterIndex, setFocusedChapterIndex] = useState<number | null>(null)
+  const wasPlayingBeforeChaptersRef = useRef(false)
   const isDialogOpen = audioDialogOpen || subtitleDialogOpen || versionDialogOpen
 
   // Keep isPlayingRef in sync with isPlaying
@@ -573,44 +645,86 @@ function RouteComponent() {
 
   // Derived selection state: media file ID and track IDs
   const mediaFiles = movieInfo.data?.media_files || []
-  const activeMediaFile = (playbackSession.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
-  const selectedMediaId = activeMediaFile?.id || playbackSession.media_file_id
+  const activeMediaFile = (playbackSession?.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
+  const selectedMediaId = activeMediaFile?.id || playbackSession?.media_file_id || search.mediaId
 
-  const selectedAudioTrackId = playbackSession.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
+  const selectedAudioTrackId = playbackSession?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
 
   const [selectedSubTrackId, setSelectedSubTrackId] = useState<number | undefined>(() => {
-    return (playbackSession.subtitle_track_id !== null && playbackSession.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
+    return (playbackSession?.subtitle_track_id !== null && playbackSession?.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
       ? playbackSession.subtitle_track_id
       : undefined
   })
 
   useEffect(() => {
     setSelectedSubTrackId(
-      (playbackSession.subtitle_track_id !== null && playbackSession.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
+      (playbackSession?.subtitle_track_id !== null && playbackSession?.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
         ? playbackSession.subtitle_track_id
         : undefined
     )
-  }, [playbackSession.subtitle_track_id])
+  }, [playbackSession?.subtitle_track_id])
 
   const selectedAudioTrackIdRef = useRef(selectedAudioTrackId)
   selectedAudioTrackIdRef.current = selectedAudioTrackId
   const selectedSubTrackIdRef = useRef(selectedSubTrackId)
   selectedSubTrackIdRef.current = selectedSubTrackId
 
+  const chapters = useMemo(
+    () => playbackSession?.chapters ?? activeMediaFile?.chapters ?? [],
+    [playbackSession?.chapters, activeMediaFile?.chapters]
+  )
+
+  const getChapterAtTime = useCallback(
+    (t: number) => {
+      for (let i = chapters.length - 1; i >= 0; i--) {
+        if (t >= chapters[i].start_seconds) return chapters[i]
+      }
+      return chapters[0] ?? null
+    },
+    [chapters]
+  )
+
+  const seekDisplayChapter = useMemo(
+    () => getChapterAtTime(seekValue),
+    [getChapterAtTime, seekValue]
+  )
+  
   // Duration handling: prefer media_file duration_seconds, fallback to movie runtime in seconds
   const fallbackDuration = (activeMediaFile as any)?.duration_seconds || ((movieInfo.data?.runtime || 0) * 60) || 0
   const [duration, setDuration] = useState<number>(fallbackDuration)
   const effectiveDuration = fallbackDuration > 0 ? fallbackDuration : (isFinite(duration) && duration > 0 ? duration : 0)
-
+  
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
-
+  
   const queryClient = useQueryClient()
-  const updateProgressMutation = useUpdateWatchProgress()
+  const updateProgressMutation = useUpdateWatchProgress({
+    mutation: {
+      onSuccess: () => {
+        queryClient.invalidateQueries({
+          predicate: (query) => {
+            const key = query.queryKey?.[0] as any
+            return (
+              typeof key?.url === 'string' &&
+              (key.url.startsWith('/api/user/progress') ||
+                key.url === '/api/movies/recommended' ||
+                key.url === '/api/home' ||
+                (key.url === '/api/movies/:id' && key.params?.id === search.title_id))
+            )
+          },
+        })
+      },
+    },
+  })
   const lastReportedTimeRef = useRef(0)
   const currentMovieTimeRef = useRef(currentMovieTime)
   currentMovieTimeRef.current = currentMovieTime
   const reportProgressRef = useRef<((pos: number, force?: boolean, audioId?: number | null, subId?: number | null) => void) | null>(null)
+  
+  const currentChapter = useMemo(
+    () => getChapterAtTime(isSeeking ? seekValue : currentMovieTime),
+    [getChapterAtTime, isSeeking, seekValue, currentMovieTime]
+  )
 
   const reportProgress = useCallback(
     (pos: number, force = false, audioId?: number | null, subId?: number | null) => {
@@ -624,7 +738,7 @@ function RouteComponent() {
 
       updateProgressMutation.mutate({
         body: {
-          movie_id: Number(params.id),
+          movie_id: search.title_id,
           media_file_id: selectedMediaId,
           position_seconds: posInt,
           duration_seconds: Math.floor(effectiveDuration),
@@ -633,7 +747,7 @@ function RouteComponent() {
         },
       })
     },
-    [selectedMediaId, effectiveDuration, params.id, updateProgressMutation]
+    [selectedMediaId, effectiveDuration, search.title_id, updateProgressMutation]
   )
   reportProgressRef.current = reportProgress
 
@@ -645,7 +759,12 @@ function RouteComponent() {
       queryClient.invalidateQueries({
         predicate: (query) => {
           const key = query.queryKey?.[0] as any
-          return typeof key?.url === 'string' && key.url.startsWith('/api/user/progress')
+          return (
+            typeof key?.url === 'string' &&
+            (key.url.startsWith('/api/user/progress') ||
+              key.url === '/api/home' ||
+              (key.url === '/api/movies/:id' && key.params?.id === search.title_id))
+          )
         },
       })
     }
@@ -654,37 +773,94 @@ function RouteComponent() {
   const selectedAudio = activeMediaFile?.audio_codec?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_codec?.[0]
   const selectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
 
+  const isAudioTranscoding = Boolean(
+    playbackSession?.audio_transcoding &&
+    playbackSession?.target_audio_codec &&
+    playbackSession.target_audio_codec !== 'copy'
+  )
+
+  const transcodedAudioLabel = useMemo(() => {
+    if (!isAudioTranscoding) return ''
+    const codecMap: Record<string, string> = {
+      eac3: 'DD+',
+      ac3: 'DD',
+      aac: 'AAC',
+      mp3: 'MP3',
+      opus: 'Opus',
+      flac: 'FLAC',
+    }
+    const codecKey = (playbackSession?.target_audio_codec || '').toLowerCase()
+    const codecLabel = codecMap[codecKey] || codecKey.toUpperCase()
+    const ch = playbackSession?.target_audio_channels
+    const chLabel = ch === 6 ? '5.1' : ch === 8 ? '7.1' : ch === 2 ? '2.0' : ch ? `${ch}ch` : ''
+    return [codecLabel, chLabel].filter(Boolean).join(' ')
+  }, [isAudioTranscoding, playbackSession?.target_audio_codec, playbackSession?.target_audio_channels])
+
   // Stream tags for currently selected tracks
   const streamTags = useMemo(() => {
-    const tags: string[] = []
+    const tags: Array<{ key: string; label: string; dimmed?: boolean; accent?: boolean }> = []
 
     // 1. Video resolution and HDR tags from the active media file
     if (activeMediaFile?.tags && activeMediaFile.tags.length > 0) {
-      tags.push(...activeMediaFile.tags)
+      for (const t of activeMediaFile.tags) {
+        tags.push({ key: `v-${t}`, label: t })
+      }
+    }
+    if (playbackSession?.video_transcoding && playbackSession?.target_video_codec && playbackSession.target_video_codec !== 'copy') {
+      tags.push({
+        key: `v-trans-${playbackSession.target_video_codec}`,
+        label: `→ ${playbackSession.target_video_codec.toUpperCase()}`,
+        accent: true,
+      })
     }
 
     // 2. Audio tags from the SELECTED audio track (codec, channels, language)
     if (selectedAudio?.tags && selectedAudio.tags.length > 0) {
-      tags.push(...selectedAudio.tags)
+      for (const t of selectedAudio.tags) {
+        tags.push({ key: `a-${t}`, label: t, dimmed: isAudioTranscoding })
+      }
     } else if (selectedAudio) {
-      if (selectedAudio.codec) tags.push(selectedAudio.codec)
-      if (selectedAudio.channels === '7.1' || selectedAudio.channels === '5.1') tags.push(selectedAudio.channels)
-      if (selectedAudio.language) tags.push(selectedAudio.language.toUpperCase().slice(0, 3))
+      if (selectedAudio.codec) tags.push({ key: `a-c-${selectedAudio.codec}`, label: selectedAudio.codec, dimmed: isAudioTranscoding })
+      if (selectedAudio.channels === '7.1' || selectedAudio.channels === '5.1') {
+        tags.push({ key: `a-ch-${selectedAudio.channels}`, label: selectedAudio.channels, dimmed: isAudioTranscoding })
+      }
+      if (selectedAudio.language) {
+        const lang = selectedAudio.language.toUpperCase().slice(0, 3)
+        tags.push({ key: `a-l-${lang}`, label: lang, dimmed: isAudioTranscoding })
+      }
+    }
+    if (isAudioTranscoding && transcodedAudioLabel) {
+      tags.push({
+        key: `a-trans-${transcodedAudioLabel}`,
+        label: `→ ${transcodedAudioLabel}`,
+        accent: true,
+      })
     }
 
     // 3. Subtitle tags from the SELECTED subtitle track (language, SDH, CC)
     if (selectedSubTrackId !== undefined && selectedSubtitle) {
       if (selectedSubtitle.tags && selectedSubtitle.tags.length > 0) {
-        tags.push(...selectedSubtitle.tags)
+        for (const t of selectedSubtitle.tags) {
+          tags.push({ key: `s-${t}`, label: t })
+        }
       } else {
         const subLang = selectedSubtitle.language ? selectedSubtitle.language.toUpperCase().slice(0, 3) : ''
-        if (subLang) tags.push(`SUB: ${subLang}`)
-        if (selectedSubtitle.is_sdh) tags.push('SDH')
+        if (subLang) tags.push({ key: `s-l-${subLang}`, label: `SUB: ${subLang}` })
+        if (selectedSubtitle.is_sdh) tags.push({ key: 's-sdh', label: 'SDH' })
       }
     }
 
     return tags
-  }, [activeMediaFile?.tags, selectedAudio, selectedSubtitle, selectedSubTrackId])
+  }, [
+    activeMediaFile?.tags,
+    playbackSession?.video_transcoding,
+    playbackSession?.target_video_codec,
+    selectedAudio,
+    isAudioTranscoding,
+    transcodedAudioLabel,
+    selectedSubtitle,
+    selectedSubTrackId,
+  ])
 
   useEffect(() => {
     if (fallbackDuration > 0 && (!duration || !isFinite(duration) || duration === 0)) {
@@ -712,15 +888,28 @@ function RouteComponent() {
     if (currentMovieTimeRef.current > 0) {
       reportProgressRef.current?.(currentMovieTimeRef.current, true)
     }
-    if (window.history.length > 1) {
+    if (canGoBackInApp()) {
       window.history.back()
     } else {
-      navigate({ to: '..', replace: true, search: (s: any) => s })
+      const from = search.fromTrigger || ''
+      navigate({
+        to: '/',
+        replace: true,
+        search: {
+          title_id: search.title_id,
+          ...(from ? { fromTrigger: from } : {}),
+        },
+      })
     }
-  }, [navigate])
+  }, [navigate, search.title_id, search.fromTrigger])
 
-  const toggleFullscreen = () => {
+  const ignoreActivityUntilRef = useRef(0)
+
+  const toggleFullscreen = (suppressOverlay = false) => {
     if (!containerRef.current) return
+    if (suppressOverlay) {
+      ignoreActivityUntilRef.current = Date.now() + 500
+    }
     if (!document.fullscreenElement) {
       containerRef.current.requestFullscreen().catch(() => { })
     } else {
@@ -737,10 +926,12 @@ function RouteComponent() {
   const overlayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause)
+  // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause/errors/long buffering)
   useEffect(() => {
-    if (!isPlaying || isDialogOpen || isSeeking) {
-      setMouseMoved(true)
+    if (!isPlaying || isDialogOpen || isSeeking || Boolean(playbackError) || isLongBuffering) {
+      if ((isPlaybackRunning && !isPlaying) || isDialogOpen || isSeeking) {
+        setMouseMoved(true)
+      }
       if (overlayTimeoutRef.current) {
         clearTimeout(overlayTimeoutRef.current)
         overlayTimeoutRef.current = null
@@ -761,6 +952,7 @@ function RouteComponent() {
 
     // Any mouse movement, focus shift, or key interaction restarts the inactivity countdown
     const onUserActivity = () => {
+      if (Date.now() < ignoreActivityUntilRef.current) return
       setMouseMoved(true)
       scheduleOverlayHide()
     }
@@ -780,7 +972,7 @@ function RouteComponent() {
       window.removeEventListener('focusin', onUserActivity)
       window.removeEventListener('pointerdown', onUserActivity)
     }
-  }, [isPlaying, isDialogOpen, isSeeking])
+  }, [isPlaying, isPlaybackRunning, isDialogOpen, isSeeking, playbackError, isLongBuffering])
 
   // Auto-close player after long pause (2:45 idle) before server HLS session reaps (at 3:00)
   useEffect(() => {
@@ -834,7 +1026,7 @@ function RouteComponent() {
           hlsRef.current.subtitleTrack = -1
           hlsRef.current.subtitleDisplay = false
         }
-      } catch {}
+      } catch { }
     }
     if (!video) return
 
@@ -844,7 +1036,7 @@ function RouteComponent() {
       trackEls.forEach((el) => {
         el.track.mode = trackId !== undefined ? 'showing' : 'disabled'
       })
-    } catch {}
+    } catch { }
 
     const textTracks = video.textTracks
     if (!textTracks || textTracks.length === 0) return
@@ -901,6 +1093,37 @@ function RouteComponent() {
     setIsPlaybackRunning(false)
     setPlaybackError(null)
 
+    if (isDirectStream) {
+      if (hlsRef.current) {
+        hlsRef.current.stopLoad()
+        hlsRef.current.detachMedia()
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+
+      const initialStart = playbackSession?.start_seconds || 0
+      const applyStartAndPlay = () => {
+        if (initialStart > 0) {
+          video.currentTime = initialStart
+          setCurrentTime(initialStart)
+        }
+        if (shouldPlay) {
+          video.play().catch(() => { })
+        }
+      }
+
+      video.src = hlsUrl
+      if (video.readyState >= 1) {
+        applyStartAndPlay()
+      } else {
+        video.addEventListener('loadedmetadata', applyStartAndPlay, { once: true })
+      }
+
+      return () => {
+        video.removeEventListener('loadedmetadata', applyStartAndPlay)
+      }
+    }
+
     if ((isWebOS()) && video.canPlayType('application/vnd.apple.mpegurl')) {
       // Native HLS: webOS TV, Safari
       video.src = hlsUrl
@@ -930,10 +1153,12 @@ function RouteComponent() {
       hlsRef.current = hls
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
+        console.error('[HLS Error]', data)
         if (
-          data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
-          data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR ||
-          data.details === Hls.ErrorDetails.BUFFER_APPENDING_ERROR
+          data.fatal &&
+          (data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
+            data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR ||
+            data.details === Hls.ErrorDetails.BUFFER_APPENDING_ERROR)
         ) {
           setPlaybackError({
             title: 'Unsupported Media Format',
@@ -999,7 +1224,7 @@ function RouteComponent() {
         hlsRef.current = null
       }
     }
-  }, [hlsUrl])
+  }, [hlsUrl, isDirectStream])
 
   const seekTo = (targetSeconds: number) => {
     if (seekDebounceTimerRef.current) {
@@ -1012,9 +1237,23 @@ function RouteComponent() {
 
     const clampedTarget = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, targetSeconds))
 
+    if (isDirectStream) {
+      video.currentTime = clampedTarget
+      setCurrentTime(clampedTarget)
+      isSeekingRef.current = false
+      setIsSeeking(false)
+      pendingSeekTargetRef.current = null
+      if (wasPlayingBeforeSeekRef.current) {
+        video.play().catch(() => { })
+        wasPlayingBeforeSeekRef.current = false
+      }
+      return
+    }
+
     // Lock seeking state until playback of new position actually starts
     setIsSeeking(true)
     isSeekingRef.current = true
+    seekValueRef.current = clampedTarget
     setSeekValue(clampedTarget)
     pendingSeekTargetRef.current = clampedTarget
 
@@ -1061,12 +1300,13 @@ function RouteComponent() {
       setIsBuffering(true)
       createPlaybackSessionMutation
         .mutateAsync({
-          path: { id: Number(params.id) },
+          path: { id: search.title_id },
           body: {
             media_file_id: selectedMediaId,
             audio_track_id: selectedAudioTrackId,
             subtitle_track_id: selectedSubTrackId ?? null,
             start_seconds: startSec,
+            capabilities: getCachedClientPlaybackCapabilities(),
           },
         })
         .then((newSession) => {
@@ -1076,7 +1316,6 @@ function RouteComponent() {
           setStreamStartTime(newSession.start_seconds)
           setCurrentTime(0)
           setPlaybackSession(newSession)
-          reportProgress(startSec, true, selectedAudioTrackId, selectedSubTrackId)
         })
         .catch((err) => {
           if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
@@ -1105,12 +1344,13 @@ function RouteComponent() {
         videoRef.current.pause()
       }
     }
-    const currentPos = isSeekingRef.current ? seekValue : currentMovieTime
+    const currentPos = isSeekingRef.current ? seekValueRef.current : currentMovieTime
     // Ensure base position is aligned to 10s intervals
     const basePos = Math.round(currentPos / 10) * 10
     const nextPos = Math.max(0, Math.min(effectiveDuration > 0 ? effectiveDuration : 999999, basePos + delta))
     setIsSeeking(true)
     isSeekingRef.current = true
+    seekValueRef.current = nextPos
     setSeekValue(nextPos)
 
     if (seekDebounceTimerRef.current) {
@@ -1118,13 +1358,13 @@ function RouteComponent() {
     }
     seekDebounceTimerRef.current = setTimeout(() => {
       seekTo(nextPos)
-    }, 350)
+    }, 1000)
   }
 
   const togglePlay = () => {
     if (!videoRef.current) return
     if (isSeekingRef.current) {
-      seekTo(seekValue)
+      seekTo(seekValueRef.current)
       hasUserPausedRef.current = false
       videoRef.current.play().catch(() => { })
       return
@@ -1144,6 +1384,7 @@ function RouteComponent() {
   const versionButtonRef = useRef<HTMLButtonElement | null>(null)
   const audioButtonRef = useRef<HTMLButtonElement | null>(null)
   const subButtonRef = useRef<HTMLButtonElement | null>(null)
+  const chaptersButtonRef = useRef<HTMLButtonElement | null>(null)
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null)
 
   // Norigin Spatial Navigation setup for TV Mode
@@ -1207,6 +1448,55 @@ function RouteComponent() {
     },
   })
 
+  const openChaptersCarousel = useCallback(() => {
+    if (chapters.length === 0) return
+    const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
+    wasPlayingBeforeChaptersRef.current = wasPlaying
+    if (wasPlaying && videoRef.current) {
+      videoRef.current.pause()
+    }
+    const targetChapter = currentChapter ?? chapters[0]
+    setFocusedChapterIndex(targetChapter.index)
+    setChaptersCarouselOpen(true)
+    setTimeout(() => {
+      setFocus(`PLAYER_CHAPTER_${targetChapter.index}`)
+    }, 50)
+  }, [chapters, currentChapter])
+
+  const closeChaptersCarousel = useCallback((resumeIfPlaying = true) => {
+    setChaptersCarouselOpen(false)
+    setFocusedChapterIndex(null)
+    if (resumeIfPlaying && wasPlayingBeforeChaptersRef.current && videoRef.current) {
+      videoRef.current.play().catch(() => {})
+    }
+    wasPlayingBeforeChaptersRef.current = false
+  }, [])
+
+  const handleSelectChapter = (startSeconds: number) => {
+    seekTo(startSeconds)
+    closeChaptersCarousel(true)
+  }
+
+  const focusedChapterRange = useMemo(() => {
+    if (!chaptersCarouselOpen || focusedChapterIndex === null || effectiveDuration <= 0 || chapters.length === 0) {
+      return null
+    }
+    const idx = chapters.findIndex((ch) => ch.index === focusedChapterIndex)
+    if (idx === -1) return null
+    const ch = chapters[idx]
+    const next = chapters[idx + 1]
+    const startSeconds = Math.max(0, ch.start_seconds)
+    const endSeconds = next ? Math.min(effectiveDuration, next.start_seconds) : effectiveDuration
+    if (endSeconds <= startSeconds) return null
+    return {
+      chapter: ch,
+      startSeconds,
+      endSeconds,
+      leftPct: (startSeconds / effectiveDuration) * 100,
+      widthPct: ((endSeconds - startSeconds) / effectiveDuration) * 100,
+    }
+  }, [chaptersCarouselOpen, focusedChapterIndex, effectiveDuration, chapters])
+
   const { ref: muteFocusRef, focused: muteFocused } = useFocusable({
     focusKey: 'PLAYER_MUTE',
     onEnterPress: toggleMute,
@@ -1222,6 +1512,8 @@ function RouteComponent() {
           setFocus('PLAYER_AUDIO')
         } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
+        } else if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
         } else if (doesFocusableExist('PLAYER_FULLSCREEN')) {
           setFocus('PLAYER_FULLSCREEN')
         }
@@ -1249,6 +1541,8 @@ function RouteComponent() {
           setFocus('PLAYER_AUDIO')
         } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
+        } else if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
         } else {
           setFocus('PLAYER_FULLSCREEN')
         }
@@ -1277,6 +1571,8 @@ function RouteComponent() {
       if (direction === 'right') {
         if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
+        } else if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
         } else {
           setFocus('PLAYER_FULLSCREEN')
         }
@@ -1305,11 +1601,55 @@ function RouteComponent() {
         return false
       }
       if (direction === 'right') {
-        setFocus('PLAYER_FULLSCREEN')
+        if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
+        } else {
+          setFocus('PLAYER_FULLSCREEN')
+        }
         return false
       }
       if (direction === 'up') {
         setFocus('PLAYER_PLAY_PAUSE')
+        return false
+      }
+      return true
+    },
+  })
+
+  const { ref: chaptersFocusRef, focused: chaptersFocused } = useFocusable({
+    focusKey: 'PLAYER_CHAPTERS',
+    focusable: chapters.length > 0,
+    onEnterPress: () => {
+      if (chaptersCarouselOpen) {
+        closeChaptersCarousel(true)
+      } else {
+        openChaptersCarousel()
+      }
+    },
+    onArrowPress: (direction) => {
+      if (direction === 'left') {
+        if (doesFocusableExist('PLAYER_SUBTITLES')) {
+          setFocus('PLAYER_SUBTITLES')
+        } else if (doesFocusableExist('PLAYER_AUDIO')) {
+          setFocus('PLAYER_AUDIO')
+        } else if (mediaFiles.length > 1 && doesFocusableExist('PLAYER_VERSION')) {
+          setFocus('PLAYER_VERSION')
+        } else {
+          setFocus('PLAYER_MUTE')
+        }
+        return false
+      }
+      if (direction === 'right') {
+        setFocus('PLAYER_FULLSCREEN')
+        return false
+      }
+      if (direction === 'up') {
+        if (chaptersCarouselOpen && chapters.length > 0) {
+          const targetIdx = focusedChapterIndex ?? currentChapter?.index ?? chapters[0].index
+          setFocus(`PLAYER_CHAPTER_${targetIdx}`)
+        } else {
+          setFocus('PLAYER_PLAY_PAUSE')
+        }
         return false
       }
       return true
@@ -1321,7 +1661,9 @@ function RouteComponent() {
     onEnterPress: toggleFullscreen,
     onArrowPress: (direction) => {
       if (direction === 'left') {
-        if (doesFocusableExist('PLAYER_SUBTITLES')) {
+        if (chapters.length > 0 && doesFocusableExist('PLAYER_CHAPTERS')) {
+          setFocus('PLAYER_CHAPTERS')
+        } else if (doesFocusableExist('PLAYER_SUBTITLES')) {
           setFocus('PLAYER_SUBTITLES')
         } else if (doesFocusableExist('PLAYER_AUDIO')) {
           setFocus('PLAYER_AUDIO')
@@ -1346,38 +1688,33 @@ function RouteComponent() {
 
   // Revert focus to Play/Pause when overlay closes due to timeout,
   // and focus Play/Pause when overlay opens
-  const prevMouseMovedRef = useRef(false)
+  const prevShowOverlayRef = useRef(false)
   useEffect(() => {
+    const wasVisible = prevShowOverlayRef.current
+    prevShowOverlayRef.current = showOverlay
+
     // 1. When overlay closes due to timeout:
-    if (prevMouseMovedRef.current && !mouseMoved) {
+    if (wasVisible && !showOverlay) {
       setFocus('PLAYER_PLAY_PAUSE')
       playButtonRef.current?.focus()
+      return
     }
 
     // 2. When overlay becomes visible again:
-    if (!prevMouseMovedRef.current && mouseMoved && !isDialogOpen && !playbackError) {
+    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_PLAY_PAUSE')
         playButtonRef.current?.focus()
       }, 50)
       return () => clearTimeout(timer)
     }
-    prevMouseMovedRef.current = mouseMoved
-  }, [mouseMoved, isDialogOpen, playbackError])
-
-  // Focus Play/Pause on initial mount
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setFocus('PLAYER_PLAY_PAUSE')
-      playButtonRef.current?.focus()
-    }, 150)
-    return () => clearTimeout(timer)
-  }, [])
+  }, [showOverlay, isDialogOpen, playbackError])
 
   // Restore focus to respective trigger button when dialogs close
   const prevAudioOpenRef = useRef(false)
   const prevSubOpenRef = useRef(false)
   const prevVersionOpenRef = useRef(false)
+  const prevChaptersOpenRef = useRef(false)
 
   useEffect(() => {
     if (prevAudioOpenRef.current && !audioDialogOpen) {
@@ -1416,16 +1753,28 @@ function RouteComponent() {
     prevVersionOpenRef.current = versionDialogOpen
   }, [versionDialogOpen, playbackError])
 
-  // Dismiss open dialogs on mao:close-dialog (e.g. TV remote Back button)
+  useEffect(() => {
+    if (prevChaptersOpenRef.current && !chaptersCarouselOpen) {
+      const timer = setTimeout(() => {
+        setFocus('PLAYER_CHAPTERS')
+        chaptersButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+    prevChaptersOpenRef.current = chaptersCarouselOpen
+  }, [chaptersCarouselOpen])
+
+  // Dismiss open dialogs or chapters carousel on mao:close-dialog (e.g. TV remote Back button)
   useEffect(() => {
     const handleClose = () => {
       if (audioDialogOpen) setAudioDialogOpen(false)
       if (subtitleDialogOpen) setSubtitleDialogOpen(false)
       if (versionDialogOpen) setVersionDialogOpen(false)
+      if (chaptersCarouselOpen) closeChaptersCarousel(true)
     }
     window.addEventListener('mao:close-dialog', handleClose)
     return () => window.removeEventListener('mao:close-dialog', handleClose)
-  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen])
+  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen, chaptersCarouselOpen, closeChaptersCarousel])
 
   useEffect(() => {
     return () => {
@@ -1470,12 +1819,13 @@ function RouteComponent() {
 
     try {
       const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: Number(params.id) },
+        path: { id: search.title_id },
         body: {
           media_file_id: selectedMediaId,
           audio_track_id: selectedAudioTrackId,
           subtitle_track_id: selectedSubTrackId ?? null,
           start_seconds: currentPos,
+          capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
       setStreamStartTime(newSession.start_seconds)
@@ -1500,12 +1850,13 @@ function RouteComponent() {
 
     try {
       const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: Number(params.id) },
+        path: { id: search.title_id },
         body: {
           media_file_id: selectedMediaId,
           audio_track_id: trackId,
           subtitle_track_id: selectedSubTrackId ?? null,
           start_seconds: currentPos,
+          capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
       setStreamStartTime(newSession.start_seconds)
@@ -1526,20 +1877,21 @@ function RouteComponent() {
   const handleSelectSubtitle = (trackId?: number) => {
     setSelectedSubTrackId(trackId)
     const currentPos = Math.floor(currentMovieTime)
-    setPlaybackSession((prev) => ({
+    setPlaybackSession((prev) => (prev ? {
       ...prev,
       subtitle_track_id: trackId ?? null,
-    }))
+    } : prev))
     setSubtitleDialogOpen(false)
     applySubtitleTrack(videoRef.current, trackId)
 
     createPlaybackSessionMutation.mutate({
-      path: { id: Number(params.id) },
+      path: { id: search.title_id },
       body: {
         media_file_id: selectedMediaId,
         audio_track_id: selectedAudioTrackId,
         subtitle_track_id: trackId ?? -1,
         start_seconds: streamStartTime,
+        capabilities: getCachedClientPlaybackCapabilities(),
       },
     })
     reportProgress(currentPos, true, selectedAudioTrackId, trackId ?? null)
@@ -1553,10 +1905,11 @@ function RouteComponent() {
 
     try {
       const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: Number(params.id) },
+        path: { id: search.title_id },
         body: {
           media_file_id: fileId,
           start_seconds: currentPos,
+          capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
       setStreamStartTime(newSession.start_seconds)
@@ -1600,60 +1953,34 @@ function RouteComponent() {
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
-      // If overlay is hidden: any key press should show overlay and focus play/pause button
-      if (!mouseMoved) {
+      // Fullscreen toggle ('f'/'F'): toggle without triggering the player overlay
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault()
+        e.stopPropagation()
+        toggleFullscreen(true)
+        return
+      }
+
+      const wasOverlayHidden = !showOverlay
+
+      // If overlay is hidden: show it immediately and focus Play/Pause, while still
+      // executing the key's action in the same pass.
+      if (wasOverlayHidden) {
         setMouseMoved(true)
         setTimeout(() => {
           setFocus('PLAYER_PLAY_PAUSE')
           playButtonRef.current?.focus()
         }, 50)
-
-        // WebOS Back button (461) or Escape: exit player and go back
-        if (keyCode === 461 || e.key === 'Escape') {
-          e.preventDefault()
-          handleBack()
-          return
-        }
-
-        // Left / Right: seek 10 seconds
-        if (e.key === 'ArrowLeft' || keyCode === 37) {
-          e.preventDefault()
-          seekRelative(-10)
-          return
-        }
-        if (e.key === 'ArrowRight' || keyCode === 39) {
-          e.preventDefault()
-          seekRelative(10)
-          return
-        }
-
-        // Space, 'k', MediaPlayPause, or Enter: toggle play
-        if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause' || keyCode === 179 || e.key === 'Enter' || keyCode === 13) {
-          e.preventDefault()
-          togglePlay()
-          return
-        }
-
-        if (e.key === 'MediaRewind' || keyCode === 412) {
-          e.preventDefault()
-          seekRelative(-10)
-          return
-        }
-        if (e.key === 'MediaFastForward' || keyCode === 417) {
-          e.preventDefault()
-          seekRelative(10)
-          return
-        }
-
-        // For any other key, overlay is shown and play/pause is focused
-        e.preventDefault()
-        return
       }
 
-      // Overlay is visible:
-      // WebOS Back button (461) or Escape: exit player and go back
+      // WebOS Back button (461) or Escape: close chapters carousel or exit player and go back
       if (keyCode === 461 || e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
+        if (chaptersCarouselOpen) {
+          closeChaptersCarousel(true)
+          return
+        }
         handleBack()
         return
       }
@@ -1661,76 +1988,91 @@ function RouteComponent() {
       // If user was actively seeking with arrow keys / debounce and presses Enter or Space:
       if (isSeeking && (e.key === 'Enter' || keyCode === 13 || e.key === ' ' || e.key === 'k')) {
         e.preventDefault()
-        seekTo(seekValue)
+        e.stopPropagation()
+        seekTo(seekValueRef.current)
         return
       }
 
       // Dedicated TV Rewind (412) / FastForward (417)
       if (e.key === 'MediaRewind' || keyCode === 412) {
         e.preventDefault()
+        e.stopPropagation()
         seekRelative(-10)
         return
       }
       if (e.key === 'MediaFastForward' || keyCode === 417) {
         e.preventDefault()
+        e.stopPropagation()
         seekRelative(10)
         return
       }
 
-      // Space, 'k', or MediaPlayPause (179)
-      if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause' || keyCode === 179) {
+      // Space, 'k', MediaPlayPause (179), or Enter when overlay was hidden
+      if (
+        e.key === ' ' ||
+        e.key === 'k' ||
+        e.key === 'MediaPlayPause' ||
+        keyCode === 179 ||
+        (wasOverlayHidden && (e.key === 'Enter' || keyCode === 13))
+      ) {
         e.preventDefault()
+        e.stopPropagation()
         togglePlay()
       } else if (e.key === 'MediaPlay' || keyCode === 415) {
         e.preventDefault()
+        e.stopPropagation()
         if (videoRef.current && videoRef.current.paused) {
           hasUserPausedRef.current = false
           videoRef.current.play().catch(() => { })
         }
       } else if (e.key === 'MediaPause' || keyCode === 19) {
         e.preventDefault()
+        e.stopPropagation()
         if (videoRef.current && !videoRef.current.paused) {
           hasUserPausedRef.current = true
           videoRef.current.pause()
         }
       } else if (e.key === 'MediaStop' || keyCode === 413) {
         e.preventDefault()
+        e.stopPropagation()
         handleBack()
       } else if (e.key === 'ArrowLeft' || keyCode === 37) {
         const activeKey = getCurrentFocusKey()
-        // If not on an element that shifts focus to left (e.g. on Play, Mute, Back, or unfocused)
-        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE' || activeKey === 'PLAYER_MUTE' || activeKey === 'PLAYER_BACK') {
+        if (wasOverlayHidden || !activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
+          e.stopPropagation()
           seekRelative(-10)
         }
       } else if (e.key === 'ArrowRight' || keyCode === 39) {
         const activeKey = getCurrentFocusKey()
-        // If not on an element that shifts focus to right (e.g. on Play, Fullscreen, Back, or unfocused)
-        if (!activeKey || activeKey === 'PLAYER_PLAY_PAUSE' || activeKey === 'PLAYER_FULLSCREEN' || activeKey === 'PLAYER_BACK') {
+        if (wasOverlayHidden || !activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
+          e.stopPropagation()
           seekRelative(10)
         }
-      } else if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault()
-        toggleFullscreen()
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault()
+        e.stopPropagation()
         toggleMute()
+      } else if (wasOverlayHidden) {
+        e.preventDefault()
+        e.stopPropagation()
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, mouseMoved])
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay])
 
   return (
     <div
       ref={containerRef}
       className={cn(
         'relative w-screen h-screen bg-black overflow-hidden select-none',
-        !mouseMoved && isPlaying && !isDialogOpen ? 'cursor-none' : 'cursor-default'
+        !showOverlay && isPlaying && !isDialogOpen ? 'cursor-none' : 'cursor-default'
       )}
       onMouseMove={() => {
+        if (Date.now() < ignoreActivityUntilRef.current) return
         setMouseMoved(true)
       }}
     >
@@ -1848,6 +2190,17 @@ function RouteComponent() {
             }
           }
         }}
+        onEnded={() => {
+          const videoPos = videoRef.current ? streamStartTime + (videoRef.current.currentTime || 0) : 0
+          const finalPos = Math.max(currentMovieTimeRef.current, videoPos, duration || 0)
+          if (finalPos > 0) {
+            currentMovieTimeRef.current = finalPos
+          }
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => { })
+          }
+          handleBack()
+        }}
       >
         {activeMediaFile?.id && selectedSubtitle && (
           <track
@@ -1878,7 +2231,7 @@ function RouteComponent() {
 
       <AnimatePresence>
         {
-          mouseMoved &&
+          showOverlay &&
           <motion.div
             className={cn(
               'fixed inset-0 pointer-events-none',
@@ -1894,26 +2247,22 @@ function RouteComponent() {
                     <div className="flex items-center justify-start gap-4">
                       {
                         !isWebOS() &&
-                        <LinkButton
+                        <Button
                           ref={(el: HTMLButtonElement | null) => {
                             backFocusRef.current = el
                             backButtonRef.current = el
                           }}
+                          type="button"
                           size="icon-lg"
                           variant="ghost"
-                          to=".."
-                          replace
-                          onClick={(e) => {
-                            e.preventDefault()
-                            handleBack()
-                          }}
+                          onClick={handleBack}
                           className={cn(
                             "cursor-pointer transition-all",
                             backFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
                           )}
                         >
                           <ArrowLeft />
-                        </LinkButton>
+                        </Button>
                       }
                       <div>
                         <h1 className="font-bold text-3xl">
@@ -1932,10 +2281,16 @@ function RouteComponent() {
                         <div className="flex items-center gap-1.5 flex-wrap justify-end">
                           {streamTags.map((tag) => (
                             <span
-                              key={tag}
-                              className="border border-white/20 bg-black/60 text-white/90 text-xs px-2.5 py-0.5 rounded-sm font-semibold tracking-wide shadow-sm uppercase select-none"
+                              key={tag.key}
+                              className={cn(
+                                'border text-xs px-2.5 py-0.5 rounded-sm font-semibold tracking-wide shadow-sm uppercase select-none',
+                                tag.accent
+                                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+                                  : 'border-white/20 bg-black/60 text-white/90',
+                                tag.dimmed && 'opacity-45'
+                              )}
                             >
-                              {tag}
+                              {tag.label}
                             </span>
                           ))}
                         </div>
@@ -1959,8 +2314,95 @@ function RouteComponent() {
                   </div>
                 </div>
 
-                <div className="fixed w-full h-[35vh] bottom-0 bg-linear-to-t from-black/80 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto">
+                <div
+                  className={cn(
+                    "fixed w-full bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto transition-[height] duration-200",
+                    chaptersCarouselOpen ? "h-auto max-h-[65vh]" : "h-[35vh]"
+                  )}
+                >
                   <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
+                    {chaptersCarouselOpen && chapters.length > 0 && (
+                      <div className="mb-2 min-w-0">
+                        <div className="mb-3 flex items-center justify-between gap-4">
+                          <span className="text-sm font-medium text-white/90">
+                            Chapters ({chapters.length})
+                          </span>
+                          {focusedChapterRange && (
+                            <span className="truncate text-xs font-mono text-amber-300/95">
+                              {focusedChapterRange.chapter.title} • {formatTime(focusedChapterRange.startSeconds)} – {formatTime(focusedChapterRange.endSeconds)}
+                            </span>
+                          )}
+                        </div>
+                        <MaoCarousel
+                          id="PLAYER_CHAPTERS_CAROUSEL"
+                          align="center"
+                          windowClassName="w-screen -mx-16 px-16"
+                          containerClassName="gap-4"
+                        >
+                          {chapters.map((ch) => {
+                            const isCurrent = currentChapter?.index === ch.index
+                            return (
+                              <FocusableCard
+                                key={ch.index}
+                                focusKey={`PLAYER_CHAPTER_${ch.index}`}
+                                focusRing
+                                onFocus={() => setFocusedChapterIndex(ch.index)}
+                                onEnterPress={() => handleSelectChapter(ch.start_seconds)}
+                                onArrowPress={(direction) => {
+                                  if (direction === 'down') {
+                                    setFocus('PLAYER_CHAPTERS')
+                                    chaptersButtonRef.current?.focus()
+                                    return false
+                                  }
+                                  if (direction === 'up') {
+                                    return false
+                                  }
+                                  return true
+                                }}
+                                className={cn(
+                                  'group flex w-56 shrink-0 flex-col overflow-hidden rounded-xl border bg-zinc-900/85 text-left transition-colors cursor-pointer',
+                                  focusedChapterIndex === ch.index
+                                    ? 'border-amber-400/90 bg-zinc-900'
+                                    : isCurrent
+                                      ? 'border-white/50'
+                                      : 'border-white/15 hover:border-white/40'
+                                )}
+                              >
+                                <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
+                                  {ch.thumbnail_url ? (
+                                    <img
+                                      src={ch.thumbnail_url}
+                                      alt={ch.title}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-xs font-mono text-zinc-500">
+                                      Chapter {ch.index}
+                                    </div>
+                                  )}
+                                  <div className="absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-transparent" />
+                                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
+                                    {formatTime(ch.start_seconds)}
+                                  </span>
+                                  {isCurrent && (
+                                    <span className="absolute top-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black">
+                                      Current
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="px-3 py-2">
+                                  <p className="truncate text-xs font-medium text-white">
+                                    {ch.title || `Chapter ${ch.index}`}
+                                  </p>
+                                </div>
+                              </FocusableCard>
+                            )
+                          })}
+                        </MaoCarousel>
+                      </div>
+                    )}
                     <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
                       <Button
                         ref={(el: HTMLButtonElement | null) => {
@@ -1978,41 +2420,73 @@ function RouteComponent() {
                       >
                         {isPlaying ? <Pause className="fill-current" /> : <Play className="fill-current" />}
                       </Button>
-                      <Slider
-                        step={10}
-                        value={[isSeeking ? seekValue : currentMovieTime]}
-                        max={effectiveDuration > 0 ? effectiveDuration : 100}
-                        thumbContent={
-                          isSeeking ? (
-                            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
-                              <div className="px-2.5 py-1 rounded bg-black/90 text-white font-mono text-xs tabular-nums shadow-lg border border-white/20 whitespace-nowrap">
-                                {formatTime(seekValue)}
+                      <div className="relative flex-1 flex items-center">
+                        <Slider
+                          step={10}
+                          value={[isSeeking ? seekValue : currentMovieTime]}
+                          max={effectiveDuration > 0 ? effectiveDuration : 100}
+                          thumbContent={
+                            isSeeking ? (
+                              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
+                                <div className="px-2.5 py-1 rounded bg-black/90 text-white font-mono text-xs tabular-nums shadow-lg border border-white/20 whitespace-nowrap flex flex-col items-center gap-0.5">
+                                  {seekDisplayChapter && (
+                                    <span className="font-sans text-[11px] text-white/75 max-w-48 truncate">
+                                      {seekDisplayChapter.title}
+                                    </span>
+                                  )}
+                                  <span>{formatTime(seekValue)}</span>
+                                </div>
+                                <div className="w-0 h-0 border-x-4 border-x-transparent border-t-4 border-t-black/90" />
                               </div>
-                              <div className="w-0 h-0 border-x-4 border-x-transparent border-t-4 border-t-black/90" />
-                            </div>
-                          ) : null
-                        }
-                        onValueChange={(val, details) => {
-                          if (!details || details.reason === 'none') return
-                          const raw = Array.isArray(val) ? val[0] : val
-                          const v = Math.round(raw / 10) * 10
-                          if (!isSeekingRef.current) {
-                            const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
-                            wasPlayingBeforeSeekRef.current = wasPlaying
-                            if (wasPlaying && videoRef.current) {
-                              videoRef.current.pause()
-                            }
+                            ) : null
                           }
-                          setIsSeeking(true)
-                          isSeekingRef.current = true
-                          setSeekValue(v)
-                        }}
-                        onValueCommitted={(val) => {
-                          const raw = Array.isArray(val) ? val[0] : val
-                          const v = Math.round(raw / 10) * 10
-                          seekTo(v)
-                        }}
-                      />
+                          onValueChange={(val, details) => {
+                            if (!details || details.reason === 'none') return
+                            const raw = Array.isArray(val) ? val[0] : val
+                            const v = Math.round(raw / 10) * 10
+                            if (!isSeekingRef.current) {
+                              const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
+                              wasPlayingBeforeSeekRef.current = wasPlaying
+                              if (wasPlaying && videoRef.current) {
+                                videoRef.current.pause()
+                              }
+                            }
+                            setIsSeeking(true)
+                            isSeekingRef.current = true
+                            seekValueRef.current = v
+                            setSeekValue(v)
+                          }}
+                          onValueCommitted={(val) => {
+                            const raw = Array.isArray(val) ? val[0] : val
+                            const v = Math.round(raw / 10) * 10
+                            seekTo(v)
+                          }}
+                        />
+                        {effectiveDuration > 0 && chapters.length > 0 && (
+                          <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5">
+                            {focusedChapterRange && (
+                              <div
+                                className="absolute -top-0.5 -bottom-0.5 bg-amber-400/90 rounded-full shadow-[0_0_10px_rgba(251,191,36,0.85)] transition-all duration-150"
+                                style={{
+                                  left: `${focusedChapterRange.leftPct}%`,
+                                  width: `${focusedChapterRange.widthPct}%`,
+                                }}
+                              />
+                            )}
+                            {chapters.map((ch) => {
+                              if (ch.start_seconds <= 0 || ch.start_seconds >= effectiveDuration) return null
+                              const leftPct = (ch.start_seconds / effectiveDuration) * 100
+                              return (
+                                <div
+                                  key={ch.index}
+                                  className="absolute top-0 bottom-0 w-0.5 bg-white/70 rounded-full"
+                                  style={{ left: `${leftPct}%` }}
+                                />
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
                       <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
                         {formatTime(isSeeking ? seekValue : currentMovieTime)} / {formatTime(effectiveDuration)}
                       </span>
@@ -2074,7 +2548,21 @@ function RouteComponent() {
                           audioFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                         )}
                       >
-                        Audio: {selectedAudio ? (selectedAudio.track_name || [formatLanguageName(selectedAudio.language), selectedAudio.codec, selectedAudio.channels].filter(Boolean).join(' ')) : 'No Audio Available'}
+                        {(() => {
+                          const baseLabel = selectedAudio
+                            ? (selectedAudio.track_name || [formatLanguageName(selectedAudio.language), selectedAudio.codec, selectedAudio.channels].filter(Boolean).join(' '))
+                            : 'No Audio Available'
+                          if (!isAudioTranscoding || !transcodedAudioLabel) {
+                            return <>Audio: {baseLabel}</>
+                          }
+                          return (
+                            <>
+                              <span>Audio:</span>{' '}
+                              <span className="opacity-50">{baseLabel}</span>
+                              <span className="ml-1.5 text-amber-300 font-medium">→ {transcodedAudioLabel}</span>
+                            </>
+                          )
+                        })()}
                       </Button>
                       <AudioTrackDialog
                         open={audioDialogOpen}
@@ -2107,6 +2595,32 @@ function RouteComponent() {
                         onSelect={handleSelectSubtitle}
                       />
 
+                      {chapters.length > 0 && (
+                        <Button
+                          variant="ghost"
+                          ref={(el: HTMLButtonElement | null) => {
+                            chaptersFocusRef.current = el
+                            chaptersButtonRef.current = el
+                          }}
+                          onClick={() => {
+                            if (chaptersCarouselOpen) {
+                              closeChaptersCarousel(true)
+                            } else {
+                              openChaptersCarousel()
+                            }
+                          }}
+                          className={cn(
+                            "cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden",
+                            chaptersCarouselOpen && "bg-white/20 text-white",
+                            chaptersFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
+                          )}
+                        >
+                          <span className="truncate">
+                            {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
+                          </span>
+                        </Button>
+                      )}
+
                       <Button
                         ref={(el: HTMLButtonElement | null) => {
                           fullscreenFocusRef.current = el
@@ -2114,7 +2628,7 @@ function RouteComponent() {
                         }}
                         variant="ghost"
                         size="icon"
-                        onClick={toggleFullscreen}
+                        onClick={() => toggleFullscreen()}
                         title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
                         className={cn(
                           "cursor-pointer transition-all",

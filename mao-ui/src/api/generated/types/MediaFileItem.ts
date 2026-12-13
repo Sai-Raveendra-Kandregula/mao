@@ -4,6 +4,7 @@
 */
 
 import type { AudioTrackInfo } from './AudioTrackInfo'
+import type { ChapterInfo } from './ChapterInfo'
 import type { SubtitleTrackInfo } from './SubtitleTrackInfo'
 import type { VideoTrackInfo } from './VideoTrackInfo'
 
@@ -33,6 +34,7 @@ export type MediaFileItem = {
   audio_tracks?: AudioTrackInfo[];
   subtitle_tracks?: SubtitleTrackInfo[];
   subtitles?: SubtitleTrackInfo[];
+  chapters?: ChapterInfo[];
   /**
    * @description Direct stream URL for this media file
    * @example /api/media/1/stream

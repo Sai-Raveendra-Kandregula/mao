@@ -4,6 +4,7 @@
 */
 
 import type { MovieImages } from './MovieImages'
+import type { WatchProgressItem } from './WatchProgressItem'
 
 export type MovieSummary = {
   id: number;
@@ -12,4 +13,5 @@ export type MovieSummary = {
   release_date: string;
   vote_average?: number;
   images: MovieImages;
+  watch_progress?: WatchProgressItem | (null | null);
 };

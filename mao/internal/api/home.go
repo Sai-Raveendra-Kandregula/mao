@@ -1,0 +1,204 @@
+package api
+
+import (
+	"encoding/json"
+	"math/rand"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"mao/internal/db"
+	"mao/internal/recommendations"
+)
+
+const homeSectionLimit = 25
+
+func movieSummariesToSectionItems(movies []MovieSummary) []HomeSection_Items_Item {
+	items := make([]HomeSection_Items_Item, 0, len(movies))
+	for _, m := range movies {
+		var item HomeSection_Items_Item
+		if err := item.FromMovieSummary(m); err == nil {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+func collectionsToSectionItems(cols []CollectionSummary) []HomeSection_Items_Item {
+	items := make([]HomeSection_Items_Item, 0, len(cols))
+	for _, c := range cols {
+		var item HomeSection_Items_Item
+		if err := item.FromCollectionSummary(c); err == nil {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+func genresToSectionItems(genres []string) []HomeSection_Items_Item {
+	items := make([]HomeSection_Items_Item, 0, len(genres))
+	for _, g := range genres {
+		var item HomeSection_Items_Item
+		if err := item.FromHomeSectionItems2(g); err == nil {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+// GetHome returns featured spotlight titles and all ordered home sections in one response.
+// (GET /api/home)
+func (s *Server) GetHome(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	featured, err := s.buildFeaturedMovies(ctx, 8)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to load home featured movies",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	sections := make(map[string]HomeSection)
+	profile := GetCurrentProfile(c)
+
+	// 0. Continue Watching (profile-scoped)
+	if profile != nil {
+		if progressRows, err := s.db.ListProfileWatchProgress(ctx, profile.ID, homeSectionLimit); err == nil && len(progressRows) > 0 {
+			continueMovies := make([]MovieSummary, 0)
+			for _, pr := range progressRows {
+				if pr.Completed || pr.PositionSeconds <= 0 {
+					continue
+				}
+				rawBytes, err := s.db.GetMovieRaw(ctx, pr.MovieID)
+				if err != nil || rawBytes == nil {
+					continue
+				}
+				var summary MovieSummary
+				if err := json.Unmarshal(rawBytes, &summary); err != nil {
+					continue
+				}
+				if summary.Images.PosterThumbUrl == nil && summary.Images.PosterUrl != nil {
+					if thumb, _ := s.mediaStore.EnsurePosterThumbnail(pr.MovieID); thumb != "" {
+						summary.Images.PosterThumbUrl = &thumb
+					} else {
+						summary.Images.PosterThumbUrl = summary.Images.PosterUrl
+					}
+				}
+				summary.WatchProgress = &WatchProgressItem{
+					MovieId:         pr.MovieID,
+					MediaFileId:     pr.MediaFileID,
+					AudioTrackId:    pr.AudioTrackID,
+					SubtitleTrackId: pr.SubtitleTrackID,
+					PositionSeconds: pr.PositionSeconds,
+					DurationSeconds: pr.DurationSeconds,
+					Completed:       pr.Completed,
+					UpdatedAt:       pr.UpdatedAt.UTC().Format(time.RFC3339),
+				}
+				continueMovies = append(continueMovies, summary)
+			}
+			if len(continueMovies) > 0 {
+				sections["Continue Watching"] = HomeSection{
+					Order:    0,
+					HasMore:  false,
+					ItemType: HomeSectionItemTypeTitle,
+					Items:    movieSummariesToSectionItems(continueMovies),
+				}
+			}
+		}
+
+		// 1 & 2. Recommended for You & Watch Again
+		if rec, err := recommendations.RecommendForProfile(ctx, s.db, profile.ID, 15); err == nil && rec != nil {
+			if len(rec.Recommended) > 0 {
+				recMovies := make([]MovieSummary, 0, len(rec.Recommended))
+				for _, r := range rec.Recommended {
+					recMovies = append(recMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+				}
+				sections["Recommended for You"] = HomeSection{
+					Order:    1,
+					HasMore:  false,
+					ItemType: HomeSectionItemTypeTitle,
+					Items:    movieSummariesToSectionItems(recMovies),
+				}
+			}
+			if len(rec.WatchAgain) > 0 {
+				waMovies := make([]MovieSummary, 0, len(rec.WatchAgain))
+				for _, r := range rec.WatchAgain {
+					waMovies = append(waMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+				}
+				sections["Watch Again"] = HomeSection{
+					Order:    2,
+					HasMore:  false,
+					ItemType: HomeSectionItemTypeTitle,
+					Items:    movieSummariesToSectionItems(waMovies),
+				}
+			}
+		}
+	}
+
+	totalMovies, _ := s.db.CountMoviesFiltered(ctx, db.MovieFilterParams{})
+
+	addSortedMovieSection := func(title, sortKey string, order int) {
+		rows, err := s.db.ListMoviesFiltered(ctx, db.MovieFilterParams{
+			Sort:  sortKey,
+			Limit: homeSectionLimit,
+		})
+		if err != nil || len(rows) == 0 {
+			return
+		}
+		movies := make([]MovieSummary, 0, len(rows))
+		for _, r := range rows {
+			movies = append(movies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+		}
+		sections[title] = HomeSection{
+			Order:    order,
+			HasMore:  totalMovies > homeSectionLimit,
+			ItemType: HomeSectionItemTypeTitle,
+			SortKey:  ptr(sortKey),
+			Items:    movieSummariesToSectionItems(movies),
+		}
+	}
+
+	// 3, 4, 5. Standard sorted title sections
+	addSortedMovieSection("Recently Added", "recently_added", 3)
+	addSortedMovieSection("Top Rated", "rating", 4)
+	addSortedMovieSection("Recently Released", "recently_released", 5)
+
+	// 6. Collections (randomized up to 25)
+	includeSingle := s.db.GetShowSingleItemCollections(ctx)
+	if cols, err := s.db.ListCollections(ctx, includeSingle); err == nil && len(cols) > 0 {
+		hasMoreCols := len(cols) > homeSectionLimit
+		perm := rand.Perm(len(cols))
+		limit := len(cols)
+		if limit > homeSectionLimit {
+			limit = homeSectionLimit
+		}
+		colSummaries := make([]CollectionSummary, 0, limit)
+		for _, idx := range perm[:limit] {
+			colSummaries = append(colSummaries, toCollectionSummary(cols[idx]))
+		}
+		sections["Collections"] = HomeSection{
+			Order:    6,
+			HasMore:  hasMoreCols,
+			ItemType: HomeSectionItemTypeCollection,
+			Items:    collectionsToSectionItems(colSummaries),
+		}
+	}
+
+	// 7. Genres
+	if genres, err := s.db.ListGenres(ctx); err == nil && len(genres) > 0 {
+		sections["Genres"] = HomeSection{
+			Order:    7,
+			HasMore:  false,
+			ItemType: HomeSectionItemTypeGenre,
+			Items:    genresToSectionItems(genres),
+		}
+	}
+
+	c.JSON(http.StatusOK, HomeResponse{
+		Featured: featured,
+		Sections: sections,
+	})
+}

@@ -34,6 +34,7 @@ type Session struct {
 	StartSeconds    float64
 	DurationSeconds float64
 	VideoCodec      string
+	Plan            TranscodePlan
 	Dir             string
 	Cmd             *exec.Cmd
 	Cancel          context.CancelFunc
@@ -95,9 +96,10 @@ func (m *Manager) GetOrCreateSession(
 	startSeconds float64,
 	durationSeconds float64,
 	videoCodec string,
+	plan TranscodePlan,
 ) (*Session, error) {
 	clientHash := hashKey(clientKey)
-	sessionID := fmt.Sprintf("c%s_m%d_a%d_s%d", clientHash, mediaFileID, audioIndex, int(startSeconds))
+	sessionID := fmt.Sprintf("c%s_m%d_a%d_%s_s%d", clientHash, mediaFileID, audioIndex, plan.ProfileKey(), int(startSeconds))
 
 	m.mu.Lock()
 	if s, exists := m.sessions[sessionID]; exists {
@@ -152,6 +154,7 @@ func (m *Manager) GetOrCreateSession(
 		StartSeconds:    startSeconds,
 		DurationSeconds: durationSeconds,
 		VideoCodec:      videoCodec,
+		Plan:            plan,
 		Dir:             sessionDir,
 		Cancel:          cancel,
 		CreatedAt:       time.Now(),
@@ -165,7 +168,7 @@ func (m *Manager) GetOrCreateSession(
 	// Launch FFmpeg
 	go m.startFfmpeg(ctx, session)
 
-	// Wait up to 5 seconds for init.mp4 to be generated
+	// Wait up to 5 seconds for initial HLS artifacts to be generated
 	select {
 	case <-session.Ready:
 		if session.Err != nil {
@@ -173,9 +176,12 @@ func (m *Manager) GetOrCreateSession(
 		}
 		return session, nil
 	case <-time.After(5 * time.Second):
-		// Check if init.mp4 exists despite timeout
-		initPath := filepath.Join(sessionDir, "init.mp4")
-		if fileExists(initPath) {
+		// Check if initial segment exists despite timeout
+		checkPath := filepath.Join(sessionDir, "segment_0000.ts")
+		if plan.UseFMP4 {
+			checkPath = filepath.Join(sessionDir, "init.mp4")
+		}
+		if fileExists(checkPath) && fileExists(filepath.Join(sessionDir, "stream.m3u8")) {
 			return session, nil
 		}
 		return nil, fmt.Errorf("timed out waiting for HLS stream generation")
@@ -222,45 +228,78 @@ func (m *Manager) StopSession(sessionID string) {
 	}
 }
 
-func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
+func isMKV(filePath string) bool {
+	return strings.EqualFold(filepath.Ext(filePath), ".mkv")
+}
+
+func buildFfmpegArgs(s *Session) []string {
 	args := []string{
 		"-hide_banner",
 		"-loglevel", "warning",
 	}
 
 	if s.StartSeconds > 0 {
+		if s.Plan.VideoCopy || len(s.Plan.VideoArgs) == 0 {
+			args = append(args, "-noaccurate_seek")
+		}
 		args = append(args, "-ss", fmt.Sprintf("%.3f", s.StartSeconds))
 	}
 
 	args = append(args,
 		"-i", s.FilePath,
-		"-map", "0:v:0", "-c:v", "copy",
+		"-map", "0:v:0",
 	)
-
-	if strings.Contains(strings.ToLower(s.VideoCodec), "hevc") || strings.Contains(strings.ToLower(s.VideoCodec), "h265") {
-		args = append(args, "-tag:v", "hvc1")
+	if len(s.Plan.VideoArgs) > 0 {
+		args = append(args, s.Plan.VideoArgs...)
+	} else {
+		args = append(args, "-c:v", "copy")
+		if strings.Contains(strings.ToLower(s.VideoCodec), "hevc") || strings.Contains(strings.ToLower(s.VideoCodec), "h265") {
+			args = append(args, "-tag:v", "hvc1")
+		}
 	}
 
 	if s.AudioIndex >= 0 {
-		args = append(args,
-			"-map", fmt.Sprintf("0:a:%d", s.AudioIndex), "-c:a", "copy",
-		)
+		args = append(args, "-map", fmt.Sprintf("0:a:%d", s.AudioIndex))
+		if len(s.Plan.AudioArgs) > 0 {
+			if !s.Plan.AudioCopy {
+				args = append(args, "-af", "aresample=async=1")
+			}
+			args = append(args, s.Plan.AudioArgs...)
+		} else {
+			args = append(args, "-c:a", "copy")
+		}
 	}
 
 	args = append(args,
 		"-strict", "unofficial",
 		"-copyts",
 		"-avoid_negative_ts", "make_zero",
+		"-muxdelay", "0",
 		"-f", "hls",
 		"-hls_time", "4",
 		"-hls_playlist_type", "event",
 		"-hls_list_size", "0",
 		"-hls_flags", "append_list+temp_file+independent_segments",
-		"-hls_segment_type", "fmp4",
-		"-hls_fmp4_init_filename", "init.mp4",
-		"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.m4s"),
-		filepath.Join(s.Dir, "stream.m3u8"),
 	)
+
+	if s.Plan.UseFMP4 || isMKV(s.FilePath) {
+		args = append(args,
+			"-hls_segment_type", "fmp4",
+			"-hls_fmp4_init_filename", "init.mp4",
+			"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.m4s"),
+		)
+	} else {
+		args = append(args,
+			"-hls_segment_filename", filepath.Join(s.Dir, "segment_%04d.ts"),
+		)
+	}
+
+	args = append(args, filepath.Join(s.Dir, "stream.m3u8"))
+	return args
+}
+
+func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
+	args := buildFfmpegArgs(s)
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	s.Cmd = cmd
@@ -278,18 +317,27 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 		return
 	}
 
-	// Poll for init.mp4, stream.m3u8, and segment_0000.m4s before marking ready
+	// Poll for stream.m3u8 and initial segment (plus init.mp4 for fmp4) before marking ready
 	go func() {
+		fmp4 := s.Plan.UseFMP4 || isMKV(s.FilePath)
 		initPath := filepath.Join(s.Dir, "init.mp4")
 		m3u8Path := filepath.Join(s.Dir, "stream.m3u8")
-		seg0Path := filepath.Join(s.Dir, "segment_0000.m4s")
+		seg0Path := filepath.Join(s.Dir, "segment_0000.ts")
+		if fmp4 {
+			seg0Path = filepath.Join(s.Dir, "segment_0000.m4s")
+		}
 
 		for i := 0; i < 100; i++ {
-			if fileExists(initPath) && fileExists(m3u8Path) && fileExists(seg0Path) {
-				fi1, err1 := os.Stat(initPath)
+			ready := fileExists(m3u8Path) && fileExists(seg0Path) && (!fmp4 || fileExists(initPath))
+			if ready {
 				fi2, err2 := os.Stat(m3u8Path)
 				fi3, err3 := os.Stat(seg0Path)
-				if err1 == nil && fi1.Size() > 0 && err2 == nil && fi2.Size() > 0 && err3 == nil && fi3.Size() > 0 {
+				initOK := true
+				if fmp4 {
+					fi1, err1 := os.Stat(initPath)
+					initOK = err1 == nil && fi1.Size() > 0
+				}
+				if initOK && err2 == nil && fi2.Size() > 0 && err3 == nil && fi3.Size() > 0 {
 					select {
 					case <-s.Ready:
 					default:
@@ -483,6 +531,9 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 		c.Header("Cache-Control", "public, max-age=3600")
 	case strings.HasSuffix(cleanName, ".m4s"):
 		c.Header("Content-Type", "video/iso.segment")
+		c.Header("Cache-Control", "public, max-age=3600")
+	case strings.HasSuffix(cleanName, ".ts"):
+		c.Header("Content-Type", "video/mp2t")
 		c.Header("Cache-Control", "public, max-age=3600")
 	}
 

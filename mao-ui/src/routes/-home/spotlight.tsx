@@ -1,123 +1,266 @@
-import { useFocusable, setFocus } from "#lib/spatial-navigation"
-import { Link, useNavigate } from "@tanstack/react-router"
-import { motion } from "motion/react"
-import { useEffect, useRef } from "react"
-import type { MovieSummary } from "../../api/generated/types/MovieSummary"
-import { cn } from "cn"
-import { useQueryClient } from "@tanstack/react-query"
-import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
+import { useContext, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { cn } from 'cn'
+import { AnimatePresence, motion } from 'motion/react'
+import { markMovieItemClick } from '#components/mao/movie-item'
+import { getSavedHomeScroll, saveCurrentHomeScroll } from '#lib/scroll-memory'
+import { SpatialFocusGroupContext, setFocus } from '#lib/spatial-navigation'
+import { getCachedImageUrl, preloadImages } from '#lib/image-cache'
+import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieById'
+import type { MovieDetails } from '../../api/generated/types/MovieDetails'
+import { ArrowRight } from 'lucide-react'
+import { FocusingButton } from '#components/focus-btn'
 
-export function HeroSpotlight({
-    movie,
-    backdropUrl,
-}: {
-    movie: MovieSummary
-    backdropUrl: string
-}) {
+const backdropSweepVariants = {
+    enter: (dir: number) => ({
+        x: dir >= 0 ? '8%' : '-8%',
+        opacity: 0,
+        scale: 1.04,
+    }),
+    center: {
+        x: '0%',
+        opacity: 1,
+        scale: 1,
+    },
+    exit: (dir: number) => ({
+        x: dir >= 0 ? '-8%' : '8%',
+        opacity: 0,
+    }),
+}
+
+export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const lastNavRef = useRef(0)
+    const [activeIndex, setActiveIndex] = useState(0)
+    const [slideDirection, setSlideDirection] = useState(1)
+
+    const safeIndex = movies.length > 0 ? activeIndex % movies.length : 0
+    const activeMovie = movies[safeIndex]
 
     const handleNavigate = () => {
+        if (!activeMovie) return
         const now = Date.now()
         if (now - lastNavRef.current < 400) return
         lastNavRef.current = now
-        navigate({ to: '/library/title/$id', params: { id: movie.id.toString() }, search: { fromTrigger: 'spotlight' } })
+        saveCurrentHomeScroll('HERO_SPOTLIGHT')
+        markMovieItemClick(activeMovie.id, 'spotlight')
+        navigate({
+            to: '.',
+            search: { title_id: activeMovie.id, fromTrigger: 'spotlight' },
+        })
     }
 
-    const { ref, focused, focusSelf } = useFocusable({
-        focusKey: 'HERO_SPOTLIGHT',
-        onFocus: () => {
-            queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
-        },
-        onEnterPress: () => {
-            handleNavigate()
-        },
-        onArrowPress: (direction) => {
-            if (direction === 'up') {
-                setFocus('NAV_HOME')
-                return false
-            }
-            return true
-        },
-    })
+    const { focusable: groupFocusable } = useContext(SpatialFocusGroupContext)
+
+    const hasActiveMovie = Boolean(activeMovie)
 
     useEffect(() => {
-        focusSelf()
-    }, [focusSelf])
+        if (!groupFocusable || !hasActiveMovie) return
+        const { focusKey } = getSavedHomeScroll()
+        if (focusKey && focusKey !== 'HERO_SPOTLIGHT') return
+        void setFocus('HERO_SPOTLIGHT')
+    }, [hasActiveMovie, groupFocusable])
 
     useEffect(() => {
-        if (focused && ref.current) {
-            ref.current.scrollIntoView({
-                behavior: 'smooth',
-                block: 'center',
-                inline: 'nearest',
-            })
+        if (activeMovie) {
+            queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: activeMovie.id } }))
         }
-    }, [focused, ref])
+    }, [activeMovie, queryClient])
+
+    useEffect(() => {
+        if (movies.length <= 1) return
+        const prevMovie = movies[(safeIndex - 1 + movies.length) % movies.length]
+        const nextMovie = movies[(safeIndex + 1) % movies.length]
+        preloadImages([
+            prevMovie?.images?.backdrop_url || prevMovie?.images?.poster_url,
+            prevMovie?.images?.logo_url,
+            nextMovie?.images?.backdrop_url || nextMovie?.images?.poster_url,
+            nextMovie?.images?.logo_url,
+        ], { priority: 'high' })
+    }, [movies, safeIndex])
+
+    useEffect(() => {
+        const urlsToPreload = movies.flatMap((m) => [
+            m.images?.backdrop_url || m.images?.poster_url,
+            m.images?.logo_url,
+        ])
+        if (urlsToPreload.length === 0) return
+
+        let idleId: number | undefined
+        const timer = setTimeout(() => {
+            if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+                idleId = window.requestIdleCallback(() => preloadImages(urlsToPreload))
+            } else {
+                preloadImages(urlsToPreload)
+            }
+        }, 250)
+
+        return () => {
+            clearTimeout(timer)
+            if (idleId !== undefined && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+                window.cancelIdleCallback(idleId)
+            }
+        }
+    }, [movies])
+
+    if (!activeMovie) {
+        return null
+    }
+
+    const backdropUrl = getCachedImageUrl(activeMovie.images?.backdrop_url || activeMovie.images?.poster_url)
+    const logoUrl = getCachedImageUrl(activeMovie.images?.logo_url)
+    const genresText = (activeMovie.genres || [])
+        .slice(0, 2)
+        .map((g) => g.name)
+        .filter(Boolean)
+        .join(' • ')
+    const year = activeMovie.release_date ? activeMovie.release_date.slice(0, 4) : ''
+
+    const subtitleSummary = activeMovie.overview
 
     return (
-        <div
-            className="w-full px-12"
-        >
-            <Link
-                ref={ref}
-                id={`hero-section-${movie.id}`}
+        <>
+            {/* Full-bleed Backdrop spanning ~90% of window height (underlaps header, spotlight info, and first row) */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[88vh] min-h-[600px] overflow-hidden select-none">
+                <AnimatePresence initial={false} custom={slideDirection} mode="popLayout">
+                    {backdropUrl && (
+                        <motion.img
+                            key={activeMovie.id}
+                            custom={slideDirection}
+                            variants={backdropSweepVariants}
+                            initial="enter"
+                            animate="center"
+                            exit="exit"
+                            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                            src={backdropUrl}
+                            alt={activeMovie.title}
+                            className="h-full w-full object-cover object-center"
+                        />
+                    )}
+                </AnimatePresence>
+
+                {/* Cinematic Scrims blending seamlessly into bg-popover on left & bottom */}
+                <div className="absolute inset-0 bg-linear-to-r from-popover via-popover/75 via-30% to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-popover via-popover/75 to-transparent" />
+                <div className="absolute inset-x-0 top-0 h-44 bg-linear-to-b from-popover/80 via-popover/30 via-55% to-transparent" />
+            </div>
+
+            <section
                 data-hero="true"
-                to="/library/title/$id"
-                params={{ id: movie.id.toString() }}
-                search={{ fromTrigger: 'spotlight' }}
-                onClick={(e) => {
-                    e.preventDefault()
-                    handleNavigate()
-                }}
-                tabIndex={1}
-                className={cn(
-                    'mb-4 box-border w-full min-h-[65vh] flex flex-col justify-end p-12 relative',
-                    'rounded-xl overflow-hidden transition-all duration-200 outline-none',
-                    'bg-linear-to-r from-25% from-black via-50% via-black/50 to-65% to-transparent',
-                    focused ? 'ring-4 ring-white' : '',
-                    'ring-2 ring-muted hover:ring-4 hover:ring-white',
-                )}
+                className="relative z-10 flex h-[72vh] min-h-[460px] w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
             >
-                <motion.img
-                    layout={focused}
-                    layoutId={`title-spotlight-${movie.id}-bg`}
-                    transition={{ type: 'tween', duration: 0.6, ease: 'easeOut' }}
-                    src={backdropUrl}
-                    decoding="async"
-                    loading="lazy"
-                    className="absolute -z-1 right-0 top-0 bottom-0 h-full w-3/4 object-cover"
-                />
+                {/* Left-aligned Movie Info & Only Focusable Button */}
+                <div className="max-w-2xl">
+                    <AnimatePresence mode="wait">
+                        <motion.div
+                            key={activeMovie.id}
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -6 }}
+                            transition={{ duration: 0.28, ease: 'easeOut' }}
+                            className="space-y-4"
+                        >
+                            {logoUrl ? (
+                                <img
+                                    src={logoUrl}
+                                    alt={activeMovie.title}
+                                    className="max-h-28 w-auto max-w-md object-contain object-left drop-shadow-2xl md:max-h-32"
+                                />
+                            ) : (
+                                <h1 className="text-4xl font-black tracking-tight text-white drop-shadow-xl md:text-6xl">
+                                    {activeMovie.title}
+                                </h1>
+                            )}
 
-                {movie.images?.logo_url ? (
-                    <motion.img
-                        key={movie.title}
-                        src={movie.images.logo_url}
-                        alt={movie.title}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.25, ease: 'easeOut' }}
-                        className="my-5 max-h-26 max-w-xs object-contain object-left drop-shadow-xl md:max-h-32 md:max-w-md"
-                    />
-                ) : (
-                    <motion.h1
-                        key={movie.title}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.25, ease: 'easeOut' }}
-                        className="my-4 text-4xl font-extrabold tracking-tight drop-shadow-md md:text-5xl lg:text-6xl"
-                    >
-                        {movie.title}
-                    </motion.h1>
+                            <div className="flex flex-wrap items-center gap-2.5 text-base font-medium text-zinc-200">
+                                {year && <span className="text-zinc-300">{year}</span>}
+                                {activeMovie.certification && (
+                                    <span className="rounded border border-white/40 px-1.5 py-0.5 text-sm font-semibold leading-none text-white/90">
+                                        {activeMovie.certification}
+                                    </span>
+                                )}
+                                {genresText && <span>{genresText}</span>}
+                            </div>
+
+                            {subtitleSummary && (
+                                <p className="line-clamp-4 max-w-xl text-base leading-snug text-zinc-200/90 drop-shadow-sm">
+                                    {subtitleSummary}
+                                </p>
+                            )}
+                        </motion.div>
+                    </AnimatePresence>
+
+                    <div className="mt-5">
+                        <FocusingButton
+                            size={'lg'}
+                            focusKey={'HERO_SPOTLIGHT'}
+                            onFocus={() => {
+                                if (activeMovie) {
+                                    queryClient.query(getMovieByIdQueryOptions({ path: { id: activeMovie.id } }))
+                                }
+                            }}
+                            blockScrollPosition='end'
+                            onClick={(e) => {
+                                e.preventDefault()
+                                handleNavigate()
+                            }}
+                            onArrowPress={(direction) => {
+                                if (direction === 'up') {
+                                    setFocus('NAV_HEADER')
+                                    return false
+                                }
+                                if (movies.length > 1 && direction === 'left') {
+                                    setSlideDirection(-1)
+                                    setActiveIndex((prev) => (prev - 1 + movies.length) % movies.length)
+                                    return false
+                                }
+                                if (movies.length > 1 && direction === 'right') {
+                                    setSlideDirection(1)
+                                    setActiveIndex((prev) => (prev + 1) % movies.length)
+                                    return false
+                                }
+                                return true
+                            }}
+                            nativeButton={false}
+                            render={
+                                <Link
+                                    to="."
+                                    search={{ title_id: activeMovie.id, fromTrigger: 'spotlight' }}
+                                >
+                                    Go to Movie <ArrowRight />
+                                </Link>
+                            }
+                        />
+                    </div>
+                </div>
+
+                {/* Pagination Dots */}
+                {movies.length > 1 && (
+                    <div className="absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5">
+                        {movies.map((m, idx) => {
+                            const isActive = idx === safeIndex
+                            return (
+                                <button
+                                    key={m.id}
+                                    type="button"
+                                    tabIndex={-1}
+                                    aria-label={`Show featured title ${m.title}`}
+                                    onClick={() => {
+                                        setSlideDirection(idx >= safeIndex ? 1 : -1)
+                                        setActiveIndex(idx)
+                                    }}
+                                    className={cn(
+                                        'h-1.5 cursor-pointer rounded-full transition-all duration-200',
+                                        isActive ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                                    )}
+                                />
+                            )
+                        })}
+                    </div>
                 )}
-
-                <p className="relative z-1 mt-4 line-clamp-3 max-w-2xl leading-relaxed text-zinc-300/90 text-sm md:text-base">
-                    {movie.overview}
-                </p>
-            </Link>
-        </div>
+            </section>
+        </>
     )
 }

@@ -6,6 +6,42 @@ info:
 servers:
   - url: /
 paths:
+  /api/collections:
+    get:
+      summary: List all collections
+      description: Returns all collections that contain at least one synced movie
+      operationId: listCollections
+      responses:
+        '200':
+          description: List of collections
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CollectionSummary'
+
+  /api/collections/{id}:
+    get:
+      summary: Get collection details
+      description: Returns a collection and all movies belonging to it
+      operationId: getCollectionById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Collection details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionDetail'
+        '404':
+          description: Collection not found
+
   /api/genres:
     get:
       summary: List all distinct movie genres
@@ -22,6 +58,33 @@ paths:
                   type: string
         '500':
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/recommended:
+    get:
+      summary: Get personalized movie recommendations
+      description: Returns profile-scoped recommended unwatched movies and watch-again titles
+      operationId: getRecommendedMovies
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of movies to return per section
+          required: false
+          schema:
+            type: integer
+            default: 15
+      responses:
+        '200':
+          description: Personalized recommendation lists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendedMoviesResponse'
+        '500':
+          description: Server error
           content:
             application/json:
               schema:
@@ -47,6 +110,125 @@ paths:
             type: array
             items:
               type: string
+        - name: has_chapters
+          in: query
+          description: Filter by whether the title has chapters
+          required: false
+          schema:
+            type: boolean
+        - name: has_subs
+          in: query
+          description: Filter by whether the title has subtitle tracks
+          required: false
+          schema:
+            type: boolean
+        - name: multi_audio
+          in: query
+          description: Filter by whether the title has multiple audio tracks
+          required: false
+          schema:
+            type: boolean
+        - name: multiple_files
+          in: query
+          description: Filter by whether the title has multiple media files
+          required: false
+          schema:
+            type: boolean
+        - name: dolby_vision
+          in: query
+          description: Filter by Dolby Vision presence
+          required: false
+          schema:
+            type: boolean
+        - name: container
+          in: query
+          description: Filter by file container extension(s) (e.g. mkv, mp4)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: resolution
+          in: query
+          description: Filter by resolution label(s) (e.g. 4K UHD, 1080p, 720p, SD)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: hdr
+          in: query
+          description: Filter by HDR format(s) (e.g. Dolby Vision, HDR10+, HDR10, HLG, SDR)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: video_codec
+          in: query
+          description: Filter by video codec(s) (e.g. HEVC, H.264, AV1)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: audio_format
+          in: query
+          description: Filter by normalized audio track format(s) (e.g. TrueHD Atmos, DD+ Atmos, DTS-HD MA)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: audio_channels
+          in: query
+          description: Filter by audio channel layout(s) (e.g. 7.1, 5.1, 2.0, 1.0)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: audio_lang
+          in: query
+          description: Filter by audio track language(s) (e.g. EN, JA)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: sub_lang
+          in: query
+          description: Filter by subtitle track language(s) (e.g. EN, ES)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: watch_status
+          in: query
+          description: Filter by active profile watch status
+          required: false
+          schema:
+            type: string
+            enum:
+              - unwatched
+              - in_progress
+              - watched
+        - name: decade
+          in: query
+          description: Filter by release decade(s) (e.g. 2020s, 2010s, pre_1990)
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: min_rating
+          in: query
+          description: Minimum TMDB rating
+          required: false
+          schema:
+            type: number
+            format: float
         - name: sort
           in: query
           description: Sort criteria and direction
@@ -83,6 +265,140 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/MovieSummary'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/count:
+    get:
+      summary: Count movies matching filters
+      description: Returns total number of cached movies matching query/genre filters
+      operationId: getMoviesCount
+      parameters:
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: genre
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: Total matching movie count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoviesCountResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/filters:
+    get:
+      summary: List available library filter options
+      description: Returns distinct media, audio, subtitle, video, and catalog filter values present in the library
+      operationId: getMovieFilters
+      responses:
+        '200':
+          description: Available filter options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieFiltersResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/search:
+    get:
+      summary: Search movies and get suggestions
+      description: Searches cached movies ranked by priority (title, genre, language, tags, cast, video quality, audio codecs) and returns up to 25 suggestions or randomized recommendations.
+      operationId: searchMovies
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Search query string
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of movie results to return
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Search results and suggestions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieSearchResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/home:
+    get:
+      summary: Get home page bootstrap data
+      description: Returns featured spotlight titles and ordered home sections keyed by section title.
+      operationId: getHome
+      responses:
+        '200':
+          description: Home page payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/featured:
+    get:
+      summary: List featured movies for the home spotlight
+      description: Returns up to N featured movies with details for the home hero spotlight
+      operationId: getFeaturedMovies
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of featured movies to return
+          required: false
+          schema:
+            type: integer
+            default: 15
+      responses:
+        '200':
+          description: A list of featured movies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MovieDetails'
         '500':
           description: Internal server error
           content:
@@ -348,6 +664,9 @@ paths:
               properties:
                 library_id:
                   type: integer
+                force:
+                  type: boolean
+                  description: If true, re-extract local media metadata even if file size and mod time are unchanged
       responses:
         '202':
           description: Scan initiated
@@ -1127,6 +1446,9 @@ components:
           type: number
         images:
           $ref: '#/components/schemas/MovieImages'
+        watch_progress:
+          $ref: '#/components/schemas/WatchProgressItem'
+          nullable: true
 
     MovieDetails:
       type: object
@@ -1168,6 +1490,9 @@ components:
             $ref: '#/components/schemas/Genre'
         images:
           $ref: '#/components/schemas/MovieImages'
+        watch_progress:
+          $ref: '#/components/schemas/WatchProgressItem'
+          nullable: true
         cast:
           type: array
           items:
@@ -1183,6 +1508,18 @@ components:
           items:
             type: string
           example: ["4K UHD", "Dolby Vision", "HDR10", "TrueHD Atmos", "Atmos", "DTS-HD", "5.1"]
+        original_language:
+          type: string
+          nullable: true
+          description: ISO 639-1 original language code from TMDB
+          example: "en"
+        keywords:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: TMDB keywords/tags associated with this movie
+          example: ["time travel", "heist", "dream"]
         stream_url:
           type: string
           nullable: true
@@ -1192,6 +1529,45 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MediaFileItem'
+        collections:
+          type: array
+          items:
+            $ref: '#/components/schemas/CollectionSummary'
+
+    CollectionSummary:
+      type: object
+      required:
+        - id
+        - name
+        - movie_count
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        overview:
+          type: string
+          nullable: true
+        poster_url:
+          type: string
+          nullable: true
+        backdrop_url:
+          type: string
+          nullable: true
+        movie_count:
+          type: integer
+
+    CollectionDetail:
+      allOf:
+        - $ref: '#/components/schemas/CollectionSummary'
+        - type: object
+          required:
+            - movies
+          properties:
+            movies:
+              type: array
+              items:
+                $ref: '#/components/schemas/MovieSummary'
 
     Library:
       type: object
@@ -1232,6 +1608,7 @@ components:
         - files_scanned
         - files_matched
         - files_unmatched
+        - unmatched_count
       properties:
         is_scanning:
           type: boolean
@@ -1245,6 +1622,8 @@ components:
         files_matched:
           type: integer
         files_unmatched:
+          type: integer
+        unmatched_count:
           type: integer
         started_at:
           type: string
@@ -1393,6 +1772,28 @@ components:
           nullable: true
           description: Display tags for this subtitle track (e.g. SDH, CC)
 
+    ChapterInfo:
+      type: object
+      required:
+        - index
+        - title
+        - start_seconds
+        - end_seconds
+      properties:
+        index:
+          type: integer
+        title:
+          type: string
+        start_seconds:
+          type: number
+          format: float
+        end_seconds:
+          type: number
+          format: float
+        thumbnail_url:
+          type: string
+          nullable: true
+
     MediaFileItem:
       type: object
       required:
@@ -1454,6 +1855,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SubtitleTrackInfo'
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChapterInfo'
         stream_url:
           type: string
           nullable: true
@@ -1744,13 +2149,34 @@ components:
         profile:
           $ref: '#/components/schemas/ProfileItem'
 
+    RecommendedMoviesResponse:
+      type: object
+      required:
+        - recommended
+        - watch_again
+      properties:
+        recommended:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieSummary'
+        watch_again:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieSummary'
+
     ServerConfigResponse:
       type: object
       required:
         - completion_threshold_percent
+        - watch_again_cooldown_days
+        - show_single_item_collections
       properties:
         completion_threshold_percent:
           type: integer
+        watch_again_cooldown_days:
+          type: integer
+        show_single_item_collections:
+          type: boolean
         server_name:
           type: string
           nullable: true
@@ -1760,6 +2186,12 @@ components:
       properties:
         completion_threshold_percent:
           type: integer
+          nullable: true
+        watch_again_cooldown_days:
+          type: integer
+          nullable: true
+        show_single_item_collections:
+          type: boolean
           nullable: true
         server_name:
           type: string
@@ -1865,6 +2297,33 @@ components:
           type: boolean
           nullable: true
           description: If true, ignore saved progress position and start from 0:00
+        capabilities:
+          $ref: '#/components/schemas/ClientPlaybackCapabilities'
+
+    ClientPlaybackCapabilities:
+      type: object
+      description: Client-reported video and audio codec support used to decide direct copy vs transcoding
+      properties:
+        video_codecs:
+          type: array
+          items:
+            type: string
+          description: Supported canonical video codecs (e.g. h264, hevc, vp9, av1)
+        audio_codecs:
+          type: array
+          items:
+            type: string
+          description: Supported canonical audio codecs (e.g. eac3, ac3, aac, opus, flac, mp3, dts, truehd)
+        audio_channel_codecs:
+          type: object
+          additionalProperties:
+            type: integer
+          nullable: true
+          description: Optional map of canonical audio codec to max supported channels (e.g. eac3=6, ac3=6, aac=2)
+        max_audio_channels:
+          type: integer
+          nullable: true
+          description: Optional fallback maximum audio channel count supported by the player
 
     PlaybackSessionResponse:
       type: object
@@ -1912,3 +2371,155 @@ components:
           format: float
           description: Total duration in seconds
           example: 7200.0
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChapterInfo'
+        video_transcoding:
+          type: boolean
+          nullable: true
+          description: Whether the video stream is being transcoded
+        audio_transcoding:
+          type: boolean
+          nullable: true
+          description: Whether the audio stream is being transcoded
+        target_video_codec:
+          type: string
+          nullable: true
+          description: Canonical target video codec (or copy)
+        target_audio_codec:
+          type: string
+          nullable: true
+          description: Canonical target audio codec (or copy)
+        target_audio_channels:
+          type: integer
+          nullable: true
+          description: Target audio channel count when audio is transcoded (e.g. 6 for 5.1, 2 for 2.0)
+
+    MovieFiltersResponse:
+      type: object
+      required:
+        - genres
+        - containers
+        - resolutions
+        - hdr_formats
+        - video_codecs
+        - audio_formats
+        - audio_channels
+        - audio_languages
+        - subtitle_languages
+        - decades
+      properties:
+        genres:
+          type: array
+          items:
+            type: string
+        containers:
+          type: array
+          items:
+            type: string
+        resolutions:
+          type: array
+          items:
+            type: string
+        hdr_formats:
+          type: array
+          items:
+            type: string
+        video_codecs:
+          type: array
+          items:
+            type: string
+        audio_formats:
+          type: array
+          items:
+            type: string
+        audio_channels:
+          type: array
+          items:
+            type: string
+        audio_languages:
+          type: array
+          items:
+            type: string
+        subtitle_languages:
+          type: array
+          items:
+            type: string
+        decades:
+          type: array
+          items:
+            type: string
+
+    MoviesCountResponse:
+      type: object
+      required:
+        - total
+      properties:
+        total:
+          type: integer
+
+    MovieSearchResponse:
+      type: object
+      required:
+        - results
+        - suggestions
+        - total
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieSummary'
+        suggestions:
+          type: array
+          items:
+            type: string
+        total:
+          type: integer
+
+    HomeSectionItemType:
+      type: string
+      enum:
+        - title
+        - collection
+        - genre
+
+    HomeSection:
+      type: object
+      required:
+        - has_more
+        - item_type
+        - items
+        - order
+      properties:
+        has_more:
+          type: boolean
+        item_type:
+          $ref: '#/components/schemas/HomeSectionItemType'
+        order:
+          type: integer
+        sort_key:
+          type: string
+          nullable: true
+        items:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/MovieSummary'
+              - $ref: '#/components/schemas/CollectionSummary'
+              - type: string
+
+    HomeResponse:
+      type: object
+      required:
+        - featured
+        - sections
+      properties:
+        featured:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieDetails'
+        sections:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/HomeSection'

@@ -10,5 +10,6 @@ export type ScanStatusResponse = {
   files_scanned: number;
   files_matched: number;
   files_unmatched: number;
+  unmatched_count: number;
   started_at?: string | null;
 };

@@ -1,6 +1,7 @@
+import { createContext, useContext } from 'react'
 import {
   init,
-  useFocusable,
+  useFocusable as useNoriginFocusable,
   FocusContext,
   setFocus,
   getCurrentFocusKey,
@@ -15,8 +16,25 @@ import {
 import { router } from '../router'
 import { isWebOS } from './platform'
 
+export interface SpatialFocusGroupContextValue {
+  focusable: boolean
+}
+
+export const SpatialFocusGroupContext = createContext<SpatialFocusGroupContextValue>({
+  focusable: true,
+})
+
+export function useFocusable<T = any>(
+  config?: Parameters<typeof useNoriginFocusable<T>>[0]
+) {
+  const { focusable: groupFocusable } = useContext(SpatialFocusGroupContext)
+  return useNoriginFocusable<T>({
+    ...config,
+    focusable: groupFocusable && (config?.focusable ?? true),
+  })
+}
+
 export {
-  useFocusable,
   FocusContext,
   setFocus,
   getCurrentFocusKey,
@@ -44,7 +62,11 @@ export function markNavigatingBack() {
   isNavigatingBack = true
 }
 
-function initNavigationTracking() {
+export function canGoBackInApp(): boolean {
+  return navStack.length > 0 && window.history.length > 1
+}
+
+export function initNavigationTracking() {
   if (isTrackingInitialized) return
   isTrackingInitialized = true
 
@@ -181,47 +203,45 @@ export function initSpatialNavigation(): () => void {
 
       const currentPath = (window.location.pathname || router.state.location?.pathname || '/').replace(/\/+$/, '') || '/'
 
-      // In video player (/play), navigate back to parent title details page preserving fromTrigger
+      // In video player (/play), navigate back to parent title details page preserving title_id and fromTrigger
       if (currentPath.endsWith('/play')) {
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {})
           return
         }
-        const parent = currentPath.replace(/\/play$/, '')
         isNavigatingBack = true
-        if (navStack.length > 0 && window.history.length > 1) {
+        if (canGoBackInApp()) {
           window.history.back()
         } else {
+          const prevSearch = (router.state.location?.search || {}) as any
+          const from = prevSearch?.fromTrigger || ''
           router.navigate({
-            to: parent,
+            to: '/',
             replace: true,
-            search: (prev: any) => ({ fromTrigger: prev?.fromTrigger }),
+            search: {
+              ...(prevSearch?.title_id ? { title_id: prevSearch.title_id } : {}),
+              ...(from ? { fromTrigger: from } : {}),
+            },
           } as any)
         }
         return
       }
 
-      // On Title details page (/library/title/$id)
-      if (currentPath.includes('/library/title/')) {
+      // If TitlePreview modal is open (?title_id=...), close it instead of exiting
+      const currentSearch = (router.state.location?.search || {}) as any
+      if (currentSearch?.title_id) {
         isNavigatingBack = true
-        while (navStack.length > 0) {
-          const candidate = navStack.pop()!
-          if (candidate.pathname !== currentPath && !candidate.pathname.endsWith('/play')) {
-            router.navigate({
-              to: candidate.pathname,
-              search: candidate.search,
-            } as any)
-            return
-          }
-        }
-
-        // Direct fallback: check fromTrigger to return to Library or Home
-        const search = router.state.location?.search as any
-        const from = search?.fromTrigger || ''
-        if (from === 'library' || from.startsWith('library')) {
-          router.navigate({ to: '/library' } as any)
+        if (canGoBackInApp()) {
+          window.history.back()
         } else {
-          router.navigate({ to: '/' } as any)
+          router.navigate({
+            to: currentPath,
+            replace: true,
+            search: (prev: any) => {
+              const { title_id: _tid, fromTrigger: _ft, ...rest } = prev || {}
+              return rest
+            },
+          } as any)
         }
         return
       }
@@ -259,6 +279,31 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
+    const target = e.target as HTMLElement | null
+    const isTextInput = Boolean(
+      target &&
+        (target instanceof HTMLTextAreaElement ||
+          target.isContentEditable ||
+          (target instanceof HTMLInputElement &&
+            !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(
+              (target.type || 'text').toLowerCase()
+            )))
+    )
+
+    if (
+      isTextInput &&
+      (keyCode === 37 ||
+        keyCode === 39 ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'Left' ||
+        e.key === 'Right')
+    ) {
+      // Let native cursor movement work inside text inputs without Norigin intercepting Left/Right
+      e.stopPropagation()
+      return
+    }
+
     // Remote navigation fallback: If D-pad is pressed but no element is currently focused
     const isNavigationKey =
       keyCode === 37 ||
@@ -282,29 +327,39 @@ export function initSpatialNavigation(): () => void {
         setFocus('HERO_SPOTLIGHT')
       } else if (doesFocusableExist('NAV_HOME')) {
         setFocus('NAV_HOME')
-      } else if (doesFocusableExist('NAV_LIBRARY')) {
-        setFocus('NAV_LIBRARY')
       } else {
         setFocus(ROOT_FOCUS_KEY)
       }
     }
   }
 
-  // Universal handler: when ANY element receives focus, scroll it into view centered
+  let lastPointerDownAt = 0
+
+  const handlePointerDown = () => {
+    lastPointerDownAt = Date.now()
+  }
+
+  // Universal handler: when ANY element receives keyboard/remote focus, scroll it into view centered
   const handleFocusIn = (e: FocusEvent) => {
+    if (Date.now() - lastPointerDownAt < 400) return
+
     const target = e.target as HTMLElement | null
     if (!target || typeof target.scrollIntoView !== 'function') return
 
-    const scrollBehavior = 'smooth'
+    const currentPath = window.location.pathname || router.state.location?.pathname || '/'
+    if (currentPath.startsWith('/settings')) {
+      return
+    }
+
+    const scrollBehavior: ScrollBehavior = isWebOS() ? 'instant' : 'smooth'
 
     // If inside dialog or modal, never scroll outer page
     if (target.closest('[role="dialog"], [data-slot="dialog-content"]')) {
       return
     }
 
-    // Never center-scroll elements on the title details page (hero is 100vh snap-start)
-    const currentPath = (window.location.pathname || router.state.location?.pathname || '/')
-    if (currentPath.includes('/library/title/')) {
+    // MaoScrollArea handles TV scrolling via GPU transform; avoid native scrollIntoView fighting it
+    if (isWebOS() && target.closest('[data-mao-scroll="true"]')) {
       return
     }
 
@@ -328,6 +383,15 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
+    const carouselWindow = target.closest<HTMLElement>('[data-carousel-role="window"]')
+    if (carouselWindow) {
+      carouselWindow.scrollIntoView({
+        behavior: scrollBehavior,
+        block: 'center',
+      })
+      return
+    }
+
     target.scrollIntoView({
       behavior: scrollBehavior,
       block: 'center',
@@ -335,10 +399,12 @@ export function initSpatialNavigation(): () => void {
     })
   }
 
+  window.addEventListener('pointerdown', handlePointerDown, true)
   window.addEventListener('keydown', handleKeyDown, true)
   window.addEventListener('focusin', handleFocusIn, true)
 
   return () => {
+    window.removeEventListener('pointerdown', handlePointerDown, true)
     window.removeEventListener('keydown', handleKeyDown, true)
     window.removeEventListener('focusin', handleFocusIn, true)
     // Do NOT destroy Norigin engine here; it is a singleton across the SPA lifecycle.
