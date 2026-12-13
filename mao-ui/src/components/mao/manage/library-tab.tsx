@@ -619,7 +619,7 @@ export function LibraryTab({
                     )}
                 </div>
 
-                <ScrollArea className={'min-h-0 h-full pr-3'}>
+                <ScrollArea viewportClassName='p-3' className={'min-h-0 h-full'}>
                     <TitleGrid
                         movies={allMovies}
                         from="library"
@@ -635,22 +635,6 @@ export function LibraryTab({
                         endLabel="End of library"
                     />
                 </ScrollArea>
-                {/* <div className="min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-thin">
-                    <TitleGrid
-                        movies={allMovies}
-                        from="library"
-                        linkTo="/"
-                        isLoading={isLoading}
-                        isError={isError}
-                        error={error}
-                        onRetry={refetch}
-                        hasNextPage={hasNextPage}
-                        isFetchingNextPage={isFetchingNextPage}
-                        onLoadMore={fetchNextPage}
-                        emptyState={emptyState}
-                        endLabel="End of library"
-                    />
-                </div> */}
             </div>
         </div>
     )
