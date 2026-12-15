@@ -188,6 +188,28 @@ func (s *Scanner) scanLibraryDir(ctx context.Context, lib db.Library, force bool
 		s.mu.Unlock()
 	}
 
+	// Prune media_files belonging to this library that no longer exist on disk
+	if _, statErr := os.Stat(lib.Path); statErr == nil {
+		discoveredSet := make(map[string]struct{}, len(discoveredFiles))
+		for _, p := range discoveredFiles {
+			discoveredSet[filepath.Clean(p)] = struct{}{}
+		}
+		if existingPaths, err := s.db.GetMediaFilePathsByLibrary(ctx, lib.ID); err != nil {
+			log.Printf("[Scanner] Failed to list existing files for library %d: %v", lib.ID, err)
+		} else {
+			for _, p := range existingPaths {
+				cleanP := filepath.Clean(p)
+				if _, ok := discoveredSet[cleanP]; !ok {
+					if err := s.db.DeleteMediaFileByPath(ctx, p); err != nil {
+						log.Printf("[Scanner] Failed to unlink missing file %q: %v", p, err)
+					} else {
+						log.Printf("[Scanner] Unlinked missing file %q from library %d", p, lib.ID)
+					}
+				}
+			}
+		}
+	}
+
 	_ = s.db.UpdateLibraryLastScanned(ctx, lib.ID)
 	return nil
 }

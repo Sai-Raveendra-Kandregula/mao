@@ -839,6 +839,24 @@ func (d *DB) DeleteMediaFileByPath(ctx context.Context, filePath string) error {
 	return err
 }
 
+func (d *DB) GetMediaFilePathsByLibrary(ctx context.Context, libraryID int) ([]string, error) {
+	rows, err := d.conn.QueryContext(ctx, `SELECT file_path FROM media_files WHERE library_id = ?`, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var paths []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		paths = append(paths, p)
+	}
+	return paths, rows.Err()
+}
+
 // ----------------------------------------------------------------------------
 // Internal Scan Helpers
 // ----------------------------------------------------------------------------
