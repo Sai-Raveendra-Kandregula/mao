@@ -15,4 +15,10 @@ export type CrewMember = {
    * @type string | undefined
    */
   profile_url?: string | null;
+  /**
+   * @description
+   * Format: `float`
+   * @type number | undefined
+   */
+  popularity?: number | null;
 };

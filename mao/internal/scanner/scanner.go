@@ -315,6 +315,11 @@ func (s *Scanner) ProcessFileWithOptions(ctx context.Context, libraryID int, fil
 	// 3. Match against TMDB
 	// If already matched previously, retain existing match
 	if existing != nil && existing.MovieID != nil {
+		if force && s.syncMovie != nil {
+			if err := s.syncMovie(ctx, *existing.MovieID); err != nil {
+				log.Printf("[Scanner] Failed to re-sync matched movie %d: %v", *existing.MovieID, err)
+			}
+		}
 		mf.MovieID = existing.MovieID
 		mf.MatchStatus = "matched"
 	} else {

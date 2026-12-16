@@ -84,6 +84,7 @@ type RawCastMember struct {
 	Character    string  `json:"character"`
 	Order        int     `json:"order"`
 	ProfilePath  *string `json:"profile_path"`
+	Popularity   float64 `json:"popularity"`
 }
 
 type RawCrewMember struct {
@@ -93,6 +94,7 @@ type RawCrewMember struct {
 	Department   string  `json:"department"`
 	Job          string  `json:"job"`
 	ProfilePath  *string `json:"profile_path"`
+	Popularity   float64 `json:"popularity"`
 }
 
 type RawCreditsResponse struct {

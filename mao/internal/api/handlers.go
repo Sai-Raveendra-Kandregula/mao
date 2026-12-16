@@ -827,6 +827,17 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 	c.JSON(http.StatusOK, movie)
 }
 
+func isKeyCrewJob(job string) bool {
+	switch strings.ToLower(strings.TrimSpace(job)) {
+	case "director",
+		"original music composer", "music director", "music", "composer",
+		"writer", "screenplay", "story", "screenwriter":
+		return true
+	default:
+		return false
+	}
+}
+
 // SyncMovie fetches TMDB metadata, downloads poster, backdrop, logo, and person images, and saves to SQLite
 func (s *Server) SyncMovie(ctx context.Context, id int) error {
 	if s.tmdbClient == nil {
@@ -909,7 +920,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 	}
 
 	for i, crItem := range fetched.Credits.Crew {
-		if crItem.ProfilePath != nil && *crItem.ProfilePath != "" && (i < 15 || strings.EqualFold(crItem.Job, "Director") || strings.EqualFold(crItem.Job, "Screenplay")) {
+		if crItem.ProfilePath != nil && *crItem.ProfilePath != "" && (i < 15 || isKeyCrewJob(crItem.Job)) {
 			personTasks = append(personTasks, personTask{
 				isCast:   false,
 				index:    i,
@@ -974,6 +985,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 			Order:        ptr(cItem.Order),
 			ProfilePath:  cItem.ProfilePath,
 			ProfileUrl:   profileURL,
+			Popularity:   ptr(float32(cItem.Popularity)),
 		})
 	}
 
@@ -991,6 +1003,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 			Job:          crItem.Job,
 			ProfilePath:  crItem.ProfilePath,
 			ProfileUrl:   profileURL,
+			Popularity:   ptr(float32(crItem.Popularity)),
 		})
 	}
 

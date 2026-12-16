@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { ChaptersSection } from '#components/mao/chapters-section'
 import { CollectionMoviesRow } from '#components/mao/collections-section'
-import { CastCarousel } from '#components/mao/cast-carousel'
+import { CastCarousel, CrewCarousel } from '#components/mao/cast-carousel'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
@@ -101,6 +101,7 @@ export function TitlePreview() {
         const chapters = movie?.media_files?.[0]?.chapters || []
         const collections = movie?.collections || []
         const cast = movie?.cast || []
+        const crew = movie?.crew || []
         const sections: { key: string; fullBleed?: boolean; component: ReactNode; }[] = []
 
         if (chapters.length > 0) {
@@ -137,6 +138,14 @@ export function TitlePreview() {
                 key: 'TITLE_CAST_SECTION',
                 fullBleed: true,
                 component: <CastCarousel cast={cast} />,
+            })
+        }
+
+        if (crew.length > 0) {
+            sections.push({
+                key: 'TITLE_CREW_SECTION',
+                fullBleed: true,
+                component: <CrewCarousel crew={crew} />,
             })
         }
 

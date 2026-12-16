@@ -1399,6 +1399,10 @@ components:
           type: string
           nullable: true
           example: "/images/cast/819.jpg"
+        popularity:
+          type: number
+          format: float
+          nullable: true
 
     CrewMember:
       type: object
@@ -1424,6 +1428,10 @@ components:
           type: string
           nullable: true
           example: "/images/crew/7467.jpg"
+        popularity:
+          type: number
+          format: float
+          nullable: true
 
     MovieSummary:
       type: object
