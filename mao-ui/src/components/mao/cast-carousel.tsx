@@ -1,4 +1,5 @@
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { User } from 'lucide-react'
 import { cn } from 'cn'
 import type { GetMovieByIdStatus200 } from '../../api/generated/types/GetMovieById'
@@ -100,6 +101,23 @@ const PersonCarousel = memo(function PersonCarousel({
     focusKeyPrefix,
     items,
 }: PersonCarouselProps) {
+    const navigate = useNavigate()
+
+    const handleSelectPerson = useCallback(
+        (personId: number) => {
+            void navigate({
+                to: '/',
+                search: (prev) => ({
+                    ...prev,
+                    title_id: undefined,
+                    person_id: personId,
+                    fromTrigger: `person_${personId}`,
+                }),
+            })
+        },
+        [navigate]
+    )
+
     if (items.length === 0) return null
 
     return (
@@ -117,9 +135,13 @@ const PersonCarousel = memo(function PersonCarousel({
                         <FocusableCard
                             key={member.id}
                             focusKey={`${focusKeyPrefix}${member.id}`}
-                            className="w-40! sm:w-44! md:w-48! shrink-0 min-w-0"
+                            onEnterPress={() => handleSelectPerson(member.id)}
+                            className="w-40! sm:w-44! md:w-48! shrink-0 min-w-0 cursor-pointer"
                         >
-                            <div className="flex w-full min-w-0 flex-col">
+                            <div
+                                onClick={() => handleSelectPerson(member.id)}
+                                className="flex w-full min-w-0 flex-col"
+                            >
                                 <div
                                     className={cn(
                                         'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-md',

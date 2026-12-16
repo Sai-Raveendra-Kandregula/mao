@@ -36,6 +36,11 @@ export type GetMoviesQuery = {
    */
   genre?: string[];
   /**
+   * @description Filter by cast or crew person ID
+   * @type integer | undefined
+   */
+  person_id?: number;
+  /**
    * @description Filter by whether the title has chapters
    * @type boolean | undefined
    */

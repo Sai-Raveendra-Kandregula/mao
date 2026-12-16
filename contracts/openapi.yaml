@@ -42,6 +42,27 @@ paths:
         '404':
           description: Collection not found
 
+  /api/people/{id}:
+    get:
+      summary: Get person details
+      description: Returns brief biographical info and profile image for a cast or crew member
+      operationId: getPersonById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Person details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetail'
+        '404':
+          description: Person not found
+
   /api/genres:
     get:
       summary: List all distinct movie genres
@@ -110,6 +131,12 @@ paths:
             type: array
             items:
               type: string
+        - name: person_id
+          in: query
+          description: Filter by cast or crew person ID
+          required: false
+          schema:
+            type: integer
         - name: has_chapters
           in: query
           description: Filter by whether the title has chapters
@@ -290,6 +317,11 @@ paths:
             type: array
             items:
               type: string
+        - name: person_id
+          in: query
+          required: false
+          schema:
+            type: integer
       responses:
         '200':
           description: Total matching movie count
@@ -1428,6 +1460,39 @@ components:
           type: string
           nullable: true
           example: "/images/crew/7467.jpg"
+        popularity:
+          type: number
+          format: float
+          nullable: true
+
+    PersonDetail:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        biography:
+          type: string
+          nullable: true
+        birthday:
+          type: string
+          nullable: true
+        deathday:
+          type: string
+          nullable: true
+        place_of_birth:
+          type: string
+          nullable: true
+        known_for_department:
+          type: string
+          nullable: true
+        profile_url:
+          type: string
+          nullable: true
         popularity:
           type: number
           format: float

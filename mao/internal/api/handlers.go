@@ -411,8 +411,9 @@ func (s *Server) GetMoviesCount(c *gin.Context, params GetMoviesCountParams) {
 		query = *params.Query
 	}
 	total, err := s.db.CountMoviesFiltered(c.Request.Context(), db.MovieFilterParams{
-		Query:  query,
-		Genres: normalizeCommaValues(params.Genre),
+		Query:    query,
+		Genres:   normalizeCommaValues(params.Genre),
+		PersonID: params.PersonId,
 	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
@@ -481,6 +482,7 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	filterParams := db.MovieFilterParams{
 		Query:             query,
 		Genres:            normalizeCommaValues(params.Genre),
+		PersonID:          params.PersonId,
 		HasChapters:       params.HasChapters,
 		HasSubs:           params.HasSubs,
 		MultiAudio:        params.MultiAudio,
@@ -733,6 +735,83 @@ func (s *Server) ListCollections(c *gin.Context) {
 		res = append(res, toCollectionSummary(col))
 	}
 	c.JSON(http.StatusOK, res)
+}
+
+func (s *Server) GetPersonById(c *gin.Context, id int) {
+	ctx := c.Request.Context()
+
+	cached, err := s.db.GetPersonByID(ctx, id)
+	if err == nil && cached != nil && time.Since(cached.UpdatedAt) < 30*24*time.Hour {
+		c.JSON(http.StatusOK, personRecordToDetail(cached))
+		return
+	}
+
+	if s.tmdbClient != nil {
+		raw, fetchErr := s.tmdbClient.FetchPerson(ctx, id)
+		if fetchErr == nil && raw != nil {
+			var profileURL *string
+			if raw.ProfilePath != nil && *raw.ProfilePath != "" {
+				fullURL := "https://image.tmdb.org/t/p/w500" + *raw.ProfilePath
+				if savedURL, saveErr := s.mediaStore.SaveImage(ctx, fullURL, fmt.Sprintf("people/%d.jpg", id)); saveErr == nil && savedURL != "" {
+					profileURL = &savedURL
+				}
+			}
+
+			var bioPtr, deptPtr *string
+			if strings.TrimSpace(raw.Biography) != "" {
+				b := raw.Biography
+				bioPtr = &b
+			}
+			if strings.TrimSpace(raw.KnownForDepartment) != "" {
+				d := raw.KnownForDepartment
+				deptPtr = &d
+			}
+
+			rec := &db.PersonRecord{
+				ID:                 raw.ID,
+				Name:               raw.Name,
+				Biography:          bioPtr,
+				Birthday:           raw.Birthday,
+				Deathday:           raw.Deathday,
+				PlaceOfBirth:       raw.PlaceOfBirth,
+				KnownForDepartment: deptPtr,
+				ProfilePath:        raw.ProfilePath,
+				ProfileURL:         profileURL,
+				Popularity:         raw.Popularity,
+			}
+			_ = s.db.UpsertPerson(ctx, rec)
+			c.JSON(http.StatusOK, personRecordToDetail(rec))
+			return
+		}
+	}
+
+	if cached != nil {
+		c.JSON(http.StatusOK, personRecordToDetail(cached))
+		return
+	}
+
+	basic, err := s.db.GetBasicPersonFromMovies(ctx, id)
+	if err == nil && basic != nil {
+		c.JSON(http.StatusOK, personRecordToDetail(basic))
+		return
+	}
+
+	c.JSON(http.StatusNotFound, ErrorResponse{Error: "Person not found"})
+}
+
+func personRecordToDetail(p *db.PersonRecord) PersonDetail {
+	pop := float32(p.Popularity)
+	return PersonDetail{
+		Id:                 p.ID,
+		Name:               p.Name,
+		Biography:          p.Biography,
+		Birthday:           p.Birthday,
+		Deathday:           p.Deathday,
+		PlaceOfBirth:       p.PlaceOfBirth,
+		KnownForDepartment: p.KnownForDepartment,
+		ProfileUrl:         p.ProfileURL,
+		Popularity:         &pop,
+	}
 }
 
 func (s *Server) GetCollectionById(c *gin.Context, id int) {

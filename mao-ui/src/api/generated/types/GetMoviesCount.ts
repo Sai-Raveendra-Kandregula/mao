@@ -9,6 +9,7 @@ import type { MoviesCountResponse } from './MoviesCountResponse'
 export type GetMoviesCountQuery = {
   query?: string;
   genre?: string[];
+  person_id?: number;
 };
 
 export type GetMoviesCountStatus200 = MoviesCountResponse;

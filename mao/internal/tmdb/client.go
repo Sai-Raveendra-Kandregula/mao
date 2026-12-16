@@ -299,3 +299,24 @@ func (c *Client) SearchMovies(ctx context.Context, query string, year int) ([]Ra
 
 	return res.Results, nil
 }
+
+type RawPersonDetail struct {
+	ID                 int     `json:"id"`
+	Name               string  `json:"name"`
+	Biography          string  `json:"biography"`
+	Birthday           *string `json:"birthday"`
+	Deathday           *string `json:"deathday"`
+	PlaceOfBirth       *string `json:"place_of_birth"`
+	KnownForDepartment string  `json:"known_for_department"`
+	ProfilePath        *string `json:"profile_path"`
+	Popularity         float64 `json:"popularity"`
+}
+
+func (c *Client) FetchPerson(ctx context.Context, personID int) (*RawPersonDetail, error) {
+	personURL := fmt.Sprintf("https://api.themoviedb.org/3/person/%d", personID)
+	var detail RawPersonDetail
+	if err := c.get(ctx, personURL, &detail); err != nil {
+		return nil, fmt.Errorf("TMDB person fetch failed for %d: %w", personID, err)
+	}
+	return &detail, nil
+}

@@ -25,6 +25,7 @@ type MediaFilterMeta struct {
 type MovieFilterParams struct {
 	Query             string
 	Genres            []string
+	PersonID          *int
 	HasChapters       *bool
 	HasSubs           *bool
 	MultiAudio        *bool
@@ -219,6 +220,11 @@ func buildMovieFilterWhere(params MovieFilterParams) (string, []interface{}) {
 			"EXISTS (SELECT 1 FROM json_each(movies.data, '$.genres') WHERE value->>'name' COLLATE NOCASE IN (%s))",
 			strings.Join(placeholders, ", "),
 		))
+	}
+
+	if params.PersonID != nil {
+		conditions = append(conditions, "EXISTS (SELECT 1 FROM movie_people mp WHERE mp.movie_id = movies.id AND mp.person_id = ?)")
+		args = append(args, *params.PersonID)
 	}
 
 	if params.HasChapters != nil {

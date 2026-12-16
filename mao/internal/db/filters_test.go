@@ -149,3 +149,54 @@ func TestListMoviesFilteredAndOptions(t *testing.T) {
 		t.Fatalf("unexpected filter options: %+v", opts)
 	}
 }
+
+func TestPersonFilterIndexing(t *testing.T) {
+	ctx := context.Background()
+	d, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("NewDB: %v", err)
+	}
+	defer d.Close()
+
+	if err := d.SaveMovie(ctx, 1, map[string]interface{}{
+		"id":           1,
+		"title":        "Movie One",
+		"overview":     "",
+		"release_date": "2020-01-01",
+		"credits": map[string]interface{}{
+			"cast": []map[string]interface{}{{"id": 100, "name": "Actor A", "character": "Hero"}},
+			"crew": []map[string]interface{}{{"id": 200, "name": "Director B", "job": "Director"}},
+		},
+	}); err != nil {
+		t.Fatalf("SaveMovie 1: %v", err)
+	}
+
+	if err := d.SaveMovie(ctx, 2, map[string]interface{}{
+		"id":           2,
+		"title":        "Movie Two",
+		"overview":     "",
+		"release_date": "2021-01-01",
+		"credits": map[string]interface{}{
+			"cast": []map[string]interface{}{{"id": 200, "name": "Director B", "character": "Cameo"}},
+			"crew": []map[string]interface{}{{"id": 300, "name": "Writer C", "job": "Writer"}},
+		},
+	}); err != nil {
+		t.Fatalf("SaveMovie 2: %v", err)
+	}
+
+	ptrInt := func(v int) *int { return &v }
+	rows, err := d.ListMoviesFiltered(ctx, MovieFilterParams{PersonID: ptrInt(100), Limit: 10})
+	if err != nil || len(rows) != 1 || rows[0].ID != 1 {
+		t.Fatalf("expected movie 1 for cast person 100, got %+v (err=%v)", rows, err)
+	}
+
+	rows, err = d.ListMoviesFiltered(ctx, MovieFilterParams{PersonID: ptrInt(200), Limit: 10})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("expected 2 movies for person 200 (crew+cast), got %+v (err=%v)", rows, err)
+	}
+
+	rows, err = d.ListMoviesFiltered(ctx, MovieFilterParams{PersonID: ptrInt(300), Limit: 10})
+	if err != nil || len(rows) != 1 || rows[0].ID != 2 {
+		t.Fatalf("expected movie 2 for crew person 300, got %+v (err=%v)", rows, err)
+	}
+}

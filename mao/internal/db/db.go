@@ -212,6 +212,40 @@ func migrate(db *sql.DB) error {
 	SELECT profile_id, movie_id, media_file_id, updated_at, updated_at, position_seconds, duration_seconds, completed
 	FROM watch_progress
 	WHERE NOT EXISTS (SELECT 1 FROM watch_history);
+
+	CREATE TABLE IF NOT EXISTS movie_people (
+		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+		person_id INTEGER NOT NULL,
+		role_type TEXT NOT NULL,
+		PRIMARY KEY (movie_id, person_id, role_type)
+	);
+	CREATE INDEX IF NOT EXISTS idx_movie_people_person_id ON movie_people(person_id);
+
+	INSERT OR IGNORE INTO movie_people (movie_id, person_id, role_type)
+	SELECT m.id, CAST(j.value->>'id' AS INTEGER), 'cast'
+	FROM movies m, json_each(COALESCE(m.cast_json, '[]')) j
+	WHERE NOT EXISTS (SELECT 1 FROM movie_people WHERE role_type = 'cast')
+	  AND j.value->>'id' IS NOT NULL;
+
+	INSERT OR IGNORE INTO movie_people (movie_id, person_id, role_type)
+	SELECT m.id, CAST(j.value->>'id' AS INTEGER), 'crew'
+	FROM movies m, json_each(COALESCE(m.crew_json, '[]')) j
+	WHERE NOT EXISTS (SELECT 1 FROM movie_people WHERE role_type = 'crew')
+	  AND j.value->>'id' IS NOT NULL;
+
+	CREATE TABLE IF NOT EXISTS people (
+		id INTEGER PRIMARY KEY,
+		name TEXT NOT NULL,
+		biography TEXT,
+		birthday TEXT,
+		deathday TEXT,
+		place_of_birth TEXT,
+		known_for_department TEXT,
+		profile_path TEXT,
+		profile_url TEXT,
+		popularity REAL DEFAULT 0,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
 	`
 	_, err := db.Exec(schema)
 	if err != nil {
@@ -246,7 +280,10 @@ func (d *DB) SaveMovie(ctx context.Context, id int, rawData map[string]interface
 		updated_at = CURRENT_TIMESTAMP;
 	`
 	_, err = d.conn.ExecContext(ctx, query, id, string(jsonBytes))
-	return err
+	if err != nil {
+		return err
+	}
+	return d.syncMoviePeople(ctx, id, jsonBytes)
 }
 
 func (d *DB) GetMovieRaw(ctx context.Context, id int) ([]byte, error) {
