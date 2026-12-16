@@ -266,10 +266,10 @@ func buildMovieFilterWhere(params MovieFilterParams) (string, []interface{}) {
 		for i, c := range params.Containers {
 			placeholders[i] = "?"
 			ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c)), ".")
-			args = append(args, "."+ext)
+			args = append(args, ext)
 		}
 		conditions = append(conditions, fmt.Sprintf(
-			"EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND LOWER(mf.extension) IN (%s))",
+			"EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND LOWER(LTRIM(mf.extension, '.')) IN (%s))",
 			strings.Join(placeholders, ", "),
 		))
 	}

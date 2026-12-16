@@ -92,7 +92,7 @@ func TestListMoviesFilteredAndOptions(t *testing.T) {
 		FilePath:      "/movies/classic.webm",
 		FileName:      "classic.webm",
 		FileSize:      300,
-		Extension:     ".webm",
+		Extension:     "webm",
 		ModTime:       time.Now(),
 		MovieID:       &m2,
 		MatchStatus:   "matched",
@@ -137,6 +137,9 @@ func TestListMoviesFilteredAndOptions(t *testing.T) {
 	assertIDs("sub_lang=EN", MovieFilterParams{SubtitleLanguages: []string{"EN"}}, 1)
 	assertIDs("decade=pre_1990", MovieFilterParams{Decades: []string{"pre_1990"}}, 2)
 	assertIDs("min_rating=8.0", MovieFilterParams{MinRating: ptrFloat(8.0)}, 1)
+	assertIDs("container=MKV", MovieFilterParams{Containers: []string{"MKV"}}, 1)
+	assertIDs("container=MP4", MovieFilterParams{Containers: []string{"MP4"}}, 1)
+	assertIDs("container=WEBM", MovieFilterParams{Containers: []string{"WEBM"}}, 2)
 
 	opts, err := d.GetMovieFilterOptions(ctx)
 	if err != nil {
