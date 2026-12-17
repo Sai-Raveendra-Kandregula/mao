@@ -8,9 +8,8 @@ import { createPlaybackSession } from '../api/generated/clients/createPlaybackSe
 import { useCreatePlaybackSession } from '../api/generated/hooks/useCreatePlaybackSession'
 import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
 import { Button } from '#components/ui/button'
-import { ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { cn } from 'cn'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { Slider } from '#components/ui/slider'
 import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'motion/react'
@@ -20,15 +19,10 @@ import { z } from 'zod'
 import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
 import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
 import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } from '#lib/media-capabilities'
-import { FocusableCard } from '#components/mao/focusable-div'
-import { MaoCarousel } from '#components/mao/perf-components/CSSCarousel'
 import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
-
-function resolveStreamStartTime(session: PlaybackSessionResponse): number {
-  const isDirect = Boolean(session.stream_url && !session.stream_url.includes('.m3u8'))
-  if (isDirect) return 0
-  return session.actual_start_seconds ?? session.start_seconds
-}
+import { AudioTrackDialog, SubtitleTrackDialog, VersionDialog } from '#components/mao/player/track-dialogs'
+import { PlayerChaptersCarousel } from '#components/mao/player/chapters-carousel'
+import { formatAudioTrackLabel, formatLanguageName, formatTime, resolveStreamStartTime } from '#lib/player-formatting'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -84,418 +78,6 @@ export const Route = createFileRoute('/play')({
   component: RouteComponent,
   errorComponent: PlayErrorComponent,
 })
-
-function formatTime(seconds: number): string {
-  if (!seconds || !isFinite(seconds) || isNaN(seconds) || seconds < 0) return '00:00:00'
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = Math.floor(seconds % 60)
-  return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-}
-
-function formatLanguageName(lang?: string | null): string {
-  if (!lang) return ''
-  try {
-    const dn = new Intl.DisplayNames(['en'], { type: 'language' })
-    return dn.of(lang) || lang
-  } catch {
-    return lang
-  }
-}
-
-function AudioTrackDialog({
-  open,
-  onOpenChange,
-  containerRef,
-  audioTracks,
-  selectedAudioTrackId,
-  onSelect,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  audioTracks?: Array<{ id: number; codec?: string | null; channels?: string | null; track_name?: string | null; language?: string | null }>
-  selectedAudioTrackId?: number
-  onSelect: (id: number) => void
-}) {
-  const tracks = audioTracks || []
-  const initialIndex = Math.max(0, tracks.findIndex((t) => t.id === selectedAudioTrackId))
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  useEffect(() => {
-    if (open) {
-      const idx = Math.max(0, tracks.findIndex((t) => t.id === selectedAudioTrackId))
-      setActiveIndex(idx)
-      const timer = setTimeout(() => {
-        itemRefs.current[idx]?.focus()
-        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [open, selectedAudioTrackId, tracks.length])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const keyCode = e.keyCode
-
-      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        onOpenChange(false)
-        return
-      }
-
-      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.min(tracks.length - 1, prev + 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        if (tracks[activeIndex]) {
-          onSelect(tracks[activeIndex].id)
-        }
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [open, activeIndex, tracks, onSelect, onOpenChange])
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
-        <DialogHeader>
-          <DialogTitle>Audio Tracks</DialogTitle>
-        </DialogHeader>
-        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
-          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
-            {tracks.map((a, idx) => {
-              const isSelected = selectedAudioTrackId === a.id
-              const isFocused = activeIndex === idx
-              const lang = formatLanguageName(a.language)
-              const fallbackDetails = [a.codec, a.channels].filter(Boolean).join(' ')
-              const titleOrDetails = a.track_name || fallbackDetails
-              const label =
-                lang && titleOrDetails
-                  ? `${lang} • ${titleOrDetails}`
-                  : lang || titleOrDetails || `Track ${a.id}`
-              return (
-                <Button
-                  key={a.id}
-                  ref={(el) => { itemRefs.current[idx] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(a.id)}
-                  className={cn(
-                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  {isSelected && <Check className="mr-2 shrink-0" />}
-                  <span className="truncate">{label}</span>
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function SubtitleTrackDialog({
-  open,
-  onOpenChange,
-  containerRef,
-  subtitleTracks,
-  selectedSubTrackId,
-  onSelect,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  subtitleTracks?: Array<{ id: number; track_name?: string | null; language?: string | null; format?: string | null; is_sdh?: boolean | null }>
-  selectedSubTrackId?: number
-  onSelect: (id?: number) => void
-}) {
-  const tracks = subtitleTracks || []
-  const totalCount = tracks.length + 1
-  const initialIndex = selectedSubTrackId === undefined ? 0 : Math.max(0, tracks.findIndex((t) => t.id === selectedSubTrackId) + 1)
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  useEffect(() => {
-    if (open) {
-      const idx = selectedSubTrackId === undefined ? 0 : Math.max(0, tracks.findIndex((t) => t.id === selectedSubTrackId) + 1)
-      setActiveIndex(idx)
-      const timer = setTimeout(() => {
-        itemRefs.current[idx]?.focus()
-        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [open, selectedSubTrackId, tracks.length])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const keyCode = e.keyCode
-
-      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        onOpenChange(false)
-        return
-      }
-
-      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.min(totalCount - 1, prev + 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        if (activeIndex === 0) {
-          onSelect(undefined)
-        } else if (tracks[activeIndex - 1]) {
-          onSelect(tracks[activeIndex - 1].id)
-        }
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [open, activeIndex, tracks, totalCount, onSelect, onOpenChange])
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
-        <DialogHeader>
-          <DialogTitle>Subtitle Tracks</DialogTitle>
-        </DialogHeader>
-        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
-          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
-            <Button
-              ref={(el) => { itemRefs.current[0] = el }}
-              variant="ghost"
-              size="list-item"
-              onClick={() => onSelect(undefined)}
-              className={cn(
-                'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
-                activeIndex === 0 && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-              )}
-            >
-              {selectedSubTrackId === undefined && <Check className="mr-2 shrink-0" />}
-              <span className="truncate">Off</span>
-            </Button>
-            {tracks.map((s, idx) => {
-              const itemIndex = idx + 1
-              const isSelected = selectedSubTrackId === s.id
-              const isFocused = activeIndex === itemIndex
-              const lang = formatLanguageName(s.language)
-              const label = s.track_name || [lang, s.format].filter(Boolean).join(' ') || `Track ${s.id}`
-              return (
-                <Button
-                  key={s.id}
-                  ref={(el) => { itemRefs.current[itemIndex] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(s.id)}
-                  className={cn(
-                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  {isSelected && <Check className="mr-2 shrink-0" />}
-                  <span className="truncate">
-                    {label} {s.is_sdh ? '(SDH)' : ''}
-                  </span>
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function VersionDialog({
-  open,
-  onOpenChange,
-  containerRef,
-  mediaFiles,
-  selectedMediaId,
-  onSelect,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  mediaFiles: Array<any>
-  selectedMediaId?: number
-  onSelect: (id: number) => void
-}) {
-  const initialIndex = Math.max(0, mediaFiles.findIndex((f) => f.id === selectedMediaId))
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  useEffect(() => {
-    if (open) {
-      const idx = Math.max(0, mediaFiles.findIndex((f) => f.id === selectedMediaId))
-      setActiveIndex(idx)
-      const timer = setTimeout(() => {
-        itemRefs.current[idx]?.focus()
-        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [open, selectedMediaId, mediaFiles.length])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const keyCode = e.keyCode
-
-      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        onOpenChange(false)
-        return
-      }
-
-      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.min(mediaFiles.length - 1, prev + 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        if (mediaFiles[activeIndex]) {
-          onSelect(mediaFiles[activeIndex].id)
-        }
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [open, activeIndex, mediaFiles, onSelect, onOpenChange])
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 min-w-120">
-        <DialogHeader>
-          <DialogTitle>Media File Versions</DialogTitle>
-        </DialogHeader>
-        <div>
-          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-            {mediaFiles.map((f, idx) => {
-              const isSelected = selectedMediaId === f.id
-              const isFocused = activeIndex === idx
-              return (
-                <Button
-                  key={f.id}
-                  ref={(el) => { itemRefs.current[idx] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(f.id)}
-                  className={cn(
-                    'cursor-pointer transition-all justify-start truncate',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  <span className="max-w-full truncate inline-flex gap-1 items-center">
-                    {isSelected && <Check className="mr-2" />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
-                  </span>
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 let stopHlsTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -1929,6 +1511,7 @@ function RouteComponent() {
       if (keyCode === 461 || e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
+        e.stopImmediatePropagation()
         if (chaptersCarouselOpen) {
           closeChaptersCarousel(true)
           return
@@ -2014,7 +1597,7 @@ function RouteComponent() {
 
     window.addEventListener('keydown', handleKeyDown, true)
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay])
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, chaptersCarouselOpen, closeChaptersCarousel])
 
   return (
     <div
@@ -2274,86 +1857,15 @@ function RouteComponent() {
                 >
                   <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
                     {chaptersCarouselOpen && chapters.length > 0 && (
-                      <div className="mb-2 min-w-0">
-                        <div className="mb-3 flex items-center justify-between gap-4">
-                          <span className="text-sm font-medium text-white/90">
-                            Chapters ({chapters.length})
-                          </span>
-                          {focusedChapterRange && (
-                            <span className="truncate text-xs font-mono text-amber-300/95">
-                              {focusedChapterRange.chapter.title} • {formatTime(focusedChapterRange.startSeconds)} – {formatTime(focusedChapterRange.endSeconds)}
-                            </span>
-                          )}
-                        </div>
-                        <MaoCarousel
-                          id="PLAYER_CHAPTERS_CAROUSEL"
-                          align="center"
-                          windowClassName="w-screen -mx-16 px-16"
-                          containerClassName="gap-4"
-                        >
-                          {chapters.map((ch) => {
-                            const isCurrent = currentChapter?.index === ch.index
-                            return (
-                              <FocusableCard
-                                key={ch.index}
-                                focusKey={`PLAYER_CHAPTER_${ch.index}`}
-                                focusRing
-                                onFocus={() => setFocusedChapterIndex(ch.index)}
-                                onEnterPress={() => handleSelectChapter(ch.start_seconds)}
-                                onArrowPress={(direction) => {
-                                  if (direction === 'down') {
-                                    setFocus('PLAYER_CHAPTERS')
-                                    chaptersButtonRef.current?.focus()
-                                    return false
-                                  }
-                                  if (direction === 'up') {
-                                    return false
-                                  }
-                                  return true
-                                }}
-                                className={cn(
-                                  'group flex w-56 shrink-0 flex-col overflow-hidden rounded-xl border bg-zinc-900/85 text-left transition-colors cursor-pointer',
-                                  focusedChapterIndex === ch.index
-                                    ? 'border-amber-400/90 bg-zinc-900'
-                                    : isCurrent
-                                      ? 'border-white/50'
-                                      : 'border-white/15 hover:border-white/40'
-                                )}
-                              >
-                                <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
-                                  {ch.thumbnail_url ? (
-                                    <img
-                                      src={ch.thumbnail_url}
-                                      alt={ch.title}
-                                      loading="lazy"
-                                      decoding="async"
-                                      className="h-full w-full object-cover"
-                                    />
-                                  ) : (
-                                    <div className="flex h-full w-full items-center justify-center text-xs font-mono text-zinc-500">
-                                      Chapter {ch.index}
-                                    </div>
-                                  )}
-                                  <div className="absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-transparent" />
-                                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
-                                    {formatTime(ch.start_seconds)}
-                                  </span>
-                                  {isCurrent && (
-                                    <span className="absolute top-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black">
-                                      Current
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="px-3 py-2">
-                                  <p className="truncate text-xs font-medium text-white">
-                                    {ch.title || `Chapter ${ch.index}`}
-                                  </p>
-                                </div>
-                              </FocusableCard>
-                            )
-                          })}
-                        </MaoCarousel>
-                      </div>
+                      <PlayerChaptersCarousel
+                        chapters={chapters}
+                        currentChapter={currentChapter}
+                        focusedChapterIndex={focusedChapterIndex}
+                        focusedChapterRange={focusedChapterRange}
+                        onFocusChapter={setFocusedChapterIndex}
+                        onSelectChapter={handleSelectChapter}
+                        onFocusDown={() => chaptersButtonRef.current?.focus()}
+                      />
                     )}
                     <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
                       <Button
@@ -2502,7 +2014,7 @@ function RouteComponent() {
                       >
                         {(() => {
                           const baseLabel = selectedAudio
-                            ? (selectedAudio.track_name || [formatLanguageName(selectedAudio.language), selectedAudio.codec, selectedAudio.channels].filter(Boolean).join(' '))
+                            ? formatAudioTrackLabel(selectedAudio)
                             : 'No Audio Available'
                           if (!isAudioTranscoding || !transcodedAudioLabel) {
                             return <>Audio: {baseLabel}</>
