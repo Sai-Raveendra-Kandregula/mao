@@ -22,7 +22,7 @@ import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } fr
 import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
 import { AudioTrackDialog, SubtitleTrackDialog, VersionDialog } from '#components/mao/player/track-dialogs'
 import { PlayerChaptersCarousel } from '#components/mao/player/chapters-carousel'
-import { formatAudioTrackLabel, formatLanguageName, formatTime, resolveStreamStartTime } from '#lib/player-formatting'
+import { formatAudioTrackLabel, formatSubtitleTrackLabel, formatTime, resolveStreamStartTime } from '#lib/player-formatting'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -1595,8 +1595,19 @@ function RouteComponent() {
       }
     }
 
+    const handlePlayerBack = (e: Event) => {
+      if (chaptersCarouselOpen) {
+        e.preventDefault()
+        closeChaptersCarousel(true)
+      }
+    }
+
+    window.addEventListener('mao:player-back', handlePlayerBack)
     window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
+    return () => {
+      window.removeEventListener('mao:player-back', handlePlayerBack)
+      window.removeEventListener('keydown', handleKeyDown, true)
+    }
   }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, chaptersCarouselOpen, closeChaptersCarousel])
 
   return (
@@ -1742,7 +1753,7 @@ function RouteComponent() {
         videoRef={videoRef}
         mediaFileId={activeMediaFile?.id}
         subtitleTrackId={selectedSubtitle?.id}
-        subtitleLabel={selectedSubtitle?.track_name || selectedSubtitle?.language || (selectedSubtitle ? `Track ${selectedSubtitle.id}` : undefined)}
+        subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
         subtitleLang={selectedSubtitle?.language || 'en'}
         actualStreamStartTime={streamStartTime}
         isDirectStream={isDirectStream}
@@ -2048,7 +2059,7 @@ function RouteComponent() {
                           subFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                         )}
                       >
-                        Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || [formatLanguageName(selectedSubtitle.language), selectedSubtitle.format].filter(Boolean).join(' ') || 'Track ' + selectedSubtitle.id}${selectedSubtitle.is_sdh ? ' (SDH)' : ''}`.trim() : 'Off'}
+                        Subtitles: {selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : 'Off'}
                       </Button>
                       <SubtitleTrackDialog
                         open={subtitleDialogOpen}

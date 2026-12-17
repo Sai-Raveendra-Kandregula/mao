@@ -96,3 +96,59 @@ export function formatAudioTrackLabel(track: {
   }
   return base
 }
+
+const GENERIC_SUBTITLE_TOKENS = new Set([
+  'sub', 'subs', 'subtitle', 'subtitles', 'track', 'srt', 'subrip', 'ass', 'ssa',
+  'vtt', 'webvtt', 'utf8', 'utf-8', 'tx3g', 'mov_text', 'sdh', 'cc', 'hi',
+  'hearing', 'impaired', 'forced', 'full',
+])
+
+function isRedundantSubtitleTrackName(
+  trackName: string,
+  langName: string,
+  rawLang?: string | null,
+  format?: string | null
+): boolean {
+  const knownTokens = new Set<string>(GENERIC_SUBTITLE_TOKENS)
+  for (const src of [langName, rawLang, format]) {
+    if (!src) continue
+    for (const tok of src.toLowerCase().split(/[^a-z0-9.+_-]+/)) {
+      if (tok) knownTokens.add(tok)
+    }
+  }
+  const nameTokens = trackName
+    .toLowerCase()
+    .split(/[^a-z0-9.+]+/)
+    .filter(Boolean)
+  if (nameTokens.length === 0) return true
+  return nameTokens.every((tok) => knownTokens.has(tok) || /^\d+$/.test(tok))
+}
+
+export function formatSubtitleTrackLabel(track: {
+  id: number
+  language?: string | null
+  format?: string | null
+  track_name?: string | null
+  is_sdh?: boolean | null
+  is_forced?: boolean | null
+}): string {
+  const lang = formatLanguageName(track.language) || `Track ${track.id}`
+  const trimmedName = track.track_name?.trim() || ''
+
+  const hasCC = /\bcc\b/i.test(trimmedName)
+  const hasSDH = Boolean(track.is_sdh) || /\bsdh\b/i.test(trimmedName)
+  const badges: string[] = []
+  if (hasSDH) badges.push('SDH')
+  else if (hasCC) badges.push('CC')
+  if (track.is_forced) badges.push('Forced')
+
+  const badgeSuffix = badges.length > 0 ? ` (${badges.join('/')})` : ''
+  if (
+    trimmedName &&
+    !isFilenameTrackName(trimmedName) &&
+    !isRedundantSubtitleTrackName(trimmedName, lang, track.language, track.format)
+  ) {
+    return `${lang}${badgeSuffix} - ${trimmedName}`
+  }
+  return `${lang}${badgeSuffix}`
+}

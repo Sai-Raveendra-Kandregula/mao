@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '#components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
-import { formatAudioTrackLabel, formatLanguageName } from '#lib/player-formatting'
+import { formatAudioTrackLabel, formatSubtitleTrackLabel } from '#lib/player-formatting'
 
 function useDialogListNavigation({
   open,
@@ -204,8 +204,7 @@ export function SubtitleTrackDialog({
               const itemIndex = idx + 1
               const isSelected = selectedSubTrackId === s.id
               const isFocused = activeIndex === itemIndex
-              const lang = formatLanguageName(s.language)
-              const label = s.track_name || [lang, s.format].filter(Boolean).join(' ') || `Track ${s.id}`
+              const label = formatSubtitleTrackLabel(s)
               return (
                 <Button
                   key={s.id}
@@ -219,9 +218,7 @@ export function SubtitleTrackDialog({
                   )}
                 >
                   {isSelected && <Check className="mr-2 shrink-0" />}
-                  <span className="truncate">
-                    {label} {s.is_sdh ? '(SDH)' : ''}
-                  </span>
+                  <span className="truncate">{label}</span>
                 </Button>
               )
             })}
