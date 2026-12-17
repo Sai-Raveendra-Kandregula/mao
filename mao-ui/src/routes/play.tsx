@@ -22,6 +22,13 @@ import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
 import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } from '#lib/media-capabilities'
 import { FocusableCard } from '#components/mao/focusable-div'
 import { MaoCarousel } from '#components/mao/perf-components/CSSCarousel'
+import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
+
+function resolveStreamStartTime(session: PlaybackSessionResponse): number {
+  const isDirect = Boolean(session.stream_url && !session.stream_url.includes('.m3u8'))
+  if (isDirect) return 0
+  return session.actual_start_seconds ?? session.start_seconds
+}
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -576,8 +583,7 @@ function RouteComponent() {
         }).unwrap()
         if (cancelled) return
         setPlaybackSession(session)
-        const direct = Boolean(session.stream_url && !session.stream_url.includes('.m3u8'))
-        setStreamStartTime(direct ? 0 : session.start_seconds)
+        setStreamStartTime(resolveStreamStartTime(session))
       } catch (err: any) {
         if (cancelled) return
         console.error('Failed to start playback session:', err)
@@ -1019,59 +1025,7 @@ function RouteComponent() {
     }
   }, [isPlaying, handleBack])
 
-  const applySubtitleTrack = (video: HTMLVideoElement | null, trackId: number | undefined) => {
-    if (hlsRef.current) {
-      try {
-        if (trackId === undefined) {
-          hlsRef.current.subtitleTrack = -1
-          hlsRef.current.subtitleDisplay = false
-        }
-      } catch { }
-    }
-    if (!video) return
-
-    // Explicitly sync track elements on the video node (required by WebKit / WebOS)
-    try {
-      const trackEls = video.querySelectorAll('track')
-      trackEls.forEach((el) => {
-        el.track.mode = trackId !== undefined ? 'showing' : 'disabled'
-      })
-    } catch { }
-
-    const textTracks = video.textTracks
-    if (!textTracks || textTracks.length === 0) return
-
-    for (let i = 0; i < textTracks.length; i++) {
-      const t = textTracks[i]
-      t.mode = trackId !== undefined ? 'showing' : 'disabled'
-    }
-  }
-
-  // Apply subtitle track mode when selection changes or metadata loads
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-
-    const apply = () => {
-      applySubtitleTrack(video, selectedSubTrackId)
-    }
-
-    apply()
-    video.addEventListener('loadedmetadata', apply)
-    const textTracks = video.textTracks
-    if (textTracks) {
-      textTracks.addEventListener('addtrack', apply)
-      textTracks.addEventListener('change', apply)
-    }
-
-    return () => {
-      video.removeEventListener('loadedmetadata', apply)
-      if (textTracks) {
-        textTracks.removeEventListener('addtrack', apply)
-        textTracks.removeEventListener('change', apply)
-      }
-    }
-  }, [selectedSubTrackId, activeMediaFile])
+  // Subtitle rendering & PiP bridge are handled by <SubtitleOverlay />
 
   // Stream URL directly from backend playback session
   const hlsUrl = useMemo(() => {
@@ -1313,7 +1267,7 @@ function RouteComponent() {
           if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
             return
           }
-          setStreamStartTime(newSession.start_seconds)
+          setStreamStartTime(resolveStreamStartTime(newSession))
           setCurrentTime(0)
           setPlaybackSession(newSession)
         })
@@ -1828,7 +1782,7 @@ function RouteComponent() {
           capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
-      setStreamStartTime(newSession.start_seconds)
+      setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
     } catch (err: any) {
@@ -1859,7 +1813,7 @@ function RouteComponent() {
           capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
-      setStreamStartTime(newSession.start_seconds)
+      setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
       reportProgress(currentPos, true, trackId, selectedSubTrackId ?? null)
@@ -1882,7 +1836,6 @@ function RouteComponent() {
       subtitle_track_id: trackId ?? null,
     } : prev))
     setSubtitleDialogOpen(false)
-    applySubtitleTrack(videoRef.current, trackId)
 
     createPlaybackSessionMutation.mutate({
       path: { id: search.title_id },
@@ -1912,10 +1865,9 @@ function RouteComponent() {
           capabilities: getCachedClientPlaybackCapabilities(),
         },
       })
-      setStreamStartTime(newSession.start_seconds)
+      setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
-      applySubtitleTrack(videoRef.current, newSession.subtitle_track_id ?? undefined)
       reportProgress(currentPos, true, newSession.audio_track_id, newSession.subtitle_track_id)
     } catch (err: any) {
       console.error('Failed to switch media file session:', err)
@@ -2201,18 +2153,18 @@ function RouteComponent() {
           }
           handleBack()
         }}
-      >
-        {activeMediaFile?.id && selectedSubtitle && (
-          <track
-            key={`${selectedSubtitle.id}_${Math.floor(streamStartTime)}`}
-            kind="subtitles"
-            src={`/api/media/${activeMediaFile.id}/subtitles/${selectedSubtitle.id}.vtt${streamStartTime > 0 ? `?start=${Math.floor(streamStartTime)}` : ''}`}
-            srcLang={selectedSubtitle.language || 'en'}
-            label={selectedSubtitle.track_name || selectedSubtitle.language || `Track ${selectedSubtitle.id}`}
-            default
-          />
-        )}
-      </video>
+      />
+
+      <SubtitleOverlay
+        videoRef={videoRef}
+        mediaFileId={activeMediaFile?.id}
+        subtitleTrackId={selectedSubtitle?.id}
+        subtitleLabel={selectedSubtitle?.track_name || selectedSubtitle?.language || (selectedSubtitle ? `Track ${selectedSubtitle.id}` : undefined)}
+        subtitleLang={selectedSubtitle?.language || 'en'}
+        actualStreamStartTime={streamStartTime}
+        isDirectStream={isDirectStream}
+        controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
+      />
 
       {/* Center Buffering Indicator: shown when there is no playback and waiting on data */}
       <AnimatePresence>

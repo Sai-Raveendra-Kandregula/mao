@@ -1554,6 +1554,9 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 					if comm, ok := track["Format_Commercial_IfAny"].(string); ok && comm != "" {
 						codec = comm
 					}
+					if isUnsupportedSubtitleFormat(format, codec) {
+						continue
+					}
 
 					var trackName *string
 					if t, ok := track["Title"].(string); ok && t != "" {
@@ -1801,8 +1804,9 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 		movieID = *mf.MovieID
 	}
 	var profileID int
-	if prof := GetCurrentProfile(c); prof != nil {
-		profileID = prof.ID
+	currentProfile := GetCurrentProfile(c)
+	if currentProfile != nil {
+		profileID = currentProfile.ID
 	}
 	var audioTrackIDPtr *int
 	if audioTrackID >= 0 {
@@ -1846,8 +1850,9 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	}
 
 	var profileID int
-	if prof := GetCurrentProfile(c); prof != nil {
-		profileID = prof.ID
+	currentProfile := GetCurrentProfile(c)
+	if currentProfile != nil {
+		profileID = currentProfile.ID
 	}
 
 	var savedProgress *db.WatchProgressRow
@@ -1909,6 +1914,8 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		}
 	} else if savedProgress != nil && savedProgress.SubtitleTrackID != nil && (req.FromStart == nil || !*req.FromStart) {
 		subTrackIDPtr = savedProgress.SubtitleTrackID
+	} else if currentProfile != nil && currentProfile.SubtitlePrefs != nil {
+		subTrackIDPtr = selectPreferredSubtitleTrackID(*activeMF, currentProfile.SubtitlePrefs)
 	}
 
 	// 5. Resolve Starting Position
@@ -1980,6 +1987,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		ch := plan.TargetAudioCh
 		targetACh = &ch
 	}
+	actualStart := float32(session.ActualStartSeconds)
 	resp := PlaybackSessionResponse{
 		StreamId:            session.ID,
 		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
@@ -1988,6 +1996,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		AudioTrackId:        audioTrackIDPtr,
 		SubtitleTrackId:     subTrackIDPtr,
 		StartSeconds:        float32(startSeconds),
+		ActualStartSeconds:  &actualStart,
 		DurationSeconds:     float32(duration),
 		Chapters:            &chapters,
 		VideoTranscoding:    &vTrans,
@@ -2043,8 +2052,9 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 	}
 	movieID := id
 	var profileID int
-	if prof := GetCurrentProfile(c); prof != nil {
-		profileID = prof.ID
+	currentProfile := GetCurrentProfile(c)
+	if currentProfile != nil {
+		profileID = currentProfile.ID
 	}
 	var audioTrackIDPtr *int
 	if audioTrackID >= 0 {
@@ -2137,9 +2147,107 @@ func (s *Server) handleSubtitleVtt(c *gin.Context) {
 	}
 	c.Header("Access-Control-Allow-Origin", "*")
 
-	if err := s.streamMgr.ExtractSubtitleVTT(c.Request.Context(), mf.FilePath, subIndex, startSeconds, c.Writer); err != nil {
+	if err := s.streamMgr.ServeOrExtractSubtitleVTT(c.Request.Context(), mf.ID, mf.FilePath, subIndex, startSeconds, c.Writer); err != nil {
 		log.Printf("[VTT] Error extracting subtitle track %d: %v", trackID, err)
 	}
+}
+
+func isUnsupportedSubtitleFormat(format, codec string) bool {
+	combined := strings.ToLower(format + " " + codec)
+	return strings.Contains(combined, "pgs") ||
+		strings.Contains(combined, "vobsub") ||
+		strings.Contains(combined, "dvd_subtitle") ||
+		strings.Contains(combined, "dvb_subtitle") ||
+		strings.Contains(combined, "dvb subtitle")
+}
+
+var langAliases = map[string][]string{
+	"en": {"en", "eng", "english"},
+	"ja": {"ja", "jpn", "japanese"},
+	"es": {"es", "spa", "spanish"},
+	"fr": {"fr", "fra", "fre", "french"},
+	"de": {"de", "deu", "ger", "german"},
+	"hi": {"hi", "hin", "hindi"},
+	"ko": {"ko", "kor", "korean"},
+	"zh": {"zh", "zho", "chi", "chinese"},
+	"ta": {"ta", "tam", "tamil"},
+	"ml": {"ml", "mal", "malayalam"},
+	"te": {"te", "tel", "telugu"},
+	"pt": {"pt", "por", "portuguese"},
+	"it": {"it", "ita", "italian"},
+	"ar": {"ar", "ara", "arabic"},
+	"ru": {"ru", "rus", "russian"},
+}
+
+func matchesLanguagePref(trackLang, pref string) bool {
+	tl := strings.ToLower(strings.TrimSpace(trackLang))
+	pl := strings.ToLower(strings.TrimSpace(pref))
+	if tl == "" || pl == "" {
+		return false
+	}
+	if tl == pl || strings.HasPrefix(tl, pl+"-") || strings.HasPrefix(tl, pl+" ") {
+		return true
+	}
+	for _, aliases := range langAliases {
+		trackMatch := false
+		prefMatch := false
+		for _, a := range aliases {
+			if tl == a || strings.HasPrefix(tl, a+"-") || strings.HasPrefix(tl, a+" ") {
+				trackMatch = true
+			}
+			if pl == a {
+				prefMatch = true
+			}
+		}
+		if trackMatch && prefMatch {
+			return true
+		}
+	}
+	return false
+}
+
+func selectPreferredSubtitleTrackID(mf db.MediaFile, prefs *db.SubtitlePreferences) *int {
+	if prefs == nil || len(prefs.PreferredLanguages) == 0 {
+		return nil
+	}
+	_, _, subTracks := extractTracksFromMediaFile(mf)
+	if len(subTracks) == 0 {
+		return nil
+	}
+
+	for _, prefLang := range prefs.PreferredLanguages {
+		var best *SubtitleTrackInfo
+		bestScore := -1
+		for i := range subTracks {
+			t := &subTracks[i]
+			if t.Language == nil || !matchesLanguagePref(*t.Language, prefLang) {
+				continue
+			}
+			isSDH := t.IsSdh != nil && *t.IsSdh
+			isForced := t.IsForced != nil && *t.IsForced
+			isDefault := t.IsDefault != nil && *t.IsDefault
+
+			score := 0
+			if prefs.PreferSDH == isSDH {
+				score += 10
+			}
+			if !isForced {
+				score += 2
+			}
+			if isDefault {
+				score += 1
+			}
+			if score > bestScore {
+				bestScore = score
+				best = t
+			}
+		}
+		if best != nil {
+			id := best.Id
+			return &id
+		}
+	}
+	return nil
 }
 
 func toStreamCapabilities(c *ClientPlaybackCapabilities) *stream.Capabilities {

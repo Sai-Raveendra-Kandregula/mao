@@ -263,6 +263,7 @@ func migrate(db *sql.DB) error {
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN subtitle_languages_json TEXT;")
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN hdr_tags_json TEXT;")
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN video_codec_norm TEXT;")
+	_, _ = db.Exec("ALTER TABLE profiles ADD COLUMN subtitle_prefs_json TEXT;")
 	return nil
 }
 

@@ -2160,6 +2160,31 @@ components:
         created_at:
           type: string
           nullable: true
+        subtitle_preferences:
+          $ref: '#/components/schemas/SubtitlePreferences'
+          nullable: true
+
+    SubtitlePreferences:
+      type: object
+      properties:
+        style:
+          type: string
+          enum:
+            - white_on_black
+            - yellow_on_black
+          default: white_on_black
+        bg_transparency:
+          type: integer
+          minimum: 0
+          maximum: 100
+          default: 20
+        preferred_languages:
+          type: array
+          items:
+            type: string
+        prefer_sdh:
+          type: boolean
+          default: false
 
     CreateProfileRequest:
       type: object
@@ -2201,6 +2226,9 @@ components:
           nullable: true
         clear_pin:
           type: boolean
+          nullable: true
+        subtitle_preferences:
+          $ref: '#/components/schemas/SubtitlePreferences'
           nullable: true
 
     VerifyPINRequest:
@@ -2437,8 +2465,14 @@ components:
         start_seconds:
           type: number
           format: float
-          description: Starting playback timestamp in seconds
+          description: Requested starting playback timestamp in seconds
           example: 120.0
+        actual_start_seconds:
+          type: number
+          format: float
+          nullable: true
+          description: Actual stream start timestamp in seconds (adjusted for keyframe seek alignment)
+          example: 117.42
         duration_seconds:
           type: number
           format: float

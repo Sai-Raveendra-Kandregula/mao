@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { SubtitlePreferences } from './SubtitlePreferences'
+
 export type ProfileItem = {
   id: number;
   name: string;
@@ -12,4 +14,5 @@ export type ProfileItem = {
   is_admin: boolean;
   has_pin: boolean;
   created_at?: string | null;
+  subtitle_preferences?: SubtitlePreferences | (null | null);
 };

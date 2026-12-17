@@ -43,13 +43,21 @@ export type PlaybackSessionResponse = {
    */
   subtitle_track_id?: number | null;
   /**
-   * @description Starting playback timestamp in seconds
+   * @description Requested starting playback timestamp in seconds
    *
    * Format: `float`
    * @example 120
    * @type number
    */
   start_seconds: number;
+  /**
+   * @description Actual stream start timestamp in seconds (adjusted for keyframe seek alignment)
+   *
+   * Format: `float`
+   * @example 117.42
+   * @type number | undefined
+   */
+  actual_start_seconds?: number | null;
   /**
    * @description Total duration in seconds
    *
