@@ -1574,17 +1574,22 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 						isDefault = &d
 					}
 
-					var isForced *bool
-					if fStr, ok := track["Forced"].(string); ok {
-						f := strings.EqualFold(fStr, "yes")
-						isForced = &f
-					}
-
-					var isSDH *bool
 					titleLower := ""
 					if trackName != nil {
 						titleLower = strings.ToLower(*trackName)
 					}
+
+					var isForced *bool
+					if fStr, ok := track["Forced"].(string); ok {
+						f := strings.Contains(strings.ToLower(fStr), "yes")
+						isForced = &f
+					}
+					if (isForced == nil || !*isForced) && strings.Contains(titleLower, "forced") {
+						f := true
+						isForced = &f
+					}
+
+					var isSDH *bool
 					if strings.Contains(titleLower, "sdh") || strings.Contains(titleLower, "cc") {
 						sdh := true
 						isSDH = &sdh
@@ -2220,19 +2225,18 @@ func selectPreferredSubtitleTrackID(mf db.MediaFile, prefs *db.SubtitlePreferenc
 		bestScore := -1
 		for i := range subTracks {
 			t := &subTracks[i]
+			if t.IsForced != nil && *t.IsForced {
+				continue
+			}
 			if t.Language == nil || !matchesLanguagePref(*t.Language, prefLang) {
 				continue
 			}
 			isSDH := t.IsSdh != nil && *t.IsSdh
-			isForced := t.IsForced != nil && *t.IsForced
 			isDefault := t.IsDefault != nil && *t.IsDefault
 
 			score := 0
 			if prefs.PreferSDH == isSDH {
 				score += 10
-			}
-			if !isForced {
-				score += 2
 			}
 			if isDefault {
 				score += 1

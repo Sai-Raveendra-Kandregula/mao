@@ -161,11 +161,11 @@ export function SubtitleTrackDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   containerRef: React.RefObject<HTMLDivElement | null>
-  subtitleTracks?: Array<{ id: number; track_name?: string | null; language?: string | null; format?: string | null; is_sdh?: boolean | null }>
+  subtitleTracks?: Array<{ id: number; track_name?: string | null; language?: string | null; format?: string | null; is_sdh?: boolean | null; is_forced?: boolean | null }>
   selectedSubTrackId?: number
   onSelect: (id?: number) => void
 }) {
-  const tracks = subtitleTracks || []
+  const tracks = (subtitleTracks || []).filter((t) => !t.is_forced)
   const totalCount = tracks.length + 1
   const initialIndex = selectedSubTrackId === undefined ? 0 : Math.max(0, tracks.findIndex((t) => t.id === selectedSubTrackId) + 1)
   const { activeIndex, itemRefs } = useDialogListNavigation({

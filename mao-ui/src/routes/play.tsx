@@ -22,7 +22,7 @@ import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } fr
 import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
 import { AudioTrackDialog, SubtitleTrackDialog, VersionDialog } from '#components/mao/player/track-dialogs'
 import { PlayerChaptersCarousel } from '#components/mao/player/chapters-carousel'
-import { formatAudioTrackLabel, formatSubtitleTrackLabel, formatTime, resolveStreamStartTime } from '#lib/player-formatting'
+import { formatAudioTrackLabel, formatSubtitleTrackLabel, formatTime, resolveStreamStartTime, selectForcedSubtitleTrack } from '#lib/player-formatting'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -358,8 +358,19 @@ function RouteComponent() {
     }
   }, [queryClient])
 
+  const { activeProfile } = useAuth()
   const selectedAudio = activeMediaFile?.audio_codec?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_codec?.[0]
-  const selectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
+  const rawSelectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
+  const selectedSubtitle = rawSelectedSubtitle && !rawSelectedSubtitle.is_forced ? rawSelectedSubtitle : undefined
+  const activeForcedSubtitle = useMemo(
+    () =>
+      selectForcedSubtitleTrack(
+        activeMediaFile?.subtitle_tracks,
+        selectedAudio?.language,
+        activeProfile?.subtitle_preferences?.preferred_languages
+      ),
+    [activeMediaFile?.subtitle_tracks, selectedAudio?.language, activeProfile?.subtitle_preferences?.preferred_languages]
+  )
 
   const isAudioTranscoding = Boolean(
     playbackSession?.audio_transcoding &&
@@ -1752,6 +1763,17 @@ function RouteComponent() {
       <SubtitleOverlay
         videoRef={videoRef}
         mediaFileId={activeMediaFile?.id}
+        subtitleTrackId={activeForcedSubtitle?.id}
+        subtitleLabel={activeForcedSubtitle ? formatSubtitleTrackLabel(activeForcedSubtitle) : undefined}
+        subtitleLang={activeForcedSubtitle?.language || 'en'}
+        actualStreamStartTime={streamStartTime}
+        isDirectStream={isDirectStream}
+        isForced={true}
+      />
+
+      <SubtitleOverlay
+        videoRef={videoRef}
+        mediaFileId={activeMediaFile?.id}
         subtitleTrackId={selectedSubtitle?.id}
         subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
         subtitleLang={selectedSubtitle?.language || 'en'}
@@ -2059,7 +2081,7 @@ function RouteComponent() {
                           subFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                         )}
                       >
-                        Subtitles: {selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : 'Off'}
+                        Subtitles: {selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : activeForcedSubtitle ? 'Off (Forced)' : 'Off'}
                       </Button>
                       <SubtitleTrackDialog
                         open={subtitleDialogOpen}

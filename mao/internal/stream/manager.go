@@ -178,7 +178,7 @@ func (m *Manager) GetOrCreateSession(
 
 	// Probe exact keyframe PTS concurrently with FFmpeg startup so it adds zero latency
 	probeDone := make(chan struct{})
-	if startSeconds > 0 && (plan.VideoCopy || len(plan.VideoArgs) == 0) {
+	if startSeconds > 0 {
 		go func() {
 			defer close(probeDone)
 			probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
@@ -269,10 +269,7 @@ func buildFfmpegArgs(s *Session) []string {
 	}
 
 	if s.StartSeconds > 0 {
-		if s.Plan.VideoCopy || len(s.Plan.VideoArgs) == 0 {
-			args = append(args, "-noaccurate_seek")
-		}
-		args = append(args, "-ss", fmt.Sprintf("%.3f", s.StartSeconds))
+		args = append(args, "-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", s.StartSeconds))
 	}
 
 	args = append(args,
@@ -583,7 +580,7 @@ func probeActualStartSeconds(ctx context.Context, filePath string, startSeconds 
 	if windowStart < 0 {
 		windowStart = 0
 	}
-	interval := fmt.Sprintf("%.3f%%%.3f", windowStart, startSeconds+0.5)
+	interval := fmt.Sprintf("%.3f%%%.3f", windowStart, startSeconds)
 	cmd := exec.CommandContext(ctx, "ffprobe",
 		"-v", "error",
 		"-select_streams", "v:0",
@@ -607,7 +604,7 @@ func probeActualStartSeconds(ctx context.Context, filePath string, startSeconds 
 		if err != nil {
 			continue
 		}
-		if pts <= startSeconds+0.05 && pts > best {
+		if pts <= startSeconds && pts > best {
 			best = pts
 		}
 	}

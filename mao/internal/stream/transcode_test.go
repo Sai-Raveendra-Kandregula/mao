@@ -135,8 +135,11 @@ func TestResolveTranscodePlanVideoFallbackAndArgs(t *testing.T) {
 	if !slices.Contains(args, "copy") {
 		t.Fatalf("expected audio copy in ffmpeg args: %v", args)
 	}
-	if slices.Contains(args, "-noaccurate_seek") {
-		t.Fatalf("did not expect -noaccurate_seek when transcoding video: %v", args)
+	if !slices.Contains(args, "-noaccurate_seek") {
+		t.Fatalf("expected -noaccurate_seek when seeking with audio copy: %v", args)
+	}
+	if !slices.Contains(args, "-copyts") {
+		t.Fatalf("expected -copyts when seeking with -noaccurate_seek: %v", args)
 	}
 
 	// Copy video + transcode audio with seek -> must include -noaccurate_seek and aresample=async=1

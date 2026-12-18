@@ -152,3 +152,37 @@ export function formatSubtitleTrackLabel(track: {
   }
   return `${lang}${badgeSuffix}`
 }
+
+export function selectForcedSubtitleTrack<
+  T extends { language?: string | null; is_forced?: boolean | null },
+>(
+  subtitleTracks?: T[] | null,
+  audioLanguage?: string | null,
+  preferredLanguages?: string[] | null
+): T | undefined {
+  if (!subtitleTracks || subtitleTracks.length === 0) return undefined
+  const forced = subtitleTracks.filter((t) => Boolean(t.is_forced))
+  if (forced.length === 0) return undefined
+
+  const matchesLang = (trackLang?: string | null, targetLang?: string | null) => {
+    if (!trackLang || !targetLang) return false
+    const a = formatLanguageName(trackLang).toLowerCase()
+    const b = formatLanguageName(targetLang).toLowerCase()
+    return Boolean(a && b && a === b)
+  }
+
+  if (audioLanguage) {
+    const match = forced.find((t) => matchesLang(t.language, audioLanguage))
+    if (match) return match
+  }
+
+  if (preferredLanguages && preferredLanguages.length > 0) {
+    for (const pref of preferredLanguages) {
+      const match = forced.find((t) => matchesLang(t.language, pref))
+      if (match) return match
+    }
+  }
+
+  if (forced.length === 1) return forced[0]
+  return forced.find((t) => matchesLang(t.language, 'en'))
+}

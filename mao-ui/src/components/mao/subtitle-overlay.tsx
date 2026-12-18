@@ -19,6 +19,7 @@ export interface SubtitleOverlayProps {
   isDirectStream: boolean
   subtitleOffset?: number
   controlsVisible?: boolean
+  isForced?: boolean
 }
 
 function SubtitleOverlayBase({
@@ -31,6 +32,7 @@ function SubtitleOverlayBase({
   isDirectStream,
   subtitleOffset = 0,
   controlsVisible = false,
+  isForced = false,
 }: SubtitleOverlayProps) {
   const [streamedCues, setStreamedCues] = useState<SubtitleCue[] | null>(null)
   const [activeCues, setActiveCues] = useState<SubtitleCue[]>([])
@@ -256,11 +258,16 @@ function SubtitleOverlayBase({
       return (
         <div
           key={`${cue.start}-${cue.end}-${idx}`}
-          style={{ backgroundColor: `rgba(0, 0, 0, ${bgAlpha})` }}
+          style={isForced ? undefined : { backgroundColor: `rgba(0, 0, 0, ${bgAlpha})` }}
           className={cn(
-            'max-w-[82vw] rounded-lg px-4 py-1.5 text-center text-lg leading-snug font-medium shadow-lg sm:text-xl md:text-2xl lg:text-3xl',
-            bgAlpha > 0 && 'backdrop-blur-[2px]',
-            isYellowText ? 'text-yellow-300' : 'text-white'
+            'max-w-[82vw] px-4 py-1.5 text-center leading-snug font-medium',
+            isForced
+              ? 'text-xl sm:text-2xl md:text-3xl lg:text-4xl text-amber-400 [text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.95)]'
+              : cn(
+                  'rounded-lg text-lg shadow-lg sm:text-xl md:text-2xl lg:text-3xl',
+                  bgAlpha > 0 && 'backdrop-blur-[2px]',
+                  isYellowText ? 'text-yellow-300' : 'text-white'
+                )
           )}
         >
           {lines.map((line, lineIdx) => {
@@ -286,7 +293,7 @@ function SubtitleOverlayBase({
         </div>
       )
     })
-  }, [activeCues, bgAlpha, isYellowText])
+  }, [activeCues, bgAlpha, isYellowText, isForced])
 
   if (!enabled || isInPiP || renderedCues.length === 0) {
     return null
@@ -297,7 +304,11 @@ function SubtitleOverlayBase({
       aria-live="off"
       className={cn(
         'pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-2 px-6 transition-[bottom] duration-200 ease-out',
-        controlsVisible ? 'bottom-36 sm:bottom-40' : 'bottom-10 sm:bottom-14'
+        isForced
+          ? 'bottom-32 sm:bottom-40'
+          : controlsVisible
+            ? 'bottom-36 sm:bottom-40'
+            : 'bottom-10 sm:bottom-14'
       )}
     >
       {renderedCues}
