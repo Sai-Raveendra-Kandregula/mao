@@ -70,25 +70,34 @@ function SubtitleOverlayBase({
       const decoder = new TextDecoder()
       let accumulated = ''
       let lastCueCount = 0
+      let lastEmitTime = 0
 
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
         accumulated += decoder.decode(value, { stream: true })
-        // Incrementally parse complete WebVTT blocks as they stream in
-        const lastBreak = accumulated.lastIndexOf('\n\n')
-        if (lastBreak > 0) {
-          const partial = parseWebVTT(accumulated.slice(0, lastBreak))
-          if (partial.length > lastCueCount) {
-            lastCueCount = partial.length
-            setStreamedCues(partial)
+        // Incrementally parse complete WebVTT blocks, throttled to avoid main-thread stalls
+        const now = performance.now()
+        if (lastCueCount === 0 || now - lastEmitTime >= 250) {
+          const lastBreak = accumulated.lastIndexOf('\n\n')
+          if (lastBreak > 0) {
+            const partial = parseWebVTT(accumulated.slice(0, lastBreak))
+            if (partial.length > lastCueCount) {
+              lastCueCount = partial.length
+              lastEmitTime = now
+              if (!signal.aborted) {
+                setStreamedCues(partial)
+              }
+            }
           }
         }
       }
 
       accumulated += decoder.decode()
       const finalCues = parseWebVTT(accumulated)
-      setStreamedCues(null)
+      if (!signal.aborted) {
+        setStreamedCues(null)
+      }
       return finalCues
     },
     enabled,
@@ -145,7 +154,7 @@ function SubtitleOverlayBase({
       }
     }
 
-    if (!enabled || cues.length === 0) {
+    if (!enabled || !isInPiP || cues.length === 0) {
       track.mode = 'disabled'
       return
     }
@@ -166,8 +175,7 @@ function SubtitleOverlayBase({
       }
     }
 
-    // Hidden during normal playback (custom React overlay renders); showing during PiP
-    track.mode = isInPiP ? 'showing' : 'hidden'
+    track.mode = 'showing'
   }, [
     videoRef,
     enabled,

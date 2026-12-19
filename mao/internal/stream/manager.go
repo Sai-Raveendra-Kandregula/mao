@@ -214,6 +214,13 @@ func (m *Manager) GetOrCreateSession(
 			<-probeDone
 			return session, nil
 		}
+		cancel()
+		m.mu.Lock()
+		if cur, ok := m.sessions[sessionID]; ok && cur == session {
+			delete(m.sessions, sessionID)
+		}
+		m.mu.Unlock()
+		_ = os.RemoveAll(sessionDir)
 		return nil, fmt.Errorf("timed out waiting for HLS stream generation")
 	}
 }
@@ -251,6 +258,10 @@ func (m *Manager) StopSession(sessionID string) {
 	defer m.mu.Unlock()
 
 	if s, exists := m.sessions[sessionID]; exists {
+		if time.Since(s.CreatedAt) < 3*time.Second {
+			log.Printf("[HLS] Skipping StopSession for recently created session %s (%v old)", sessionID, time.Since(s.CreatedAt))
+			return
+		}
 		s.Cancel()
 		_ = os.RemoveAll(s.Dir)
 		delete(m.sessions, sessionID)

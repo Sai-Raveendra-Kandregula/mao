@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useAuth } from '../context/auth'
 import { useUpdateWatchProgress } from '../api/generated/hooks/useUpdateWatchProgress'
 import { createPlaybackSession } from '../api/generated/clients/createPlaybackSession'
-import { useCreatePlaybackSession } from '../api/generated/hooks/useCreatePlaybackSession'
 import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
 import { Button } from '#components/ui/button'
 import { ArrowLeft, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
@@ -97,7 +96,6 @@ function RouteComponent() {
   )
 
   const navigate = useNavigate({ from: Route.fullPath })
-  const createPlaybackSessionMutation = useCreatePlaybackSession()
 
   const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse | null>(null)
   const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
@@ -124,6 +122,51 @@ function RouteComponent() {
   const seekValueRef = useRef(0)
   const pendingSeekTargetRef = useRef<number | null>(null)
   const seekSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const playbackAbortRef = useRef<AbortController | null>(null)
+
+  const cancelPendingSeek = useCallback(() => {
+    if (seekDebounceTimerRef.current) {
+      clearTimeout(seekDebounceTimerRef.current)
+      seekDebounceTimerRef.current = null
+    }
+    if (seekSafetyTimeoutRef.current) {
+      clearTimeout(seekSafetyTimeoutRef.current)
+      seekSafetyTimeoutRef.current = null
+    }
+  }, [])
+
+  const requestPlaybackSession = useCallback(
+    async (
+      body: Parameters<typeof createPlaybackSession>[0]['body']
+    ): Promise<PlaybackSessionResponse | null> => {
+      cancelPendingSeek()
+      playbackAbortRef.current?.abort()
+      const controller = new AbortController()
+      playbackAbortRef.current = controller
+
+      try {
+        const session = await createPlaybackSession({
+          path: { id: search.title_id },
+          body,
+          signal: controller.signal,
+        }).unwrap()
+        if (controller.signal.aborted) {
+          return null
+        }
+        return session
+      } catch (err: any) {
+        if (controller.signal.aborted || err?.name === 'AbortError') {
+          return null
+        }
+        throw err
+      } finally {
+        if (playbackAbortRef.current === controller) {
+          playbackAbortRef.current = null
+        }
+      }
+    },
+    [cancelPendingSeek, search.title_id]
+  )
 
   const [mouseMoved, setMouseMoved] = useState(false)
 
@@ -774,10 +817,7 @@ function RouteComponent() {
   }, [hlsUrl, isDirectStream])
 
   const seekTo = (targetSeconds: number) => {
-    if (seekDebounceTimerRef.current) {
-      clearTimeout(seekDebounceTimerRef.current)
-      seekDebounceTimerRef.current = null
-    }
+    cancelPendingSeek()
 
     const video = videoRef.current
     if (!video) return
@@ -814,7 +854,7 @@ function RouteComponent() {
         pendingSeekTargetRef.current = null
         wasPlayingBeforeSeekRef.current = false
       }
-    }, 10000)
+    }, 20000)
 
     const localTarget = clampedTarget - streamStartTime
 
@@ -830,7 +870,7 @@ function RouteComponent() {
     }
 
     const startSec = Math.floor(clampedTarget)
-    if (isBuffered || (localTarget >= 0 && startSec === streamStartTime)) {
+    if (isBuffered || (localTarget >= 0 && Math.abs(startSec - streamStartTime) < 1)) {
       video.currentTime = localTarget
       setCurrentTime(localTarget)
       isSeekingRef.current = false
@@ -841,34 +881,33 @@ function RouteComponent() {
         wasPlayingBeforeSeekRef.current = false
       }
     } else {
-      if (video) {
-        video.currentTime = 0
-      }
       setIsBuffering(true)
-      createPlaybackSessionMutation
-        .mutateAsync({
-          path: { id: search.title_id },
-          body: {
-            media_file_id: selectedMediaId,
-            audio_track_id: selectedAudioTrackId,
-            subtitle_track_id: selectedSubTrackId ?? null,
-            start_seconds: startSec,
-            capabilities: getCachedClientPlaybackCapabilities(),
-          },
-        })
+      void requestPlaybackSession({
+        media_file_id: selectedMediaId,
+        audio_track_id: selectedAudioTrackId,
+        subtitle_track_id: selectedSubTrackId ?? null,
+        start_seconds: startSec,
+        capabilities: getCachedClientPlaybackCapabilities(),
+      })
         .then((newSession) => {
-          if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
-            return
+          if (!newSession) return
+          if (seekSafetyTimeoutRef.current) {
+            clearTimeout(seekSafetyTimeoutRef.current)
+            seekSafetyTimeoutRef.current = null
           }
+          isSeekingRef.current = false
+          setIsSeeking(false)
+          pendingSeekTargetRef.current = null
           setStreamStartTime(resolveStreamStartTime(newSession))
           setCurrentTime(0)
           setPlaybackSession(newSession)
         })
         .catch((err) => {
-          if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
-            return
-          }
           console.error('Failed to seek stream session:', err)
+          if (seekSafetyTimeoutRef.current) {
+            clearTimeout(seekSafetyTimeoutRef.current)
+            seekSafetyTimeoutRef.current = null
+          }
           isSeekingRef.current = false
           setIsSeeking(false)
           pendingSeekTargetRef.current = null
@@ -911,9 +950,9 @@ function RouteComponent() {
   const togglePlay = () => {
     if (!videoRef.current) return
     if (isSeekingRef.current) {
-      seekTo(seekValueRef.current)
+      wasPlayingBeforeSeekRef.current = true
       hasUserPausedRef.current = false
-      videoRef.current.play().catch(() => { })
+      seekTo(seekValueRef.current)
       return
     }
     if (videoRef.current.paused) {
@@ -1020,8 +1059,9 @@ function RouteComponent() {
   }, [])
 
   const handleSelectChapter = (startSeconds: number) => {
+    wasPlayingBeforeSeekRef.current = wasPlayingBeforeChaptersRef.current
+    closeChaptersCarousel(false)
     seekTo(startSeconds)
-    closeChaptersCarousel(true)
   }
 
   const focusedChapterRange = useMemo(() => {
@@ -1325,12 +1365,9 @@ function RouteComponent() {
 
   useEffect(() => {
     return () => {
-      if (seekDebounceTimerRef.current) {
-        clearTimeout(seekDebounceTimerRef.current)
-      }
-      if (seekSafetyTimeoutRef.current) {
-        clearTimeout(seekSafetyTimeoutRef.current)
-      }
+      cancelPendingSeek()
+      playbackAbortRef.current?.abort()
+      playbackAbortRef.current = null
       if (overlayTimeoutRef.current) {
         clearTimeout(overlayTimeoutRef.current)
       }
@@ -1365,16 +1402,14 @@ function RouteComponent() {
     wasPlayingBeforeSeekRef.current = true
 
     try {
-      const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: search.title_id },
-        body: {
-          media_file_id: selectedMediaId,
-          audio_track_id: selectedAudioTrackId,
-          subtitle_track_id: selectedSubTrackId ?? null,
-          start_seconds: currentPos,
-          capabilities: getCachedClientPlaybackCapabilities(),
-        },
+      const newSession = await requestPlaybackSession({
+        media_file_id: selectedMediaId,
+        audio_track_id: selectedAudioTrackId,
+        subtitle_track_id: selectedSubTrackId ?? null,
+        start_seconds: currentPos,
+        capabilities: getCachedClientPlaybackCapabilities(),
       })
+      if (!newSession) return
       setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
@@ -1392,26 +1427,29 @@ function RouteComponent() {
   const handleSelectAudio = async (trackId: number) => {
     const currentPos = Math.floor(currentMovieTime)
     wasPlayingBeforeSeekRef.current = isPlayingRef.current
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause()
+    }
+    setIsBuffering(true)
     setPlaybackError(null)
     setAudioDialogOpen(false)
 
     try {
-      const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: search.title_id },
-        body: {
-          media_file_id: selectedMediaId,
-          audio_track_id: trackId,
-          subtitle_track_id: selectedSubTrackId ?? null,
-          start_seconds: currentPos,
-          capabilities: getCachedClientPlaybackCapabilities(),
-        },
+      const newSession = await requestPlaybackSession({
+        media_file_id: selectedMediaId,
+        audio_track_id: trackId,
+        subtitle_track_id: selectedSubTrackId ?? null,
+        start_seconds: currentPos,
+        capabilities: getCachedClientPlaybackCapabilities(),
       })
+      if (!newSession) return
       setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
       reportProgress(currentPos, true, trackId, selectedSubTrackId ?? null)
     } catch (err: any) {
       console.error('Failed to switch audio track session:', err)
+      setIsBuffering(false)
       const { message, details } = extractErrorMessage(err, 'Failed to switch audio track.')
       setPlaybackError({
         title: 'Audio Track Switch Failed',
@@ -1429,41 +1467,33 @@ function RouteComponent() {
       subtitle_track_id: trackId ?? null,
     } : prev))
     setSubtitleDialogOpen(false)
-
-    createPlaybackSessionMutation.mutate({
-      path: { id: search.title_id },
-      body: {
-        media_file_id: selectedMediaId,
-        audio_track_id: selectedAudioTrackId,
-        subtitle_track_id: trackId ?? -1,
-        start_seconds: streamStartTime,
-        capabilities: getCachedClientPlaybackCapabilities(),
-      },
-    })
     reportProgress(currentPos, true, selectedAudioTrackId, trackId ?? null)
   }
 
   const handleSelectMediaFile = async (fileId: number) => {
     const currentPos = Math.floor(currentMovieTime)
     wasPlayingBeforeSeekRef.current = isPlayingRef.current
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause()
+    }
+    setIsBuffering(true)
     setPlaybackError(null)
     setVersionDialogOpen(false)
 
     try {
-      const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: search.title_id },
-        body: {
-          media_file_id: fileId,
-          start_seconds: currentPos,
-          capabilities: getCachedClientPlaybackCapabilities(),
-        },
+      const newSession = await requestPlaybackSession({
+        media_file_id: fileId,
+        start_seconds: currentPos,
+        capabilities: getCachedClientPlaybackCapabilities(),
       })
+      if (!newSession) return
       setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
       reportProgress(currentPos, true, newSession.audio_track_id, newSession.subtitle_track_id)
     } catch (err: any) {
       console.error('Failed to switch media file session:', err)
+      setIsBuffering(false)
       const { message, details } = extractErrorMessage(err, 'Failed to switch version.')
       setPlaybackError({
         title: 'Version Switch Failed',
