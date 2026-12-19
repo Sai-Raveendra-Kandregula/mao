@@ -1802,7 +1802,7 @@ function RouteComponent() {
           showOverlay &&
           <motion.div
             className={cn(
-              'fixed inset-0 pointer-events-none',
+              'fixed inset-0 z-30 pointer-events-none',
             )}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

@@ -303,7 +303,7 @@ function SubtitleOverlayBase({
     <div
       aria-live="off"
       className={cn(
-        'pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-2 px-6 transition-[bottom] duration-200 ease-out',
+        'pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 px-6 transition-[bottom] duration-200 ease-out',
         isForced
           ? 'bottom-32 sm:bottom-40'
           : controlsVisible
