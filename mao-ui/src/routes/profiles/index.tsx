@@ -17,6 +17,7 @@ import { useVerifyProfilePIN } from '../../api/generated/hooks/useVerifyProfileP
 import type { ProfileItem } from '../../api/generated/types/ProfileItem'
 import { useAuth } from '../../context/auth'
 import { useHeaderContext } from '../../context/header'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import {
   useFocusable,
   FocusContext,
@@ -414,6 +415,7 @@ function AddProfileDialog({
 }
 
 function ProfilesPage() {
+  useDocumentTitle('Mao - Profiles')
   const navigate = useNavigate()
   const { setType } = useHeaderContext()
   const { selectProfile, token, logout } = useAuth()

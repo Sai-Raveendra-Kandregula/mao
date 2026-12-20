@@ -4,6 +4,7 @@ import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleGrid } from '#components/mao/title-grid'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
 import type { GetMoviesSortKey } from '../../api/generated/types/GetMovies'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
@@ -24,6 +25,7 @@ export function ViewAllPreview() {
     const hasTitleOpen = Boolean(title_id)
     const trigger = fromTrigger || `view_all_${view_all_sort || 'all'}`
     const sectionTitle = view_all_sort ? SORT_TITLES[view_all_sort] : 'All Titles'
+    useDocumentTitle(sectionTitle)
 
     const {
         data,

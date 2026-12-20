@@ -1,9 +1,10 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect } from 'react'
-import { Film, Folder, Sliders, User, Users } from 'lucide-react'
+import { Activity, Film, Folder, Sliders, User, Users } from 'lucide-react'
 import z from 'zod'
 import { Button } from '#components/ui/button'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
+import { ActivityTab } from '#components/mao/manage/activity-tab'
 import { LibrariesTab } from '#components/mao/manage/libraries-tab'
 import { LibraryTab, type LibraryFilterSearch } from '#components/mao/manage/library-tab'
 import { ProfilesTab } from '#components/mao/manage/profiles-tab'
@@ -32,7 +33,7 @@ const boolParam = z.preprocess((val) => {
 }, z.boolean().optional())
 
 const manageSearchSchema = z.object({
-  tab: z.enum(['libraries', 'library', 'users', 'profiles', 'config']).optional(),
+  tab: z.enum(['libraries', 'library', 'users', 'profiles', 'config', 'activity']).optional(),
   q: z.string().optional(),
   sort: z.enum(['recently_added', 'recently_released', 'rating', 'title_asc', 'title_desc']).optional(),
   genre: stringArrayParam,
@@ -54,7 +55,7 @@ const manageSearchSchema = z.object({
   min_rating: z.coerce.number().optional(),
 })
 
-type ManageTabKey = 'libraries' | 'library' | 'users' | 'profiles' | 'config'
+type ManageTabKey = 'libraries' | 'library' | 'users' | 'profiles' | 'config' | 'activity'
 
 export const Route = createFileRoute('/settings/')({
   validateSearch: manageSearchSchema,
@@ -158,6 +159,15 @@ function ManagePage() {
           <Sliders className="mr-2 h-4 w-4" />
           Playback &amp; Config
         </Button>
+        <Button
+          variant={activeTab === 'activity' ? 'secondary' : 'ghost'}
+          size="sm"
+          onClick={() => setActiveTab('activity')}
+          className="cursor-pointer"
+        >
+          <Activity className="mr-2 h-4 w-4" />
+          Activity
+        </Button>
       </div>
 
       {activeTab === 'library' ? (
@@ -174,6 +184,7 @@ function ManagePage() {
           {activeTab === 'users' && <UsersTab currentUserId={user?.id} />}
           {activeTab === 'profiles' && <ProfilesTab />}
           {activeTab === 'config' && <ServerConfigTab />}
+          {activeTab === 'activity' && <ActivityTab />}
         </MaoScrollArea>
       )}
     </div>

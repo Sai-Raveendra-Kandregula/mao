@@ -7,6 +7,7 @@ import { MaoScrollArea, useMaoScrollArea } from '#components/mao/perf-components
 import { TitleGrid } from '#components/mao/title-grid'
 import { Button } from '#components/ui/button'
 import { useIsWebOS } from '#lib/platform'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import {
     FocusContext,
     doesFocusableExist,
@@ -158,6 +159,7 @@ function SearchPage() {
 
     const [queryText, setQueryText] = useState(() => urlQuery ?? '')
     const [debouncedQuery, setDebouncedQuery] = useState(() => (urlQuery ?? '').trim())
+    useDocumentTitle(debouncedQuery ? `Search: ${debouncedQuery}` : 'Search')
     const inputElRef = useRef<HTMLInputElement | null>(null)
     const hasRestoredFocusRef = useRef(false)
 

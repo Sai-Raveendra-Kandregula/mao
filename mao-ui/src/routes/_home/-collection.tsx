@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { TitleGroup } from '#components/mao/title-group'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
 
 export function CollectionPreview() {
@@ -16,6 +17,7 @@ export function CollectionPreview() {
         { path: { id } },
         { query: { enabled: id > 0 } }
     )
+    useDocumentTitle(detail?.name || 'Collection')
     const movies = detail?.movies || []
     const totalCount = detail?.movie_count ?? movies.length
 

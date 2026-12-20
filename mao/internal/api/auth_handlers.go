@@ -176,6 +176,17 @@ func (s *Server) Login(c *gin.Context) {
 		return
 	}
 
+	ua := c.Request.UserAgent()
+	ip := c.ClientIP()
+	_ = s.db.RecordActivityLog(c.Request.Context(), db.ActivityLogEntry{
+		EventType: "logged_in",
+		UserID:    &user.ID,
+		Username:  &user.Username,
+		UserAgent: ptrOrNil(ua),
+		IPAddress: ptrOrNil(ip),
+		Details:   ptrOrNil(deviceName),
+	})
+
 	c.JSON(http.StatusOK, AuthLoginResponse{
 		Token:     token,
 		User:      toUserItem(user),

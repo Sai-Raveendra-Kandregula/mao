@@ -1976,6 +1976,34 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		plan,
 	)
 	if err != nil {
+		ua := c.Request.UserAgent()
+		ip := c.ClientIP()
+		var uid *int
+		var uname *string
+		if u := GetCurrentUser(c); u != nil {
+			uid = &u.ID
+			uname = &u.Username
+		}
+		var pid *int
+		var pname *string
+		if currentProfile != nil {
+			pid = &currentProfile.ID
+			pname = &currentProfile.Name
+		}
+		errMsg := err.Error()
+		_ = s.db.RecordActivityLog(c.Request.Context(), db.ActivityLogEntry{
+			EventType:   "playback_error",
+			UserID:      uid,
+			Username:    uname,
+			ProfileID:   pid,
+			ProfileName: pname,
+			MovieID:     &id,
+			MovieTitle:  s.resolveMovieTitle(c.Request.Context(), id),
+			MediaFileID: &activeMF.ID,
+			UserAgent:   ptrOrNil(ua),
+			IPAddress:   ptrOrNil(ip),
+			Details:     &errMsg,
+		})
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error: fmt.Sprintf("Failed to start playback session: %v", err),
 		})

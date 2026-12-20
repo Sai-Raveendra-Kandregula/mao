@@ -760,22 +760,31 @@ func (d *DB) SaveWatchProgress(
 
 	if reuseSession {
 		mergedCompleted := prevCompleted || completed
+		watchedDelta := 0
+		if d := positionSeconds - prevPos; d > 0 && d <= 60 {
+			watchedDelta = d
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE watch_history
 			SET media_file_id = coalesce(?, media_file_id),
 			    position_seconds = ?,
 			    duration_seconds = ?,
+			    watched_seconds = watched_seconds + ?,
 			    completed = ?,
 			    last_watched_at = CURRENT_TIMESTAMP
 			WHERE id = ?
-		`, mediaFileID, positionSeconds, durationSeconds, mergedCompleted, prevID); err != nil {
+		`, mediaFileID, positionSeconds, durationSeconds, watchedDelta, mergedCompleted, prevID); err != nil {
 			return err
 		}
 	} else {
+		initialWatched := 0
+		if positionSeconds > 0 && positionSeconds <= 60 {
+			initialWatched = positionSeconds
+		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO watch_history (profile_id, movie_id, media_file_id, position_seconds, duration_seconds, completed)
-			VALUES (?, ?, ?, ?, ?, ?)
-		`, profileID, movieID, mediaFileID, positionSeconds, durationSeconds, completed); err != nil {
+			INSERT INTO watch_history (profile_id, movie_id, media_file_id, position_seconds, duration_seconds, watched_seconds, completed)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, profileID, movieID, mediaFileID, positionSeconds, durationSeconds, initialWatched, completed); err != nil {
 			return err
 		}
 	}

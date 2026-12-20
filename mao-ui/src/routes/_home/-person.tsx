@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import { Calendar, Film, MapPin, User } from 'lucide-react'
 import { cn } from 'cn'
 import { OverlayContainer } from '#components/mao/overlay-container'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleGrid } from '#components/mao/title-grid'
 import {
@@ -53,6 +54,7 @@ export function PersonPreview() {
             },
         }
     )
+    useDocumentTitle(person?.name || 'Person')
 
     const queryParams = useMemo(
         () => ({

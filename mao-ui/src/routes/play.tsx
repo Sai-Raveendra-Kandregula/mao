@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate, type ErrorComponentProps } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useHeaderContext } from '../context/header'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useAuth } from '../context/auth'
 import { useUpdateWatchProgress } from '../api/generated/hooks/useUpdateWatchProgress'
@@ -94,6 +95,7 @@ function RouteComponent() {
       },
     },
   )
+  useDocumentTitle(movieInfo.data?.title ? `Playing ${movieInfo.data.title}` : 'Player')
 
   const navigate = useNavigate({ from: Route.fullPath })
 
@@ -278,6 +280,42 @@ function RouteComponent() {
   const mediaFiles = movieInfo.data?.media_files || []
   const activeMediaFile = (playbackSession?.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
   const selectedMediaId = activeMediaFile?.id || playbackSession?.media_file_id || search.mediaId
+  const selectedMediaIdRef = useRef(selectedMediaId)
+  selectedMediaIdRef.current = selectedMediaId
+
+  const hasLoggedStartRef = useRef(false)
+  const hasLoggedStopRef = useRef(false)
+  const tokenRef = useRef(token)
+  tokenRef.current = token
+
+  const sendPlaybackActivity = useCallback(
+    (
+      eventType: 'started_playing' | 'stopped_playing' | 'playback_error',
+      details?: string,
+      keepalive = false
+    ) => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+        if (tokenRef.current) {
+          headers.Authorization = `Bearer ${tokenRef.current}`
+        }
+        void fetch('/api/activity/events', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            event_type: eventType,
+            movie_id: search.title_id,
+            media_file_id: selectedMediaIdRef.current ?? null,
+            details: details ?? null,
+          }),
+          keepalive,
+        }).catch(() => {})
+      } catch {
+        // Ignore telemetry errors
+      }
+    },
+    [search.title_id]
+  )
 
   const selectedAudioTrackId = playbackSession?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
 
@@ -755,6 +793,7 @@ function RouteComponent() {
             message: 'The audio or video codec in this media stream is not supported by your browser or device.',
             details: data.details,
           })
+          sendPlaybackActivity('playback_error', `HLS ${data.type}: ${data.details}`)
           return
         }
 
@@ -772,6 +811,7 @@ function RouteComponent() {
                 message: 'An unrecoverable error occurred while streaming this media.',
                 details: data.details,
               })
+              sendPlaybackActivity('playback_error', `HLS ${data.type}: ${data.details}`)
               if (isSeekingRef.current) {
                 isSeekingRef.current = false
                 setIsSeeking(false)
@@ -1382,6 +1422,14 @@ function RouteComponent() {
         hlsRef.current = null
       }
       const sid = streamIdRef.current
+      if (hasLoggedStartRef.current && !hasLoggedStopRef.current) {
+        hasLoggedStopRef.current = true
+        sendPlaybackActivity(
+          'stopped_playing',
+          `Stopped at ${formatTime(currentMovieTimeRef.current)}`,
+          true
+        )
+      }
       if (stopHlsTimer) {
         clearTimeout(stopHlsTimer)
       }
@@ -1687,6 +1735,12 @@ function RouteComponent() {
               message,
               details: `Error Code ${err.code}: ${err.message || 'Format not supported'}`,
             })
+            if (err.code !== MediaError.MEDIA_ERR_NETWORK) {
+              sendPlaybackActivity(
+                'playback_error',
+                `Error Code ${err.code}: ${err.message || message}`
+              )
+            }
           }
         }}
         onPlay={() => setIsPlaying(true)}
@@ -1734,6 +1788,11 @@ function RouteComponent() {
           setIsPlaying(true)
           setIsBuffering(false)
           setIsPlaybackRunning(true)
+          if (!hasLoggedStartRef.current) {
+            hasLoggedStartRef.current = true
+            hasLoggedStopRef.current = false
+            sendPlaybackActivity('started_playing')
+          }
           if (isSeekingRef.current) {
             isSeekingRef.current = false
             setIsSeeking(false)
@@ -1782,6 +1841,10 @@ function RouteComponent() {
           const finalPos = Math.max(currentMovieTimeRef.current, videoPos, duration || 0)
           if (finalPos > 0) {
             currentMovieTimeRef.current = finalPos
+          }
+          if (hasLoggedStartRef.current && !hasLoggedStopRef.current) {
+            hasLoggedStopRef.current = true
+            sendPlaybackActivity('stopped_playing', 'Completed playback', true)
           }
           if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => { })

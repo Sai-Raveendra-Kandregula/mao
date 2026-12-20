@@ -213,6 +213,24 @@ func migrate(db *sql.DB) error {
 	FROM watch_progress
 	WHERE NOT EXISTS (SELECT 1 FROM watch_history);
 
+	CREATE TABLE IF NOT EXISTS activity_logs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		event_type TEXT NOT NULL,
+		user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+		username TEXT,
+		profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+		profile_name TEXT,
+		movie_id INTEGER REFERENCES movies(id) ON DELETE SET NULL,
+		movie_title TEXT,
+		media_file_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+		user_agent TEXT,
+		ip_address TEXT,
+		details TEXT,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_activity_logs_created_at ON activity_logs(created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_activity_logs_event_type ON activity_logs(event_type, created_at DESC);
+
 	CREATE TABLE IF NOT EXISTS movie_people (
 		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
 		person_id INTEGER NOT NULL,
@@ -264,6 +282,18 @@ func migrate(db *sql.DB) error {
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN hdr_tags_json TEXT;")
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN video_codec_norm TEXT;")
 	_, _ = db.Exec("ALTER TABLE profiles ADD COLUMN subtitle_prefs_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE watch_history ADD COLUMN watched_seconds INTEGER NOT NULL DEFAULT 0;")
+	_, _ = db.Exec(`
+		UPDATE watch_history
+		SET watched_seconds = CASE
+			WHEN julianday(last_watched_at) > julianday(started_at) THEN
+				MIN(CASE WHEN duration_seconds > 0 THEN duration_seconds ELSE position_seconds END,
+					MAX(0, CAST((julianday(last_watched_at) - julianday(started_at)) * 86400 AS INTEGER)))
+			ELSE MAX(0, position_seconds)
+		END
+		WHERE watched_seconds = 0
+		  AND NOT EXISTS (SELECT 1 FROM watch_history WHERE watched_seconds > 0);
+	`)
 	return nil
 }
 
