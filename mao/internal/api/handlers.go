@@ -636,6 +636,89 @@ func (s *Server) GetRecommendedMovies(c *gin.Context, params GetRecommendedMovie
 	})
 }
 
+func (s *Server) GetSimilarMovies(c *gin.Context, id int, params GetSimilarMoviesParams) {
+	profile := GetCurrentProfile(c)
+	profileID := 0
+	if profile != nil {
+		profileID = profile.ID
+	}
+
+	limit := 12
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+		if limit > 30 {
+			limit = 30
+		}
+	}
+
+	rows, err := recommendations.RecommendSimilarMovies(c.Request.Context(), s.db, profileID, id, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to compute similar movies",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	movies := make([]MovieSummary, 0, len(rows))
+	for _, r := range rows {
+		movies = append(movies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+
+	c.JSON(http.StatusOK, SimilarMoviesResponse{
+		Movies: movies,
+	})
+}
+
+func (s *Server) SetMovieReaction(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	var req SetMovieReactionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Invalid reaction payload", Details: ptr(err.Error())})
+		return
+	}
+
+	reactionStr := string(req.Reaction)
+	if !db.IsValidMovieReaction(reactionStr) {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Reaction must be dislike, like, or love"})
+		return
+	}
+
+	if err := s.db.SetProfileMovieReaction(c.Request.Context(), profile.ID, id, reactionStr); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save movie reaction", Details: ptr(err.Error())})
+		return
+	}
+
+	reactionVal := MovieReaction(reactionStr)
+	c.JSON(http.StatusOK, MovieReactionResponse{
+		MovieId:  id,
+		Reaction: &reactionVal,
+	})
+}
+
+func (s *Server) DeleteMovieReaction(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	if err := s.db.DeleteProfileMovieReaction(c.Request.Context(), profile.ID, id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to clear movie reaction", Details: ptr(err.Error())})
+		return
+	}
+
+	c.JSON(http.StatusOK, MovieReactionResponse{
+		MovieId:  id,
+		Reaction: nil,
+	})
+}
+
 func (s *Server) GetMovieById(c *gin.Context, id int) {
 	rawBytes, err := s.db.GetMovieRaw(c.Request.Context(), id)
 	if err != nil {
@@ -706,6 +789,10 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 				Completed:       wp.Completed,
 				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
 			}
+		}
+		if reaction, err := s.db.GetProfileMovieReaction(c.Request.Context(), profile.ID, id); err == nil && reaction != "" {
+			r := MovieReaction(reaction)
+			movie.UserReaction = &r
 		}
 	}
 
@@ -900,6 +987,10 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 				Completed:       wp.Completed,
 				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
 			}
+		}
+		if reaction, err := s.db.GetProfileMovieReaction(c.Request.Context(), profile.ID, id); err == nil && reaction != "" {
+			r := MovieReaction(reaction)
+			movie.UserReaction = &r
 		}
 	}
 

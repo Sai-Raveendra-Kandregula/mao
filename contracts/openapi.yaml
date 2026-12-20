@@ -470,6 +470,113 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/movies/{id}/similar:
+    get:
+      summary: Get movies similar to the specified movie
+      description: Returns profile-scoped movies similar to the specified movie, excluding disliked titles
+      operationId: getSimilarMovies
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: Maximum number of similar movies to return
+          required: false
+          schema:
+            type: integer
+            default: 12
+      responses:
+        '200':
+          description: Similar movies list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimilarMoviesResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/{id}/reaction:
+    put:
+      summary: Set profile reaction for a movie
+      description: Sets dislike, like, or love for the current profile on the specified movie
+      operationId: setMovieReaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMovieReactionRequest'
+      responses:
+        '200':
+          description: Updated movie reaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieReactionResponse'
+        '400':
+          description: Invalid reaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Clear profile reaction for a movie
+      description: Removes the current profile's reaction for the specified movie
+      operationId: deleteMovieReaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Cleared movie reaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieReactionResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/movies/{id}/sync:
     post:
       summary: Sync movie and media from TMDB
@@ -1668,6 +1775,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CollectionSummary'
+        user_reaction:
+          $ref: '#/components/schemas/MovieReaction'
+          nullable: true
 
     CollectionSummary:
       type: object
@@ -2323,6 +2433,42 @@ components:
           items:
             $ref: '#/components/schemas/MovieSummary'
         watch_again:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieSummary'
+
+    MovieReaction:
+      type: string
+      enum:
+        - dislike
+        - like
+        - love
+
+    SetMovieReactionRequest:
+      type: object
+      required:
+        - reaction
+      properties:
+        reaction:
+          $ref: '#/components/schemas/MovieReaction'
+
+    MovieReactionResponse:
+      type: object
+      required:
+        - movie_id
+      properties:
+        movie_id:
+          type: integer
+        reaction:
+          $ref: '#/components/schemas/MovieReaction'
+          nullable: true
+
+    SimilarMoviesResponse:
+      type: object
+      required:
+        - movies
+      properties:
+        movies:
           type: array
           items:
             $ref: '#/components/schemas/MovieSummary'

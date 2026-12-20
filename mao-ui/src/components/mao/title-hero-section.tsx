@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Film, InfoIcon, PlayIcon, PlusIcon, RotateCcw } from 'lucide-react'
+import { Film, Heart, InfoIcon, PlayIcon, PlusIcon, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
-import { FocusContext, SpatialNavigation, useFocusable } from '#lib/spatial-navigation'
+import { MovieReactionPicker } from '#components/mao/movie-reaction-picker'
+import { FocusContext, SpatialNavigation, setFocus, useFocusable } from '#lib/spatial-navigation'
 import { useIsWebOS } from '#lib/platform'
 import { getCachedImageUrl } from '#lib/image-cache'
 import { cn } from 'cn'
@@ -173,6 +174,42 @@ export function TitleHeroSection({
         saveLastFocusedChild: true,
         trackChildren: true,
     })
+
+    const [reactionOpen, setReactionOpen] = useState(false)
+    const reactionContainerRef = useRef<HTMLDivElement>(null)
+    const { ref: reactionPopoverRef, focusKey: reactionPopoverFocusKey } = useFocusable({
+        focusKey: 'TITLE_REACTION_POPOVER_CONTAINER',
+        focusable: reactionOpen,
+        isFocusBoundary: true,
+        trackChildren: true,
+    })
+
+    useEffect(() => {
+        setReactionOpen(false)
+    }, [movie.id])
+
+    useEffect(() => {
+        if (!reactionOpen) return
+        const handlePointerDown = (e: PointerEvent) => {
+            if (reactionContainerRef.current && !reactionContainerRef.current.contains(e.target as Node)) {
+                setReactionOpen(false)
+            }
+        }
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' || e.key === 'Backspace') {
+                e.preventDefault()
+                e.stopPropagation()
+                setReactionOpen(false)
+                setFocus('TITLE_ACTION_REACTION')
+            }
+        }
+        window.addEventListener('pointerdown', handlePointerDown)
+        window.addEventListener('keydown', handleKeyDown, true)
+        return () => {
+            window.removeEventListener('pointerdown', handlePointerDown)
+            window.removeEventListener('keydown', handleKeyDown, true)
+        }
+    }, [reactionOpen])
 
     const hasFullDetails = 'crew' in movie
     const { data: fetchedProgress, isPending: isProgressQueryLoading } = useQuery({
@@ -430,6 +467,56 @@ export function TitleHeroSection({
                                             >
                                                 <InfoIcon />
                                             </FocusingButton>
+                                            {hasFullDetails && (
+                                                <div ref={reactionContainerRef} className="relative">
+                                                    <FocusingButton
+                                                        focusKey="TITLE_ACTION_REACTION"
+                                                        onArrowPress={undefined}
+                                                        size="icon-lg"
+                                                        variant="outline"
+                                                        aria-expanded={reactionOpen}
+                                                        aria-label="Rate title"
+                                                        onClick={() => setReactionOpen((prev) => !prev)}
+                                                        blockScrollPosition="end"
+                                                    >
+                                                        {movie.user_reaction === 'dislike' ? (
+                                                            <ThumbsDown className="fill-current text-rose-400" />
+                                                        ) : movie.user_reaction === 'love' ? (
+                                                            <Heart className="fill-current text-pink-400" />
+                                                        ) : movie.user_reaction === 'like' ? (
+                                                            <ThumbsUp className="fill-current text-emerald-400" />
+                                                        ) : (
+                                                            <ThumbsUp />
+                                                        )}
+                                                    </FocusingButton>
+                                                    <AnimatePresence>
+                                                        {reactionOpen && (
+                                                            <FocusContext.Provider value={reactionPopoverFocusKey}>
+                                                                <motion.div
+                                                                    ref={reactionPopoverRef}
+                                                                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                                                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                                                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                                                                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                                                                    className="absolute bottom-full left-1/2 z-50 mb-3 -translate-x-1/2 rounded-xl border border-white/15 bg-zinc-950/95 p-2 shadow-2xl backdrop-blur-md"
+                                                                >
+                                                                    <MovieReactionPicker
+                                                                        movieId={movie.id}
+                                                                        value={movie.user_reaction ?? null}
+                                                                        compact
+                                                                        focusInitialOnMount
+                                                                        focusKeyPrefix="TITLE_REACTION_POPOVER"
+                                                                        onChange={() => {
+                                                                            setReactionOpen(false)
+                                                                            setFocus('TITLE_ACTION_REACTION')
+                                                                        }}
+                                                                    />
+                                                                </motion.div>
+                                                            </FocusContext.Provider>
+                                                        )}
+                                                    </AnimatePresence>
+                                                </div>
+                                            )}
                                         </>
                                     )}
                                     </motion.div>

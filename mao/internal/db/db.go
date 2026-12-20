@@ -264,6 +264,17 @@ func migrate(db *sql.DB) error {
 		popularity REAL DEFAULT 0,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
+
+	CREATE TABLE IF NOT EXISTS profile_movie_reactions (
+		profile_id INTEGER NOT NULL,
+		movie_id INTEGER NOT NULL,
+		reaction TEXT NOT NULL CHECK (reaction IN ('dislike', 'like', 'love')),
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (profile_id, movie_id),
+		FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE,
+		FOREIGN KEY (movie_id) REFERENCES movies(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_profile_movie_reactions_profile ON profile_movie_reactions(profile_id);
 	`
 	_, err := db.Exec(schema)
 	if err != nil {

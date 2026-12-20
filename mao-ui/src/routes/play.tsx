@@ -22,6 +22,7 @@ import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } fr
 import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
 import { AudioTrackDialog, SubtitleTrackDialog, VersionDialog } from '#components/mao/player/track-dialogs'
 import { PlayerChaptersCarousel } from '#components/mao/player/chapters-carousel'
+import { PostPlaybackOverlay } from '#components/mao/player/post-playback-overlay'
 import { formatAudioTrackLabel, formatSubtitleTrackLabel, formatTime, resolveStreamStartTime, selectForcedSubtitleTrack } from '#lib/player-formatting'
 
 const playSearchSchema = z.object({
@@ -100,6 +101,7 @@ function RouteComponent() {
   const navigate = useNavigate({ from: Route.fullPath })
 
   const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse | null>(null)
+  const [showPostPlayback, setShowPostPlayback] = useState(false)
   const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
   const [streamStartTime, setStreamStartTime] = useState<number>(0)
 
@@ -583,6 +585,19 @@ function RouteComponent() {
     }
   }, [navigate, search.title_id, search.fromTrigger])
 
+  const replaceWithTitlePreview = useCallback(() => {
+    markNavigatingBack()
+    const from = search.fromTrigger || ''
+    navigate({
+      to: '/',
+      replace: true,
+      search: {
+        title_id: search.title_id,
+        ...(from ? { fromTrigger: from } : {}),
+      },
+    })
+  }, [navigate, search.title_id, search.fromTrigger])
+
   const ignoreActivityUntilRef = useRef(0)
 
   const toggleFullscreen = (suppressOverlay = false) => {
@@ -1016,6 +1031,7 @@ function RouteComponent() {
   // Norigin Spatial Navigation setup for TV Mode
   const { ref: playerFocusRef, focusKey: playerFocusKey } = useFocusable({
     focusKey: 'PLAYER_ROOT',
+    focusable: !showPostPlayback,
     isFocusBoundary: true,
     saveLastFocusedChild: false,
     trackChildren: true,
@@ -1553,6 +1569,7 @@ function RouteComponent() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (showPostPlayback) return
       const keyCode = e.keyCode
 
       if (playbackError) {
@@ -1697,7 +1714,7 @@ function RouteComponent() {
       window.removeEventListener('mao:player-back', handlePlayerBack)
       window.removeEventListener('keydown', handleKeyDown, true)
     }
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, chaptersCarouselOpen, closeChaptersCarousel])
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, chaptersCarouselOpen, closeChaptersCarousel])
 
   return (
     <div
@@ -1841,6 +1858,7 @@ function RouteComponent() {
           const finalPos = Math.max(currentMovieTimeRef.current, videoPos, duration || 0)
           if (finalPos > 0) {
             currentMovieTimeRef.current = finalPos
+            reportProgressRef.current?.(finalPos, true)
           }
           if (hasLoggedStartRef.current && !hasLoggedStopRef.current) {
             hasLoggedStopRef.current = true
@@ -1849,7 +1867,7 @@ function RouteComponent() {
           if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => { })
           }
-          handleBack()
+          setShowPostPlayback(true)
         }}
       />
 
@@ -2248,6 +2266,25 @@ function RouteComponent() {
           onBack={handleBack}
         />
       )}
+
+      <PostPlaybackOverlay
+        open={showPostPlayback}
+        movieId={search.title_id}
+        movieTitle={movieInfo.data?.title || ''}
+        backdropUrl={movieInfo.data?.images?.backdrop_url}
+        initialReaction={movieInfo.data?.user_reaction ?? null}
+        onExitToTitle={replaceWithTitlePreview}
+        onSelectSuggestion={(movie) => {
+          markNavigatingBack()
+          navigate({
+            to: '/',
+            replace: true,
+            search: {
+              title_id: movie.id,
+            },
+          })
+        }}
+      />
     </div>
   )
 }

@@ -9,6 +9,7 @@ import type { CrewMember } from './CrewMember'
 import type { Genre } from './Genre'
 import type { MediaFileItem } from './MediaFileItem'
 import type { MovieImages } from './MovieImages'
+import type { MovieReactionKey } from './MovieReaction'
 import type { WatchProgressItem } from './WatchProgressItem'
 
 export type MovieDetails = {
@@ -54,4 +55,5 @@ export type MovieDetails = {
   stream_url?: string | null;
   media_files?: MediaFileItem[];
   collections?: CollectionSummary[];
+  user_reaction?: MovieReactionKey | (null | null);
 };
