@@ -108,13 +108,13 @@ export const CollectionMoviesRow = memo(function CollectionMoviesRow({
 
     return (
         <div className="mb-12">
-            <div className="mb-4 flex items-center gap-2.5">
+            <div className="mb-4 flex items-center gap-2.5 px-8 lg:px-16">
                 <Layers className="size-5 text-zinc-400" />
                 <h2 className="text-2xl font-bold tracking-tight text-white">More from the {detail.name}</h2>
             </div>
             <MaoCarousel
                 id={`COLLECTION_ROW_${collectionId}`}
-                windowClassName='w-full'
+                windowClassName='w-full mx-0 px-8 lg:px-16'
             >
                 {movies.map((movie, idx) => (
                     <MovieItem key={movie.id} movie={movie} index={idx} from={fromTrigger} />

@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { SubtitlePreferences } from './SubtitlePreferences'
+
 export type UpdateProfileRequest = {
   name?: string | null;
   avatar_color?: string | null;
@@ -10,4 +12,5 @@ export type UpdateProfileRequest = {
   is_admin?: boolean | null;
   pin?: string | null;
   clear_pin?: boolean | null;
+  subtitle_preferences?: SubtitlePreferences | (null | null);
 };

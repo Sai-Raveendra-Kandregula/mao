@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -24,17 +25,51 @@ type User struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+type SubtitlePreferences struct {
+	Style              string   `json:"style"`
+	BgTransparency     int      `json:"bg_transparency"`
+	PreferredLanguages []string `json:"preferred_languages"`
+	PreferSDH          bool     `json:"prefer_sdh"`
+}
+
+func NormalizeSubtitlePreferences(p *SubtitlePreferences) *SubtitlePreferences {
+	if p == nil {
+		return nil
+	}
+	out := &SubtitlePreferences{
+		Style:              p.Style,
+		BgTransparency:     p.BgTransparency,
+		PreferredLanguages: p.PreferredLanguages,
+		PreferSDH:          p.PreferSDH,
+	}
+	if out.Style != "yellow_on_black" {
+		out.Style = "white_on_black"
+	}
+	if out.BgTransparency < 0 {
+		out.BgTransparency = 0
+	} else if out.BgTransparency > 100 {
+		out.BgTransparency = 100
+	} else {
+		out.BgTransparency = ((out.BgTransparency + 10) / 20) * 20
+	}
+	if out.PreferredLanguages == nil {
+		out.PreferredLanguages = []string{}
+	}
+	return out
+}
+
 type Profile struct {
-	ID              int       `json:"id"`
-	Name            string    `json:"name"`
-	AvatarColor     string    `json:"avatar_color"`
-	AvatarIcon      string    `json:"avatar_icon"`
-	AvatarImagePath *string   `json:"avatar_image_path,omitempty"`
-	IsAdmin         bool      `json:"is_admin"`
-	HasPIN          bool      `json:"has_pin"`
-	PINHash         *string   `json:"-"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              int                  `json:"id"`
+	Name            string               `json:"name"`
+	AvatarColor     string               `json:"avatar_color"`
+	AvatarIcon      string               `json:"avatar_icon"`
+	AvatarImagePath *string              `json:"avatar_image_path,omitempty"`
+	IsAdmin         bool                 `json:"is_admin"`
+	HasPIN          bool                 `json:"has_pin"`
+	PINHash         *string              `json:"-"`
+	SubtitlePrefs   *SubtitlePreferences `json:"subtitle_preferences,omitempty"`
+	CreatedAt       time.Time            `json:"created_at"`
+	UpdatedAt       time.Time            `json:"updated_at"`
 }
 
 type Session struct {
@@ -373,7 +408,7 @@ func (d *DB) ListProfiles(ctx context.Context) ([]Profile, error) {
 	rows, err := d.conn.QueryContext(ctx, `
 		SELECT id, name, avatar_color, avatar_icon, avatar_image_path, is_admin,
 		       (pin_hash IS NOT NULL AND pin_hash != '') AS has_pin,
-		       created_at, updated_at
+		       subtitle_prefs_json, created_at, updated_at
 		FROM profiles ORDER BY id ASC
 	`)
 	if err != nil {
@@ -384,12 +419,19 @@ func (d *DB) ListProfiles(ctx context.Context) ([]Profile, error) {
 	var profiles []Profile
 	for rows.Next() {
 		var p Profile
+		var subPrefsJSON sql.NullString
 		var createdAt, updatedAt string
 		if err := rows.Scan(
 			&p.ID, &p.Name, &p.AvatarColor, &p.AvatarIcon, &p.AvatarImagePath,
-			&p.IsAdmin, &p.HasPIN, &createdAt, &updatedAt,
+			&p.IsAdmin, &p.HasPIN, &subPrefsJSON, &createdAt, &updatedAt,
 		); err != nil {
 			return nil, err
+		}
+		if subPrefsJSON.Valid && subPrefsJSON.String != "" {
+			var sp SubtitlePreferences
+			if json.Unmarshal([]byte(subPrefsJSON.String), &sp) == nil {
+				p.SubtitlePrefs = NormalizeSubtitlePreferences(&sp)
+			}
 		}
 		p.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 		p.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
@@ -403,21 +445,28 @@ func (d *DB) GetProfileByID(ctx context.Context, id int) (*Profile, error) {
 	row := d.conn.QueryRowContext(ctx, `
 		SELECT id, name, avatar_color, avatar_icon, avatar_image_path, is_admin,
 		       pin_hash, (pin_hash IS NOT NULL AND pin_hash != '') AS has_pin,
-		       created_at, updated_at
+		       subtitle_prefs_json, created_at, updated_at
 		FROM profiles WHERE id = ?
 	`, id)
 
 	var p Profile
+	var subPrefsJSON sql.NullString
 	var createdAt, updatedAt string
 	err := row.Scan(
 		&p.ID, &p.Name, &p.AvatarColor, &p.AvatarIcon, &p.AvatarImagePath,
-		&p.IsAdmin, &p.PINHash, &p.HasPIN, &createdAt, &updatedAt,
+		&p.IsAdmin, &p.PINHash, &p.HasPIN, &subPrefsJSON, &createdAt, &updatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if subPrefsJSON.Valid && subPrefsJSON.String != "" {
+		var sp SubtitlePreferences
+		if json.Unmarshal([]byte(subPrefsJSON.String), &sp) == nil {
+			p.SubtitlePrefs = NormalizeSubtitlePreferences(&sp)
+		}
 	}
 	p.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	p.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
@@ -475,6 +524,7 @@ func (d *DB) UpdateProfile(
 	isAdmin *bool,
 	pinHash *string,
 	clearPIN bool,
+	subtitlePrefs *SubtitlePreferences,
 ) error {
 	p, err := d.GetProfileByID(ctx, id)
 	if err != nil {
@@ -504,11 +554,23 @@ func (d *DB) UpdateProfile(
 		targetPIN = pinHash
 	}
 
+	targetPrefs := p.SubtitlePrefs
+	if subtitlePrefs != nil {
+		targetPrefs = NormalizeSubtitlePreferences(subtitlePrefs)
+	}
+	var targetPrefsJSON *string
+	if targetPrefs != nil {
+		if b, mErr := json.Marshal(targetPrefs); mErr == nil {
+			s := string(b)
+			targetPrefsJSON = &s
+		}
+	}
+
 	_, err = d.conn.ExecContext(ctx, `
 		UPDATE profiles
-		SET name = ?, avatar_color = ?, avatar_icon = ?, is_admin = ?, pin_hash = ?, updated_at = CURRENT_TIMESTAMP
+		SET name = ?, avatar_color = ?, avatar_icon = ?, is_admin = ?, pin_hash = ?, subtitle_prefs_json = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
-	`, targetName, targetColor, targetIcon, targetAdmin, targetPIN, id)
+	`, targetName, targetColor, targetIcon, targetAdmin, targetPIN, targetPrefsJSON, id)
 	return err
 }
 
@@ -548,7 +610,7 @@ func (d *DB) GetSession(ctx context.Context, token string) (*Session, *User, *Pr
 	row := d.conn.QueryRowContext(ctx, `
 		SELECT s.id, s.user_id, s.profile_id, s.device_name, s.device_type, s.ip_address, s.expires_at, s.created_at,
 		       u.id, u.username, u.is_admin,
-		       p.id, p.name, p.avatar_color, p.avatar_icon, p.is_admin, (p.pin_hash IS NOT NULL AND p.pin_hash != '')
+		       p.id, p.name, p.avatar_color, p.avatar_icon, p.is_admin, (p.pin_hash IS NOT NULL AND p.pin_hash != ''), p.subtitle_prefs_json
 		FROM sessions s
 		JOIN users u ON s.user_id = u.id
 		LEFT JOIN profiles p ON s.profile_id = p.id
@@ -559,13 +621,13 @@ func (d *DB) GetSession(ctx context.Context, token string) (*Session, *User, *Pr
 	var u User
 	var expiresAt, createdAt string
 	var pID sql.NullInt64
-	var pName, pColor, pIcon sql.NullString
+	var pName, pColor, pIcon, pSubPrefsJSON sql.NullString
 	var pIsAdmin, pHasPIN sql.NullBool
 
 	err := row.Scan(
 		&s.ID, &s.UserID, &s.ProfileID, &s.DeviceName, &s.DeviceType, &s.IPAddress, &expiresAt, &createdAt,
 		&u.ID, &u.Username, &u.IsAdmin,
-		&pID, &pName, &pColor, &pIcon, &pIsAdmin, &pHasPIN,
+		&pID, &pName, &pColor, &pIcon, &pIsAdmin, &pHasPIN, &pSubPrefsJSON,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil, nil, ErrNotFound
@@ -585,13 +647,21 @@ func (d *DB) GetSession(ctx context.Context, token string) (*Session, *User, *Pr
 
 	var activeProfile *Profile
 	if pID.Valid {
+		var subPrefs *SubtitlePreferences
+		if pSubPrefsJSON.Valid && pSubPrefsJSON.String != "" {
+			var sp SubtitlePreferences
+			if json.Unmarshal([]byte(pSubPrefsJSON.String), &sp) == nil {
+				subPrefs = NormalizeSubtitlePreferences(&sp)
+			}
+		}
 		activeProfile = &Profile{
-			ID:          int(pID.Int64),
-			Name:        pName.String,
-			AvatarColor: pColor.String,
-			AvatarIcon:  pIcon.String,
-			IsAdmin:     pIsAdmin.Bool,
-			HasPIN:      pHasPIN.Bool,
+			ID:            int(pID.Int64),
+			Name:          pName.String,
+			AvatarColor:   pColor.String,
+			AvatarIcon:    pIcon.String,
+			IsAdmin:       pIsAdmin.Bool,
+			HasPIN:        pHasPIN.Bool,
+			SubtitlePrefs: subPrefs,
 		}
 	}
 
@@ -690,22 +760,31 @@ func (d *DB) SaveWatchProgress(
 
 	if reuseSession {
 		mergedCompleted := prevCompleted || completed
+		watchedDelta := 0
+		if d := positionSeconds - prevPos; d > 0 && d <= 60 {
+			watchedDelta = d
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE watch_history
 			SET media_file_id = coalesce(?, media_file_id),
 			    position_seconds = ?,
 			    duration_seconds = ?,
+			    watched_seconds = watched_seconds + ?,
 			    completed = ?,
 			    last_watched_at = CURRENT_TIMESTAMP
 			WHERE id = ?
-		`, mediaFileID, positionSeconds, durationSeconds, mergedCompleted, prevID); err != nil {
+		`, mediaFileID, positionSeconds, durationSeconds, watchedDelta, mergedCompleted, prevID); err != nil {
 			return err
 		}
 	} else {
+		initialWatched := 0
+		if positionSeconds > 0 && positionSeconds <= 60 {
+			initialWatched = positionSeconds
+		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO watch_history (profile_id, movie_id, media_file_id, position_seconds, duration_seconds, completed)
-			VALUES (?, ?, ?, ?, ?, ?)
-		`, profileID, movieID, mediaFileID, positionSeconds, durationSeconds, completed); err != nil {
+			INSERT INTO watch_history (profile_id, movie_id, media_file_id, position_seconds, duration_seconds, watched_seconds, completed)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, profileID, movieID, mediaFileID, positionSeconds, durationSeconds, initialWatched, completed); err != nil {
 			return err
 		}
 	}

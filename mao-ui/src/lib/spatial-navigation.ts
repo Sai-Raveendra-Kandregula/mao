@@ -203,8 +203,13 @@ export function initSpatialNavigation(): () => void {
 
       const currentPath = (window.location.pathname || router.state.location?.pathname || '/').replace(/\/+$/, '') || '/'
 
-      // In video player (/play), navigate back to parent title details page preserving title_id and fromTrigger
+      // In video player (/play), let player dismiss sub-overlays (e.g. chapters carousel) before exiting
       if (currentPath.endsWith('/play')) {
+        const backEvent = new CustomEvent('mao:player-back', { cancelable: true })
+        window.dispatchEvent(backEvent)
+        if (backEvent.defaultPrevented) {
+          return
+        }
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {})
           return

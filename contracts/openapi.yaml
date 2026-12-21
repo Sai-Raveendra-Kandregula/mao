@@ -42,6 +42,27 @@ paths:
         '404':
           description: Collection not found
 
+  /api/people/{id}:
+    get:
+      summary: Get person details
+      description: Returns brief biographical info and profile image for a cast or crew member
+      operationId: getPersonById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Person details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetail'
+        '404':
+          description: Person not found
+
   /api/genres:
     get:
       summary: List all distinct movie genres
@@ -110,6 +131,12 @@ paths:
             type: array
             items:
               type: string
+        - name: person_id
+          in: query
+          description: Filter by cast or crew person ID
+          required: false
+          schema:
+            type: integer
         - name: has_chapters
           in: query
           description: Filter by whether the title has chapters
@@ -290,6 +317,11 @@ paths:
             type: array
             items:
               type: string
+        - name: person_id
+          in: query
+          required: false
+          schema:
+            type: integer
       responses:
         '200':
           description: Total matching movie count
@@ -427,6 +459,215 @@ paths:
                 $ref: '#/components/schemas/MovieDetails'
         '404':
           description: Movie not found locally
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/{id}/similar:
+    get:
+      summary: Get movies similar to the specified movie
+      description: Returns profile-scoped movies similar to the specified movie, excluding disliked titles
+      operationId: getSimilarMovies
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: Maximum number of similar movies to return
+          required: false
+          schema:
+            type: integer
+            default: 12
+      responses:
+        '200':
+          description: Similar movies list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimilarMoviesResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/{id}/reaction:
+    put:
+      summary: Set profile reaction for a movie
+      description: Sets dislike, like, or love for the current profile on the specified movie
+      operationId: setMovieReaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMovieReactionRequest'
+      responses:
+        '200':
+          description: Updated movie reaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieReactionResponse'
+        '400':
+          description: Invalid reaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Clear profile reaction for a movie
+      description: Removes the current profile's reaction for the specified movie
+      operationId: deleteMovieReaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Cleared movie reaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieReactionResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/watchlist:
+    get:
+      summary: Get profile watchlist
+      description: Returns movies saved to the active profile's watchlist
+      operationId: getWatchlist
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of items to return
+          required: false
+          schema:
+            type: integer
+            default: 25
+        - name: offset
+          in: query
+          description: Pagination offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Profile watchlist movies
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/{id}/watchlist:
+    put:
+      summary: Add movie to profile watchlist
+      description: Adds the specified movie to the active profile's watchlist
+      operationId: addMovieToWatchlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watchlist status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistStatusResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Remove movie from profile watchlist
+      description: Removes the specified movie from the active profile's watchlist
+      operationId: removeMovieFromWatchlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watchlist status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistStatusResponse'
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -1338,6 +1579,68 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/activity:
+    get:
+      summary: Get Mao-level playback stats and user activity logs
+      operationId: getActivity
+      parameters:
+        - name: event_type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ActivityEventType'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Activity overview with title playback stats and user logs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityOverviewResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/activity/events:
+    post:
+      summary: Record a client playback activity event
+      operationId: recordActivityEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordActivityEventRequest'
+      responses:
+        '204':
+          description: Event recorded
+        '400':
+          description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   schemas:
     MovieImages:
@@ -1399,6 +1702,10 @@ components:
           type: string
           nullable: true
           example: "/images/cast/819.jpg"
+        popularity:
+          type: number
+          format: float
+          nullable: true
 
     CrewMember:
       type: object
@@ -1424,6 +1731,43 @@ components:
           type: string
           nullable: true
           example: "/images/crew/7467.jpg"
+        popularity:
+          type: number
+          format: float
+          nullable: true
+
+    PersonDetail:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        biography:
+          type: string
+          nullable: true
+        birthday:
+          type: string
+          nullable: true
+        deathday:
+          type: string
+          nullable: true
+        place_of_birth:
+          type: string
+          nullable: true
+        known_for_department:
+          type: string
+          nullable: true
+        profile_url:
+          type: string
+          nullable: true
+        popularity:
+          type: number
+          format: float
+          nullable: true
 
     MovieSummary:
       type: object
@@ -1533,6 +1877,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CollectionSummary'
+        user_reaction:
+          $ref: '#/components/schemas/MovieReaction'
+          nullable: true
+        in_watchlist:
+          type: boolean
 
     CollectionSummary:
       type: object
@@ -2087,6 +2436,31 @@ components:
         created_at:
           type: string
           nullable: true
+        subtitle_preferences:
+          $ref: '#/components/schemas/SubtitlePreferences'
+          nullable: true
+
+    SubtitlePreferences:
+      type: object
+      properties:
+        style:
+          type: string
+          enum:
+            - white_on_black
+            - yellow_on_black
+          default: white_on_black
+        bg_transparency:
+          type: integer
+          minimum: 0
+          maximum: 100
+          default: 20
+        preferred_languages:
+          type: array
+          items:
+            type: string
+        prefer_sdh:
+          type: boolean
+          default: false
 
     CreateProfileRequest:
       type: object
@@ -2129,6 +2503,9 @@ components:
         clear_pin:
           type: boolean
           nullable: true
+        subtitle_preferences:
+          $ref: '#/components/schemas/SubtitlePreferences'
+          nullable: true
 
     VerifyPINRequest:
       type: object
@@ -2160,6 +2537,63 @@ components:
           items:
             $ref: '#/components/schemas/MovieSummary'
         watch_again:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieSummary'
+
+    MovieReaction:
+      type: string
+      enum:
+        - dislike
+        - like
+        - love
+
+    SetMovieReactionRequest:
+      type: object
+      required:
+        - reaction
+      properties:
+        reaction:
+          $ref: '#/components/schemas/MovieReaction'
+
+    MovieReactionResponse:
+      type: object
+      required:
+        - movie_id
+      properties:
+        movie_id:
+          type: integer
+        reaction:
+          $ref: '#/components/schemas/MovieReaction'
+          nullable: true
+
+    SimilarMoviesResponse:
+      type: object
+      required:
+        - movies
+      properties:
+        movies:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieSummary'
+
+    WatchlistStatusResponse:
+      type: object
+      required:
+        - movie_id
+        - in_watchlist
+      properties:
+        movie_id:
+          type: integer
+        in_watchlist:
+          type: boolean
+
+    WatchlistResponse:
+      type: object
+      required:
+        - movies
+      properties:
+        movies:
           type: array
           items:
             $ref: '#/components/schemas/MovieSummary'
@@ -2364,8 +2798,14 @@ components:
         start_seconds:
           type: number
           format: float
-          description: Starting playback timestamp in seconds
+          description: Requested starting playback timestamp in seconds
           example: 120.0
+        actual_start_seconds:
+          type: number
+          format: float
+          nullable: true
+          description: Actual stream start timestamp in seconds (adjusted for keyframe seek alignment)
+          example: 117.42
         duration_seconds:
           type: number
           format: float
@@ -2523,3 +2963,145 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/HomeSection'
+
+    ActivityEventType:
+      type: string
+      enum:
+        - logged_in
+        - started_playing
+        - stopped_playing
+        - playback_error
+
+    RecordActivityEventRequest:
+      type: object
+      required:
+        - event_type
+      properties:
+        event_type:
+          $ref: '#/components/schemas/ActivityEventType'
+        movie_id:
+          type: integer
+          nullable: true
+        media_file_id:
+          type: integer
+          nullable: true
+        details:
+          type: string
+          nullable: true
+
+    ActivitySummary:
+      type: object
+      required:
+        - total_plays
+        - completed_plays
+        - total_watch_seconds
+        - unique_titles
+        - error_count
+      properties:
+        total_plays:
+          type: integer
+        completed_plays:
+          type: integer
+        total_watch_seconds:
+          type: integer
+        unique_titles:
+          type: integer
+        error_count:
+          type: integer
+
+    TitlePlaybackStat:
+      type: object
+      required:
+        - movie_id
+        - title
+        - play_count
+        - completed_count
+        - total_watch_seconds
+        - error_count
+      properties:
+        movie_id:
+          type: integer
+        title:
+          type: string
+        poster_url:
+          type: string
+          nullable: true
+        release_year:
+          type: integer
+          nullable: true
+        play_count:
+          type: integer
+        completed_count:
+          type: integer
+        total_watch_seconds:
+          type: integer
+        error_count:
+          type: integer
+        last_played_at:
+          type: string
+          nullable: true
+
+    ActivityLogItem:
+      type: object
+      required:
+        - id
+        - event_type
+        - created_at
+      properties:
+        id:
+          type: integer
+        event_type:
+          $ref: '#/components/schemas/ActivityEventType'
+        user_id:
+          type: integer
+          nullable: true
+        username:
+          type: string
+          nullable: true
+        profile_id:
+          type: integer
+          nullable: true
+        profile_name:
+          type: string
+          nullable: true
+        movie_id:
+          type: integer
+          nullable: true
+        movie_title:
+          type: string
+          nullable: true
+        media_file_id:
+          type: integer
+          nullable: true
+        user_agent:
+          type: string
+          nullable: true
+        ip_address:
+          type: string
+          nullable: true
+        details:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+
+    ActivityOverviewResponse:
+      type: object
+      required:
+        - summary
+        - title_stats
+        - logs
+        - total_logs
+      properties:
+        summary:
+          $ref: '#/components/schemas/ActivitySummary'
+        title_stats:
+          type: array
+          items:
+            $ref: '#/components/schemas/TitlePlaybackStat'
+        logs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActivityLogItem'
+        total_logs:
+          type: integer

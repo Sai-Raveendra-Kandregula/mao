@@ -25,6 +25,7 @@ type MediaFilterMeta struct {
 type MovieFilterParams struct {
 	Query             string
 	Genres            []string
+	PersonID          *int
 	HasChapters       *bool
 	HasSubs           *bool
 	MultiAudio        *bool
@@ -221,6 +222,11 @@ func buildMovieFilterWhere(params MovieFilterParams) (string, []interface{}) {
 		))
 	}
 
+	if params.PersonID != nil {
+		conditions = append(conditions, "EXISTS (SELECT 1 FROM movie_people mp WHERE mp.movie_id = movies.id AND mp.person_id = ?)")
+		args = append(args, *params.PersonID)
+	}
+
 	if params.HasChapters != nil {
 		if *params.HasChapters {
 			conditions = append(conditions, "EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND mf.has_chapters = 1)")
@@ -266,10 +272,10 @@ func buildMovieFilterWhere(params MovieFilterParams) (string, []interface{}) {
 		for i, c := range params.Containers {
 			placeholders[i] = "?"
 			ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c)), ".")
-			args = append(args, "."+ext)
+			args = append(args, ext)
 		}
 		conditions = append(conditions, fmt.Sprintf(
-			"EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND LOWER(mf.extension) IN (%s))",
+			"EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND LOWER(LTRIM(mf.extension, '.')) IN (%s))",
 			strings.Join(placeholders, ", "),
 		))
 	}

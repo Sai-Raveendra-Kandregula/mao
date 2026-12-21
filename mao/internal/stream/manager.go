@@ -30,9 +30,10 @@ type Session struct {
 	AudioTrackID    *int
 	SubtitleTrackID *int
 	FilePath        string
-	AudioIndex      int
-	StartSeconds    float64
-	DurationSeconds float64
+	AudioIndex         int
+	StartSeconds       float64
+	ActualStartSeconds float64
+	DurationSeconds    float64
 	VideoCodec      string
 	Plan            TranscodePlan
 	Dir             string
@@ -51,10 +52,14 @@ type ProgressCallback func(ctx context.Context, profileID, movieID, mediaFileID 
 
 // Manager manages active HLS streaming sessions and subtitle extractions.
 type Manager struct {
-	sessions   map[string]*Session
-	mu         sync.Mutex
-	baseDir    string
-	progressCb ProgressCallback
+	sessions    map[string]*Session
+	mu          sync.Mutex
+	baseDir     string
+	vttDir      string
+	vttMu       sync.Mutex
+	vttLocks    map[string]*sync.Mutex
+	vttInflight map[string]bool
+	progressCb  ProgressCallback
 }
 
 func (m *Manager) SetProgressCallback(cb ProgressCallback) {
@@ -66,11 +71,16 @@ func (m *Manager) SetProgressCallback(cb ProgressCallback) {
 // NewManager creates a new stream manager and starts the background cleanup task.
 func NewManager() *Manager {
 	baseDir := filepath.Join(os.TempDir(), "mao-hls")
+	vttDir := filepath.Join(baseDir, "vtt")
 	_ = os.MkdirAll(baseDir, 0755)
+	_ = os.MkdirAll(vttDir, 0755)
 
 	m := &Manager{
-		sessions: make(map[string]*Session),
-		baseDir:  baseDir,
+		sessions:    make(map[string]*Session),
+		baseDir:     baseDir,
+		vttDir:      vttDir,
+		vttLocks:    make(map[string]*sync.Mutex),
+		vttInflight: make(map[string]bool),
 	}
 
 	go m.cleanupLoop()
@@ -142,48 +152,75 @@ func (m *Manager) GetOrCreateSession(
 	ctx, cancel := context.WithCancel(context.Background())
 
 	session := &Session{
-		ID:              sessionID,
-		ClientKey:       clientKey,
-		MediaFileID:     mediaFileID,
-		MovieID:         movieID,
-		ProfileID:       profileID,
-		AudioTrackID:    audioTrackID,
-		SubtitleTrackID: subTrackID,
-		FilePath:        filePath,
-		AudioIndex:      audioIndex,
-		StartSeconds:    startSeconds,
-		DurationSeconds: durationSeconds,
-		VideoCodec:      videoCodec,
-		Plan:            plan,
-		Dir:             sessionDir,
-		Cancel:          cancel,
-		CreatedAt:       time.Now(),
-		LastAccess:      time.Now(),
-		LastProgress:    time.Now(),
-		Ready:           make(chan struct{}),
+		ID:                 sessionID,
+		ClientKey:          clientKey,
+		MediaFileID:        mediaFileID,
+		MovieID:            movieID,
+		ProfileID:          profileID,
+		AudioTrackID:       audioTrackID,
+		SubtitleTrackID:    subTrackID,
+		FilePath:           filePath,
+		AudioIndex:         audioIndex,
+		StartSeconds:       startSeconds,
+		ActualStartSeconds: startSeconds,
+		DurationSeconds:    durationSeconds,
+		VideoCodec:         videoCodec,
+		Plan:               plan,
+		Dir:                sessionDir,
+		Cancel:             cancel,
+		CreatedAt:          time.Now(),
+		LastAccess:         time.Now(),
+		LastProgress:       time.Now(),
+		Ready:              make(chan struct{}),
 	}
 	m.sessions[sessionID] = session
 	m.mu.Unlock()
 
+	// Probe exact keyframe PTS concurrently with FFmpeg startup so it adds zero latency
+	probeDone := make(chan struct{})
+	if startSeconds > 0 {
+		go func() {
+			defer close(probeDone)
+			probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
+			defer probeCancel()
+			actual := probeActualStartSeconds(probeCtx, filePath, startSeconds)
+			session.mu.Lock()
+			session.ActualStartSeconds = actual
+			session.mu.Unlock()
+		}()
+	} else {
+		close(probeDone)
+	}
+
 	// Launch FFmpeg
 	go m.startFfmpeg(ctx, session)
 
-	// Wait up to 5 seconds for initial HLS artifacts to be generated
+	// Wait up to 15 seconds for initial HLS artifacts to be generated
 	select {
 	case <-session.Ready:
 		if session.Err != nil {
 			return nil, session.Err
 		}
+		<-probeDone
 		return session, nil
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		// Check if initial segment exists despite timeout
+		fmp4 := plan.UseFMP4 || isMKV(filePath)
 		checkPath := filepath.Join(sessionDir, "segment_0000.ts")
-		if plan.UseFMP4 {
+		if fmp4 {
 			checkPath = filepath.Join(sessionDir, "init.mp4")
 		}
 		if fileExists(checkPath) && fileExists(filepath.Join(sessionDir, "stream.m3u8")) {
+			<-probeDone
 			return session, nil
 		}
+		cancel()
+		m.mu.Lock()
+		if cur, ok := m.sessions[sessionID]; ok && cur == session {
+			delete(m.sessions, sessionID)
+		}
+		m.mu.Unlock()
+		_ = os.RemoveAll(sessionDir)
 		return nil, fmt.Errorf("timed out waiting for HLS stream generation")
 	}
 }
@@ -221,6 +258,10 @@ func (m *Manager) StopSession(sessionID string) {
 	defer m.mu.Unlock()
 
 	if s, exists := m.sessions[sessionID]; exists {
+		if time.Since(s.CreatedAt) < 3*time.Second {
+			log.Printf("[HLS] Skipping StopSession for recently created session %s (%v old)", sessionID, time.Since(s.CreatedAt))
+			return
+		}
 		s.Cancel()
 		_ = os.RemoveAll(s.Dir)
 		delete(m.sessions, sessionID)
@@ -239,10 +280,7 @@ func buildFfmpegArgs(s *Session) []string {
 	}
 
 	if s.StartSeconds > 0 {
-		if s.Plan.VideoCopy || len(s.Plan.VideoArgs) == 0 {
-			args = append(args, "-noaccurate_seek")
-		}
-		args = append(args, "-ss", fmt.Sprintf("%.3f", s.StartSeconds))
+		args = append(args, "-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", s.StartSeconds))
 	}
 
 	args = append(args,
@@ -327,7 +365,7 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 			seg0Path = filepath.Join(s.Dir, "segment_0000.m4s")
 		}
 
-		for i := 0; i < 100; i++ {
+		for i := 0; i < 150; i++ {
 			ready := fileExists(m3u8Path) && fileExists(seg0Path) && (!fmp4 || fileExists(initPath))
 			if ready {
 				fi2, err2 := os.Stat(m3u8Path)
@@ -346,7 +384,11 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 					return
 				}
 			}
-			time.Sleep(100 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
 	}()
 
@@ -541,6 +583,193 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 	http.ServeFile(c.Writer, c.Request, targetPath)
 }
 
+func probeActualStartSeconds(ctx context.Context, filePath string, startSeconds float64) float64 {
+	if startSeconds <= 0 {
+		return 0
+	}
+	windowStart := startSeconds - 15
+	if windowStart < 0 {
+		windowStart = 0
+	}
+	interval := fmt.Sprintf("%.3f%%%.3f", windowStart, startSeconds)
+	cmd := exec.CommandContext(ctx, "ffprobe",
+		"-v", "error",
+		"-select_streams", "v:0",
+		"-skip_frame", "nokey",
+		"-read_intervals", interval,
+		"-show_entries", "frame=pts_time",
+		"-of", "csv=p=0",
+		filePath,
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		return startSeconds
+	}
+	best := -1.0
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, ","))
+		if line == "" || line == "N/A" {
+			continue
+		}
+		pts, err := strconv.ParseFloat(line, 64)
+		if err != nil {
+			continue
+		}
+		if pts <= startSeconds && pts > best {
+			best = pts
+		}
+	}
+	if best >= 0 {
+		return best
+	}
+	return startSeconds
+}
+
+func (m *Manager) getVTTLock(key string) *sync.Mutex {
+	m.vttMu.Lock()
+	defer m.vttMu.Unlock()
+	if m.vttLocks == nil {
+		m.vttLocks = make(map[string]*sync.Mutex)
+	}
+	lk, ok := m.vttLocks[key]
+	if !ok {
+		lk = &sync.Mutex{}
+		m.vttLocks[key] = lk
+	}
+	return lk
+}
+
+type flushingWriter struct {
+	w       io.Writer
+	flusher http.Flusher
+}
+
+func (fw *flushingWriter) Write(p []byte) (int, error) {
+	n, err := fw.w.Write(p)
+	if fw.flusher != nil && n > 0 {
+		fw.flusher.Flush()
+	}
+	return n, err
+}
+
+func (m *Manager) ensureFullVTTCache(mediaFileID int, filePath string, subIndex int) error {
+	if m.vttDir == "" || mediaFileID <= 0 {
+		return nil
+	}
+	cacheKey := fmt.Sprintf("%d_%d", mediaFileID, subIndex)
+	cachePath := filepath.Join(m.vttDir, cacheKey+".vtt")
+
+	m.vttMu.Lock()
+	if m.vttInflight[cacheKey] {
+		m.vttMu.Unlock()
+		return nil
+	}
+	m.vttInflight[cacheKey] = true
+	m.vttMu.Unlock()
+
+	defer func() {
+		m.vttMu.Lock()
+		delete(m.vttInflight, cacheKey)
+		m.vttMu.Unlock()
+	}()
+
+	lk := m.getVTTLock(cacheKey)
+	lk.Lock()
+	defer lk.Unlock()
+
+	if info, err := os.Stat(cachePath); err == nil && info.Size() > 0 {
+		return nil
+	}
+
+	tmpPath := cachePath + ".tmp"
+	cmd := exec.Command("ffmpeg",
+		"-hide_banner",
+		"-loglevel", "error",
+		"-i", filePath,
+		"-map", fmt.Sprintf("0:s:%d", subIndex),
+		"-f", "webvtt",
+		"-y", tmpPath,
+	)
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return os.Rename(tmpPath, cachePath)
+}
+
+// ServeOrExtractSubtitleVTT serves a cached full-file WebVTT, extracts MP4 tracks all at once,
+// or streams MKV tracks progressively while caching in the background.
+func (m *Manager) ServeOrExtractSubtitleVTT(ctx context.Context, mediaFileID int, filePath string, subIndex int, startSeconds float64, w io.Writer) error {
+	if m.vttDir != "" && mediaFileID > 0 {
+		cacheKey := fmt.Sprintf("%d_%d", mediaFileID, subIndex)
+		cachePath := filepath.Join(m.vttDir, cacheKey+".vtt")
+
+		// 1. Serve from disk cache immediately if available
+		if info, err := os.Stat(cachePath); err == nil && info.Size() > 0 {
+			if f, openErr := os.Open(cachePath); openErr == nil {
+				defer f.Close()
+				_, copyErr := io.Copy(w, f)
+				return copyErr
+			}
+		}
+
+		// 2. MP4 (non-MKV): moov/stbl allows fast full-track extraction all at once
+		if !isMKV(filePath) {
+			if err := m.ensureFullVTTCache(mediaFileID, filePath, subIndex); err == nil {
+				if f, openErr := os.Open(cachePath); openErr == nil {
+					defer f.Close()
+					_, copyErr := io.Copy(w, f)
+					return copyErr
+				}
+			}
+			return m.ExtractSubtitleVTT(ctx, filePath, subIndex, 0, w)
+		}
+
+		// 3. MKV: stream immediately while caching the full track
+		flusher, _ := w.(http.Flusher)
+		fw := &flushingWriter{w: w, flusher: flusher}
+
+		if startSeconds > 0 {
+			// Kick off background full-file cache and stream from startSeconds using MKV Cues
+			go func() {
+				_ = m.ensureFullVTTCache(mediaFileID, filePath, subIndex)
+			}()
+			return m.ExtractSubtitleVTT(ctx, filePath, subIndex, startSeconds, fw)
+		}
+
+		// startSeconds <= 0: stream stdout directly to client while teeing to cache file
+		lk := m.getVTTLock(cacheKey)
+		if lk.TryLock() {
+			tmpPath := cachePath + ".tmp"
+			tmpFile, createErr := os.Create(tmpPath)
+			if createErr == nil {
+				cmd := exec.CommandContext(ctx, "ffmpeg",
+					"-hide_banner",
+					"-loglevel", "error",
+					"-i", filePath,
+					"-map", fmt.Sprintf("0:s:%d", subIndex),
+					"-f", "webvtt",
+					"-",
+				)
+				cmd.Stdout = io.MultiWriter(fw, tmpFile)
+				runErr := cmd.Run()
+				_ = tmpFile.Close()
+				if runErr == nil {
+					_ = os.Rename(tmpPath, cachePath)
+				} else {
+					_ = os.Remove(tmpPath)
+				}
+				lk.Unlock()
+				return runErr
+			}
+			lk.Unlock()
+		}
+		return m.ExtractSubtitleVTT(ctx, filePath, subIndex, 0, fw)
+	}
+
+	return m.ExtractSubtitleVTT(ctx, filePath, subIndex, startSeconds, w)
+}
+
 // ExtractSubtitleVTT extracts a subtitle stream to WebVTT on-the-fly and writes it to w.
 func (m *Manager) ExtractSubtitleVTT(ctx context.Context, filePath string, subIndex int, startSeconds float64, w io.Writer) error {
 	args := []string{
@@ -549,7 +778,7 @@ func (m *Manager) ExtractSubtitleVTT(ctx context.Context, filePath string, subIn
 	}
 
 	if startSeconds > 0 {
-		args = append(args, "-ss", fmt.Sprintf("%.3f", startSeconds))
+		args = append(args, "-ss", fmt.Sprintf("%.3f", startSeconds), "-copyts")
 	}
 
 	args = append(args,

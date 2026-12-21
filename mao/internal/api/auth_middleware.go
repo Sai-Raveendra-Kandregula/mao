@@ -171,6 +171,7 @@ func (s *Server) AuthMiddleware() gin.HandlerFunc {
 		// 5. Admin-only endpoints check
 		isAdminRoute := strings.HasPrefix(path, "/api/users") ||
 			strings.HasPrefix(path, "/api/libraries") ||
+			(path == "/api/activity" && c.Request.Method == http.MethodGet) ||
 			path == "/api/media/unmatched" ||
 			(strings.HasPrefix(path, "/api/media/") && strings.HasSuffix(path, "/match")) ||
 			(strings.HasPrefix(path, "/api/movies/") && strings.HasSuffix(path, "/sync")) ||

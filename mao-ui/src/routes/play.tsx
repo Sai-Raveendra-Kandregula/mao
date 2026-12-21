@@ -1,16 +1,15 @@
 import { createFileRoute, useNavigate, type ErrorComponentProps } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useHeaderContext } from '../context/header'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useAuth } from '../context/auth'
 import { useUpdateWatchProgress } from '../api/generated/hooks/useUpdateWatchProgress'
 import { createPlaybackSession } from '../api/generated/clients/createPlaybackSession'
-import { useCreatePlaybackSession } from '../api/generated/hooks/useCreatePlaybackSession'
 import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
 import { Button } from '#components/ui/button'
-import { ArrowLeft, Check, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { cn } from 'cn'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#components/ui/dialog'
 import { Slider } from '#components/ui/slider'
 import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'motion/react'
@@ -20,8 +19,11 @@ import { z } from 'zod'
 import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
 import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
 import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } from '#lib/media-capabilities'
-import { FocusableCard } from '#components/mao/focusable-div'
-import { MaoCarousel } from '#components/mao/perf-components/CSSCarousel'
+import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
+import { AudioTrackDialog, SubtitleTrackDialog, VersionDialog } from '#components/mao/player/track-dialogs'
+import { PlayerChaptersCarousel } from '#components/mao/player/chapters-carousel'
+import { PostPlaybackOverlay } from '#components/mao/player/post-playback-overlay'
+import { formatAudioTrackLabel, formatSubtitleTrackLabel, formatTime, resolveStreamStartTime, selectForcedSubtitleTrack } from '#lib/player-formatting'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -78,418 +80,6 @@ export const Route = createFileRoute('/play')({
   errorComponent: PlayErrorComponent,
 })
 
-function formatTime(seconds: number): string {
-  if (!seconds || !isFinite(seconds) || isNaN(seconds) || seconds < 0) return '00:00:00'
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = Math.floor(seconds % 60)
-  return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-}
-
-function formatLanguageName(lang?: string | null): string {
-  if (!lang) return ''
-  try {
-    const dn = new Intl.DisplayNames(['en'], { type: 'language' })
-    return dn.of(lang) || lang
-  } catch {
-    return lang
-  }
-}
-
-function AudioTrackDialog({
-  open,
-  onOpenChange,
-  containerRef,
-  audioTracks,
-  selectedAudioTrackId,
-  onSelect,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  audioTracks?: Array<{ id: number; codec?: string | null; channels?: string | null; track_name?: string | null; language?: string | null }>
-  selectedAudioTrackId?: number
-  onSelect: (id: number) => void
-}) {
-  const tracks = audioTracks || []
-  const initialIndex = Math.max(0, tracks.findIndex((t) => t.id === selectedAudioTrackId))
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  useEffect(() => {
-    if (open) {
-      const idx = Math.max(0, tracks.findIndex((t) => t.id === selectedAudioTrackId))
-      setActiveIndex(idx)
-      const timer = setTimeout(() => {
-        itemRefs.current[idx]?.focus()
-        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [open, selectedAudioTrackId, tracks.length])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const keyCode = e.keyCode
-
-      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        onOpenChange(false)
-        return
-      }
-
-      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.min(tracks.length - 1, prev + 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        if (tracks[activeIndex]) {
-          onSelect(tracks[activeIndex].id)
-        }
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [open, activeIndex, tracks, onSelect, onOpenChange])
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
-        <DialogHeader>
-          <DialogTitle>Audio Tracks</DialogTitle>
-        </DialogHeader>
-        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
-          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
-            {tracks.map((a, idx) => {
-              const isSelected = selectedAudioTrackId === a.id
-              const isFocused = activeIndex === idx
-              const lang = formatLanguageName(a.language)
-              const fallbackDetails = [a.codec, a.channels].filter(Boolean).join(' ')
-              const titleOrDetails = a.track_name || fallbackDetails
-              const label =
-                lang && titleOrDetails
-                  ? `${lang} • ${titleOrDetails}`
-                  : lang || titleOrDetails || `Track ${a.id}`
-              return (
-                <Button
-                  key={a.id}
-                  ref={(el) => { itemRefs.current[idx] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(a.id)}
-                  className={cn(
-                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  {isSelected && <Check className="mr-2 shrink-0" />}
-                  <span className="truncate">{label}</span>
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function SubtitleTrackDialog({
-  open,
-  onOpenChange,
-  containerRef,
-  subtitleTracks,
-  selectedSubTrackId,
-  onSelect,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  subtitleTracks?: Array<{ id: number; track_name?: string | null; language?: string | null; format?: string | null; is_sdh?: boolean | null }>
-  selectedSubTrackId?: number
-  onSelect: (id?: number) => void
-}) {
-  const tracks = subtitleTracks || []
-  const totalCount = tracks.length + 1
-  const initialIndex = selectedSubTrackId === undefined ? 0 : Math.max(0, tracks.findIndex((t) => t.id === selectedSubTrackId) + 1)
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  useEffect(() => {
-    if (open) {
-      const idx = selectedSubTrackId === undefined ? 0 : Math.max(0, tracks.findIndex((t) => t.id === selectedSubTrackId) + 1)
-      setActiveIndex(idx)
-      const timer = setTimeout(() => {
-        itemRefs.current[idx]?.focus()
-        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [open, selectedSubTrackId, tracks.length])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const keyCode = e.keyCode
-
-      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        onOpenChange(false)
-        return
-      }
-
-      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.min(totalCount - 1, prev + 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        if (activeIndex === 0) {
-          onSelect(undefined)
-        } else if (tracks[activeIndex - 1]) {
-          onSelect(tracks[activeIndex - 1].id)
-        }
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [open, activeIndex, tracks, totalCount, onSelect, onOpenChange])
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
-        <DialogHeader>
-          <DialogTitle>Subtitle Tracks</DialogTitle>
-        </DialogHeader>
-        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
-          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
-            <Button
-              ref={(el) => { itemRefs.current[0] = el }}
-              variant="ghost"
-              size="list-item"
-              onClick={() => onSelect(undefined)}
-              className={cn(
-                'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
-                activeIndex === 0 && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-              )}
-            >
-              {selectedSubTrackId === undefined && <Check className="mr-2 shrink-0" />}
-              <span className="truncate">Off</span>
-            </Button>
-            {tracks.map((s, idx) => {
-              const itemIndex = idx + 1
-              const isSelected = selectedSubTrackId === s.id
-              const isFocused = activeIndex === itemIndex
-              const lang = formatLanguageName(s.language)
-              const label = s.track_name || [lang, s.format].filter(Boolean).join(' ') || `Track ${s.id}`
-              return (
-                <Button
-                  key={s.id}
-                  ref={(el) => { itemRefs.current[itemIndex] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(s.id)}
-                  className={cn(
-                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  {isSelected && <Check className="mr-2 shrink-0" />}
-                  <span className="truncate">
-                    {label} {s.is_sdh ? '(SDH)' : ''}
-                  </span>
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function VersionDialog({
-  open,
-  onOpenChange,
-  containerRef,
-  mediaFiles,
-  selectedMediaId,
-  onSelect,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  mediaFiles: Array<any>
-  selectedMediaId?: number
-  onSelect: (id: number) => void
-}) {
-  const initialIndex = Math.max(0, mediaFiles.findIndex((f) => f.id === selectedMediaId))
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  useEffect(() => {
-    if (open) {
-      const idx = Math.max(0, mediaFiles.findIndex((f) => f.id === selectedMediaId))
-      setActiveIndex(idx)
-      const timer = setTimeout(() => {
-        itemRefs.current[idx]?.focus()
-        itemRefs.current[idx]?.scrollIntoView({ block: 'nearest' })
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-  }, [open, selectedMediaId, mediaFiles.length])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const keyCode = e.keyCode
-
-      if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        onOpenChange(false)
-        return
-      }
-
-      if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.min(mediaFiles.length - 1, prev + 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 38 || e.key === 'ArrowUp' || e.key === 'Up') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1)
-          itemRefs.current[next]?.focus()
-          itemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-          return next
-        })
-        return
-      }
-
-      if (keyCode === 13 || keyCode === 28 || e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        if (mediaFiles[activeIndex]) {
-          onSelect(mediaFiles[activeIndex].id)
-        }
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [open, activeIndex, mediaFiles, onSelect, onOpenChange])
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 min-w-120">
-        <DialogHeader>
-          <DialogTitle>Media File Versions</DialogTitle>
-        </DialogHeader>
-        <div>
-          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
-            {mediaFiles.map((f, idx) => {
-              const isSelected = selectedMediaId === f.id
-              const isFocused = activeIndex === idx
-              return (
-                <Button
-                  key={f.id}
-                  ref={(el) => { itemRefs.current[idx] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(f.id)}
-                  className={cn(
-                    'cursor-pointer transition-all justify-start truncate',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  <span className="max-w-full truncate inline-flex gap-1 items-center">
-                    {isSelected && <Check className="mr-2" />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
-                  </span>
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 let stopHlsTimer: ReturnType<typeof setTimeout> | null = null
 
 function RouteComponent() {
@@ -506,11 +96,12 @@ function RouteComponent() {
       },
     },
   )
+  useDocumentTitle(movieInfo.data?.title ? `Playing ${movieInfo.data.title}` : 'Player')
 
   const navigate = useNavigate({ from: Route.fullPath })
-  const createPlaybackSessionMutation = useCreatePlaybackSession()
 
   const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse | null>(null)
+  const [showPostPlayback, setShowPostPlayback] = useState(false)
   const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
   const [streamStartTime, setStreamStartTime] = useState<number>(0)
 
@@ -535,6 +126,51 @@ function RouteComponent() {
   const seekValueRef = useRef(0)
   const pendingSeekTargetRef = useRef<number | null>(null)
   const seekSafetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const playbackAbortRef = useRef<AbortController | null>(null)
+
+  const cancelPendingSeek = useCallback(() => {
+    if (seekDebounceTimerRef.current) {
+      clearTimeout(seekDebounceTimerRef.current)
+      seekDebounceTimerRef.current = null
+    }
+    if (seekSafetyTimeoutRef.current) {
+      clearTimeout(seekSafetyTimeoutRef.current)
+      seekSafetyTimeoutRef.current = null
+    }
+  }, [])
+
+  const requestPlaybackSession = useCallback(
+    async (
+      body: Parameters<typeof createPlaybackSession>[0]['body']
+    ): Promise<PlaybackSessionResponse | null> => {
+      cancelPendingSeek()
+      playbackAbortRef.current?.abort()
+      const controller = new AbortController()
+      playbackAbortRef.current = controller
+
+      try {
+        const session = await createPlaybackSession({
+          path: { id: search.title_id },
+          body,
+          signal: controller.signal,
+        }).unwrap()
+        if (controller.signal.aborted) {
+          return null
+        }
+        return session
+      } catch (err: any) {
+        if (controller.signal.aborted || err?.name === 'AbortError') {
+          return null
+        }
+        throw err
+      } finally {
+        if (playbackAbortRef.current === controller) {
+          playbackAbortRef.current = null
+        }
+      }
+    },
+    [cancelPendingSeek, search.title_id]
+  )
 
   const [mouseMoved, setMouseMoved] = useState(false)
 
@@ -576,8 +212,7 @@ function RouteComponent() {
         }).unwrap()
         if (cancelled) return
         setPlaybackSession(session)
-        const direct = Boolean(session.stream_url && !session.stream_url.includes('.m3u8'))
-        setStreamStartTime(direct ? 0 : session.start_seconds)
+        setStreamStartTime(resolveStreamStartTime(session))
       } catch (err: any) {
         if (cancelled) return
         console.error('Failed to start playback session:', err)
@@ -647,6 +282,42 @@ function RouteComponent() {
   const mediaFiles = movieInfo.data?.media_files || []
   const activeMediaFile = (playbackSession?.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
   const selectedMediaId = activeMediaFile?.id || playbackSession?.media_file_id || search.mediaId
+  const selectedMediaIdRef = useRef(selectedMediaId)
+  selectedMediaIdRef.current = selectedMediaId
+
+  const hasLoggedStartRef = useRef(false)
+  const hasLoggedStopRef = useRef(false)
+  const tokenRef = useRef(token)
+  tokenRef.current = token
+
+  const sendPlaybackActivity = useCallback(
+    (
+      eventType: 'started_playing' | 'stopped_playing' | 'playback_error',
+      details?: string,
+      keepalive = false
+    ) => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+        if (tokenRef.current) {
+          headers.Authorization = `Bearer ${tokenRef.current}`
+        }
+        void fetch('/api/activity/events', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            event_type: eventType,
+            movie_id: search.title_id,
+            media_file_id: selectedMediaIdRef.current ?? null,
+            details: details ?? null,
+          }),
+          keepalive,
+        }).catch(() => {})
+      } catch {
+        // Ignore telemetry errors
+      }
+    },
+    [search.title_id]
+  )
 
   const selectedAudioTrackId = playbackSession?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
 
@@ -770,8 +441,19 @@ function RouteComponent() {
     }
   }, [queryClient])
 
+  const { activeProfile } = useAuth()
   const selectedAudio = activeMediaFile?.audio_codec?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_codec?.[0]
-  const selectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
+  const rawSelectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
+  const selectedSubtitle = rawSelectedSubtitle && !rawSelectedSubtitle.is_forced ? rawSelectedSubtitle : undefined
+  const activeForcedSubtitle = useMemo(
+    () =>
+      selectForcedSubtitleTrack(
+        activeMediaFile?.subtitle_tracks,
+        selectedAudio?.language,
+        activeProfile?.subtitle_preferences?.preferred_languages
+      ),
+    [activeMediaFile?.subtitle_tracks, selectedAudio?.language, activeProfile?.subtitle_preferences?.preferred_languages]
+  )
 
   const isAudioTranscoding = Boolean(
     playbackSession?.audio_transcoding &&
@@ -903,6 +585,19 @@ function RouteComponent() {
     }
   }, [navigate, search.title_id, search.fromTrigger])
 
+  const replaceWithTitlePreview = useCallback(() => {
+    markNavigatingBack()
+    const from = search.fromTrigger || ''
+    navigate({
+      to: '/',
+      replace: true,
+      search: {
+        title_id: search.title_id,
+        ...(from ? { fromTrigger: from } : {}),
+      },
+    })
+  }, [navigate, search.title_id, search.fromTrigger])
+
   const ignoreActivityUntilRef = useRef(0)
 
   const toggleFullscreen = (suppressOverlay = false) => {
@@ -1019,59 +714,7 @@ function RouteComponent() {
     }
   }, [isPlaying, handleBack])
 
-  const applySubtitleTrack = (video: HTMLVideoElement | null, trackId: number | undefined) => {
-    if (hlsRef.current) {
-      try {
-        if (trackId === undefined) {
-          hlsRef.current.subtitleTrack = -1
-          hlsRef.current.subtitleDisplay = false
-        }
-      } catch { }
-    }
-    if (!video) return
-
-    // Explicitly sync track elements on the video node (required by WebKit / WebOS)
-    try {
-      const trackEls = video.querySelectorAll('track')
-      trackEls.forEach((el) => {
-        el.track.mode = trackId !== undefined ? 'showing' : 'disabled'
-      })
-    } catch { }
-
-    const textTracks = video.textTracks
-    if (!textTracks || textTracks.length === 0) return
-
-    for (let i = 0; i < textTracks.length; i++) {
-      const t = textTracks[i]
-      t.mode = trackId !== undefined ? 'showing' : 'disabled'
-    }
-  }
-
-  // Apply subtitle track mode when selection changes or metadata loads
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-
-    const apply = () => {
-      applySubtitleTrack(video, selectedSubTrackId)
-    }
-
-    apply()
-    video.addEventListener('loadedmetadata', apply)
-    const textTracks = video.textTracks
-    if (textTracks) {
-      textTracks.addEventListener('addtrack', apply)
-      textTracks.addEventListener('change', apply)
-    }
-
-    return () => {
-      video.removeEventListener('loadedmetadata', apply)
-      if (textTracks) {
-        textTracks.removeEventListener('addtrack', apply)
-        textTracks.removeEventListener('change', apply)
-      }
-    }
-  }, [selectedSubTrackId, activeMediaFile])
+  // Subtitle rendering & PiP bridge are handled by <SubtitleOverlay />
 
   // Stream URL directly from backend playback session
   const hlsUrl = useMemo(() => {
@@ -1165,6 +808,7 @@ function RouteComponent() {
             message: 'The audio or video codec in this media stream is not supported by your browser or device.',
             details: data.details,
           })
+          sendPlaybackActivity('playback_error', `HLS ${data.type}: ${data.details}`)
           return
         }
 
@@ -1182,6 +826,7 @@ function RouteComponent() {
                 message: 'An unrecoverable error occurred while streaming this media.',
                 details: data.details,
               })
+              sendPlaybackActivity('playback_error', `HLS ${data.type}: ${data.details}`)
               if (isSeekingRef.current) {
                 isSeekingRef.current = false
                 setIsSeeking(false)
@@ -1227,10 +872,7 @@ function RouteComponent() {
   }, [hlsUrl, isDirectStream])
 
   const seekTo = (targetSeconds: number) => {
-    if (seekDebounceTimerRef.current) {
-      clearTimeout(seekDebounceTimerRef.current)
-      seekDebounceTimerRef.current = null
-    }
+    cancelPendingSeek()
 
     const video = videoRef.current
     if (!video) return
@@ -1267,7 +909,7 @@ function RouteComponent() {
         pendingSeekTargetRef.current = null
         wasPlayingBeforeSeekRef.current = false
       }
-    }, 10000)
+    }, 20000)
 
     const localTarget = clampedTarget - streamStartTime
 
@@ -1283,7 +925,7 @@ function RouteComponent() {
     }
 
     const startSec = Math.floor(clampedTarget)
-    if (isBuffered || (localTarget >= 0 && startSec === streamStartTime)) {
+    if (isBuffered || (localTarget >= 0 && Math.abs(startSec - streamStartTime) < 1)) {
       video.currentTime = localTarget
       setCurrentTime(localTarget)
       isSeekingRef.current = false
@@ -1294,34 +936,33 @@ function RouteComponent() {
         wasPlayingBeforeSeekRef.current = false
       }
     } else {
-      if (video) {
-        video.currentTime = 0
-      }
       setIsBuffering(true)
-      createPlaybackSessionMutation
-        .mutateAsync({
-          path: { id: search.title_id },
-          body: {
-            media_file_id: selectedMediaId,
-            audio_track_id: selectedAudioTrackId,
-            subtitle_track_id: selectedSubTrackId ?? null,
-            start_seconds: startSec,
-            capabilities: getCachedClientPlaybackCapabilities(),
-          },
-        })
+      void requestPlaybackSession({
+        media_file_id: selectedMediaId,
+        audio_track_id: selectedAudioTrackId,
+        subtitle_track_id: selectedSubTrackId ?? null,
+        start_seconds: startSec,
+        capabilities: getCachedClientPlaybackCapabilities(),
+      })
         .then((newSession) => {
-          if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
-            return
+          if (!newSession) return
+          if (seekSafetyTimeoutRef.current) {
+            clearTimeout(seekSafetyTimeoutRef.current)
+            seekSafetyTimeoutRef.current = null
           }
-          setStreamStartTime(newSession.start_seconds)
+          isSeekingRef.current = false
+          setIsSeeking(false)
+          pendingSeekTargetRef.current = null
+          setStreamStartTime(resolveStreamStartTime(newSession))
           setCurrentTime(0)
           setPlaybackSession(newSession)
         })
         .catch((err) => {
-          if (pendingSeekTargetRef.current !== null && pendingSeekTargetRef.current !== clampedTarget) {
-            return
-          }
           console.error('Failed to seek stream session:', err)
+          if (seekSafetyTimeoutRef.current) {
+            clearTimeout(seekSafetyTimeoutRef.current)
+            seekSafetyTimeoutRef.current = null
+          }
           isSeekingRef.current = false
           setIsSeeking(false)
           pendingSeekTargetRef.current = null
@@ -1364,9 +1005,9 @@ function RouteComponent() {
   const togglePlay = () => {
     if (!videoRef.current) return
     if (isSeekingRef.current) {
-      seekTo(seekValueRef.current)
+      wasPlayingBeforeSeekRef.current = true
       hasUserPausedRef.current = false
-      videoRef.current.play().catch(() => { })
+      seekTo(seekValueRef.current)
       return
     }
     if (videoRef.current.paused) {
@@ -1390,6 +1031,7 @@ function RouteComponent() {
   // Norigin Spatial Navigation setup for TV Mode
   const { ref: playerFocusRef, focusKey: playerFocusKey } = useFocusable({
     focusKey: 'PLAYER_ROOT',
+    focusable: !showPostPlayback,
     isFocusBoundary: true,
     saveLastFocusedChild: false,
     trackChildren: true,
@@ -1473,8 +1115,9 @@ function RouteComponent() {
   }, [])
 
   const handleSelectChapter = (startSeconds: number) => {
+    wasPlayingBeforeSeekRef.current = wasPlayingBeforeChaptersRef.current
+    closeChaptersCarousel(false)
     seekTo(startSeconds)
-    closeChaptersCarousel(true)
   }
 
   const focusedChapterRange = useMemo(() => {
@@ -1778,12 +1421,9 @@ function RouteComponent() {
 
   useEffect(() => {
     return () => {
-      if (seekDebounceTimerRef.current) {
-        clearTimeout(seekDebounceTimerRef.current)
-      }
-      if (seekSafetyTimeoutRef.current) {
-        clearTimeout(seekSafetyTimeoutRef.current)
-      }
+      cancelPendingSeek()
+      playbackAbortRef.current?.abort()
+      playbackAbortRef.current = null
       if (overlayTimeoutRef.current) {
         clearTimeout(overlayTimeoutRef.current)
       }
@@ -1798,6 +1438,14 @@ function RouteComponent() {
         hlsRef.current = null
       }
       const sid = streamIdRef.current
+      if (hasLoggedStartRef.current && !hasLoggedStopRef.current) {
+        hasLoggedStopRef.current = true
+        sendPlaybackActivity(
+          'stopped_playing',
+          `Stopped at ${formatTime(currentMovieTimeRef.current)}`,
+          true
+        )
+      }
       if (stopHlsTimer) {
         clearTimeout(stopHlsTimer)
       }
@@ -1818,17 +1466,15 @@ function RouteComponent() {
     wasPlayingBeforeSeekRef.current = true
 
     try {
-      const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: search.title_id },
-        body: {
-          media_file_id: selectedMediaId,
-          audio_track_id: selectedAudioTrackId,
-          subtitle_track_id: selectedSubTrackId ?? null,
-          start_seconds: currentPos,
-          capabilities: getCachedClientPlaybackCapabilities(),
-        },
+      const newSession = await requestPlaybackSession({
+        media_file_id: selectedMediaId,
+        audio_track_id: selectedAudioTrackId,
+        subtitle_track_id: selectedSubTrackId ?? null,
+        start_seconds: currentPos,
+        capabilities: getCachedClientPlaybackCapabilities(),
       })
-      setStreamStartTime(newSession.start_seconds)
+      if (!newSession) return
+      setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
     } catch (err: any) {
@@ -1845,26 +1491,29 @@ function RouteComponent() {
   const handleSelectAudio = async (trackId: number) => {
     const currentPos = Math.floor(currentMovieTime)
     wasPlayingBeforeSeekRef.current = isPlayingRef.current
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause()
+    }
+    setIsBuffering(true)
     setPlaybackError(null)
     setAudioDialogOpen(false)
 
     try {
-      const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: search.title_id },
-        body: {
-          media_file_id: selectedMediaId,
-          audio_track_id: trackId,
-          subtitle_track_id: selectedSubTrackId ?? null,
-          start_seconds: currentPos,
-          capabilities: getCachedClientPlaybackCapabilities(),
-        },
+      const newSession = await requestPlaybackSession({
+        media_file_id: selectedMediaId,
+        audio_track_id: trackId,
+        subtitle_track_id: selectedSubTrackId ?? null,
+        start_seconds: currentPos,
+        capabilities: getCachedClientPlaybackCapabilities(),
       })
-      setStreamStartTime(newSession.start_seconds)
+      if (!newSession) return
+      setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
       reportProgress(currentPos, true, trackId, selectedSubTrackId ?? null)
     } catch (err: any) {
       console.error('Failed to switch audio track session:', err)
+      setIsBuffering(false)
       const { message, details } = extractErrorMessage(err, 'Failed to switch audio track.')
       setPlaybackError({
         title: 'Audio Track Switch Failed',
@@ -1882,43 +1531,33 @@ function RouteComponent() {
       subtitle_track_id: trackId ?? null,
     } : prev))
     setSubtitleDialogOpen(false)
-    applySubtitleTrack(videoRef.current, trackId)
-
-    createPlaybackSessionMutation.mutate({
-      path: { id: search.title_id },
-      body: {
-        media_file_id: selectedMediaId,
-        audio_track_id: selectedAudioTrackId,
-        subtitle_track_id: trackId ?? -1,
-        start_seconds: streamStartTime,
-        capabilities: getCachedClientPlaybackCapabilities(),
-      },
-    })
     reportProgress(currentPos, true, selectedAudioTrackId, trackId ?? null)
   }
 
   const handleSelectMediaFile = async (fileId: number) => {
     const currentPos = Math.floor(currentMovieTime)
     wasPlayingBeforeSeekRef.current = isPlayingRef.current
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause()
+    }
+    setIsBuffering(true)
     setPlaybackError(null)
     setVersionDialogOpen(false)
 
     try {
-      const newSession = await createPlaybackSessionMutation.mutateAsync({
-        path: { id: search.title_id },
-        body: {
-          media_file_id: fileId,
-          start_seconds: currentPos,
-          capabilities: getCachedClientPlaybackCapabilities(),
-        },
+      const newSession = await requestPlaybackSession({
+        media_file_id: fileId,
+        start_seconds: currentPos,
+        capabilities: getCachedClientPlaybackCapabilities(),
       })
-      setStreamStartTime(newSession.start_seconds)
+      if (!newSession) return
+      setStreamStartTime(resolveStreamStartTime(newSession))
       setCurrentTime(0)
       setPlaybackSession(newSession)
-      applySubtitleTrack(videoRef.current, newSession.subtitle_track_id ?? undefined)
       reportProgress(currentPos, true, newSession.audio_track_id, newSession.subtitle_track_id)
     } catch (err: any) {
       console.error('Failed to switch media file session:', err)
+      setIsBuffering(false)
       const { message, details } = extractErrorMessage(err, 'Failed to switch version.')
       setPlaybackError({
         title: 'Version Switch Failed',
@@ -1930,6 +1569,7 @@ function RouteComponent() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (showPostPlayback) return
       const keyCode = e.keyCode
 
       if (playbackError) {
@@ -1977,6 +1617,7 @@ function RouteComponent() {
       if (keyCode === 461 || e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
+        e.stopImmediatePropagation()
         if (chaptersCarouselOpen) {
           closeChaptersCarousel(true)
           return
@@ -2060,9 +1701,20 @@ function RouteComponent() {
       }
     }
 
+    const handlePlayerBack = (e: Event) => {
+      if (chaptersCarouselOpen) {
+        e.preventDefault()
+        closeChaptersCarousel(true)
+      }
+    }
+
+    window.addEventListener('mao:player-back', handlePlayerBack)
     window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay])
+    return () => {
+      window.removeEventListener('mao:player-back', handlePlayerBack)
+      window.removeEventListener('keydown', handleKeyDown, true)
+    }
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, chaptersCarouselOpen, closeChaptersCarousel])
 
   return (
     <div
@@ -2100,6 +1752,12 @@ function RouteComponent() {
               message,
               details: `Error Code ${err.code}: ${err.message || 'Format not supported'}`,
             })
+            if (err.code !== MediaError.MEDIA_ERR_NETWORK) {
+              sendPlaybackActivity(
+                'playback_error',
+                `Error Code ${err.code}: ${err.message || message}`
+              )
+            }
           }
         }}
         onPlay={() => setIsPlaying(true)}
@@ -2147,6 +1805,11 @@ function RouteComponent() {
           setIsPlaying(true)
           setIsBuffering(false)
           setIsPlaybackRunning(true)
+          if (!hasLoggedStartRef.current) {
+            hasLoggedStartRef.current = true
+            hasLoggedStopRef.current = false
+            sendPlaybackActivity('started_playing')
+          }
           if (isSeekingRef.current) {
             isSeekingRef.current = false
             setIsSeeking(false)
@@ -2195,24 +1858,40 @@ function RouteComponent() {
           const finalPos = Math.max(currentMovieTimeRef.current, videoPos, duration || 0)
           if (finalPos > 0) {
             currentMovieTimeRef.current = finalPos
+            reportProgressRef.current?.(finalPos, true)
+          }
+          if (hasLoggedStartRef.current && !hasLoggedStopRef.current) {
+            hasLoggedStopRef.current = true
+            sendPlaybackActivity('stopped_playing', 'Completed playback', true)
           }
           if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => { })
           }
-          handleBack()
+          setShowPostPlayback(true)
         }}
-      >
-        {activeMediaFile?.id && selectedSubtitle && (
-          <track
-            key={`${selectedSubtitle.id}_${Math.floor(streamStartTime)}`}
-            kind="subtitles"
-            src={`/api/media/${activeMediaFile.id}/subtitles/${selectedSubtitle.id}.vtt${streamStartTime > 0 ? `?start=${Math.floor(streamStartTime)}` : ''}`}
-            srcLang={selectedSubtitle.language || 'en'}
-            label={selectedSubtitle.track_name || selectedSubtitle.language || `Track ${selectedSubtitle.id}`}
-            default
-          />
-        )}
-      </video>
+      />
+
+      <SubtitleOverlay
+        videoRef={videoRef}
+        mediaFileId={activeMediaFile?.id}
+        subtitleTrackId={activeForcedSubtitle?.id}
+        subtitleLabel={activeForcedSubtitle ? formatSubtitleTrackLabel(activeForcedSubtitle) : undefined}
+        subtitleLang={activeForcedSubtitle?.language || 'en'}
+        actualStreamStartTime={streamStartTime}
+        isDirectStream={isDirectStream}
+        isForced={true}
+      />
+
+      <SubtitleOverlay
+        videoRef={videoRef}
+        mediaFileId={activeMediaFile?.id}
+        subtitleTrackId={selectedSubtitle?.id}
+        subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
+        subtitleLang={selectedSubtitle?.language || 'en'}
+        actualStreamStartTime={streamStartTime}
+        isDirectStream={isDirectStream}
+        controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
+      />
 
       {/* Center Buffering Indicator: shown when there is no playback and waiting on data */}
       <AnimatePresence>
@@ -2234,7 +1913,7 @@ function RouteComponent() {
           showOverlay &&
           <motion.div
             className={cn(
-              'fixed inset-0 pointer-events-none',
+              'fixed inset-0 z-30 pointer-events-none',
             )}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -2322,86 +2001,15 @@ function RouteComponent() {
                 >
                   <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
                     {chaptersCarouselOpen && chapters.length > 0 && (
-                      <div className="mb-2 min-w-0">
-                        <div className="mb-3 flex items-center justify-between gap-4">
-                          <span className="text-sm font-medium text-white/90">
-                            Chapters ({chapters.length})
-                          </span>
-                          {focusedChapterRange && (
-                            <span className="truncate text-xs font-mono text-amber-300/95">
-                              {focusedChapterRange.chapter.title} • {formatTime(focusedChapterRange.startSeconds)} – {formatTime(focusedChapterRange.endSeconds)}
-                            </span>
-                          )}
-                        </div>
-                        <MaoCarousel
-                          id="PLAYER_CHAPTERS_CAROUSEL"
-                          align="center"
-                          windowClassName="w-screen -mx-16 px-16"
-                          containerClassName="gap-4"
-                        >
-                          {chapters.map((ch) => {
-                            const isCurrent = currentChapter?.index === ch.index
-                            return (
-                              <FocusableCard
-                                key={ch.index}
-                                focusKey={`PLAYER_CHAPTER_${ch.index}`}
-                                focusRing
-                                onFocus={() => setFocusedChapterIndex(ch.index)}
-                                onEnterPress={() => handleSelectChapter(ch.start_seconds)}
-                                onArrowPress={(direction) => {
-                                  if (direction === 'down') {
-                                    setFocus('PLAYER_CHAPTERS')
-                                    chaptersButtonRef.current?.focus()
-                                    return false
-                                  }
-                                  if (direction === 'up') {
-                                    return false
-                                  }
-                                  return true
-                                }}
-                                className={cn(
-                                  'group flex w-56 shrink-0 flex-col overflow-hidden rounded-xl border bg-zinc-900/85 text-left transition-colors cursor-pointer',
-                                  focusedChapterIndex === ch.index
-                                    ? 'border-amber-400/90 bg-zinc-900'
-                                    : isCurrent
-                                      ? 'border-white/50'
-                                      : 'border-white/15 hover:border-white/40'
-                                )}
-                              >
-                                <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
-                                  {ch.thumbnail_url ? (
-                                    <img
-                                      src={ch.thumbnail_url}
-                                      alt={ch.title}
-                                      loading="lazy"
-                                      decoding="async"
-                                      className="h-full w-full object-cover"
-                                    />
-                                  ) : (
-                                    <div className="flex h-full w-full items-center justify-center text-xs font-mono text-zinc-500">
-                                      Chapter {ch.index}
-                                    </div>
-                                  )}
-                                  <div className="absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-transparent" />
-                                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
-                                    {formatTime(ch.start_seconds)}
-                                  </span>
-                                  {isCurrent && (
-                                    <span className="absolute top-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black">
-                                      Current
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="px-3 py-2">
-                                  <p className="truncate text-xs font-medium text-white">
-                                    {ch.title || `Chapter ${ch.index}`}
-                                  </p>
-                                </div>
-                              </FocusableCard>
-                            )
-                          })}
-                        </MaoCarousel>
-                      </div>
+                      <PlayerChaptersCarousel
+                        chapters={chapters}
+                        currentChapter={currentChapter}
+                        focusedChapterIndex={focusedChapterIndex}
+                        focusedChapterRange={focusedChapterRange}
+                        onFocusChapter={setFocusedChapterIndex}
+                        onSelectChapter={handleSelectChapter}
+                        onFocusDown={() => chaptersButtonRef.current?.focus()}
+                      />
                     )}
                     <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
                       <Button
@@ -2550,7 +2158,7 @@ function RouteComponent() {
                       >
                         {(() => {
                           const baseLabel = selectedAudio
-                            ? (selectedAudio.track_name || [formatLanguageName(selectedAudio.language), selectedAudio.codec, selectedAudio.channels].filter(Boolean).join(' '))
+                            ? formatAudioTrackLabel(selectedAudio)
                             : 'No Audio Available'
                           if (!isAudioTranscoding || !transcodedAudioLabel) {
                             return <>Audio: {baseLabel}</>
@@ -2584,7 +2192,7 @@ function RouteComponent() {
                           subFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                         )}
                       >
-                        Subtitles: {selectedSubtitle ? `${selectedSubtitle.track_name || [formatLanguageName(selectedSubtitle.language), selectedSubtitle.format].filter(Boolean).join(' ') || 'Track ' + selectedSubtitle.id}${selectedSubtitle.is_sdh ? ' (SDH)' : ''}`.trim() : 'Off'}
+                        Subtitles: {selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : activeForcedSubtitle ? 'Off (Forced)' : 'Off'}
                       </Button>
                       <SubtitleTrackDialog
                         open={subtitleDialogOpen}
@@ -2658,6 +2266,25 @@ function RouteComponent() {
           onBack={handleBack}
         />
       )}
+
+      <PostPlaybackOverlay
+        open={showPostPlayback}
+        movieId={search.title_id}
+        movieTitle={movieInfo.data?.title || ''}
+        backdropUrl={movieInfo.data?.images?.backdrop_url}
+        initialReaction={movieInfo.data?.user_reaction ?? null}
+        onExitToTitle={replaceWithTitlePreview}
+        onSelectSuggestion={(movie) => {
+          markNavigatingBack()
+          navigate({
+            to: '/',
+            replace: true,
+            search: {
+              title_id: movie.id,
+            },
+          })
+        }}
+      />
     </div>
   )
 }

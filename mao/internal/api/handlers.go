@@ -411,8 +411,9 @@ func (s *Server) GetMoviesCount(c *gin.Context, params GetMoviesCountParams) {
 		query = *params.Query
 	}
 	total, err := s.db.CountMoviesFiltered(c.Request.Context(), db.MovieFilterParams{
-		Query:  query,
-		Genres: normalizeCommaValues(params.Genre),
+		Query:    query,
+		Genres:   normalizeCommaValues(params.Genre),
+		PersonID: params.PersonId,
 	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
@@ -481,6 +482,7 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 	filterParams := db.MovieFilterParams{
 		Query:             query,
 		Genres:            normalizeCommaValues(params.Genre),
+		PersonID:          params.PersonId,
 		HasChapters:       params.HasChapters,
 		HasSubs:           params.HasSubs,
 		MultiAudio:        params.MultiAudio,
@@ -634,6 +636,160 @@ func (s *Server) GetRecommendedMovies(c *gin.Context, params GetRecommendedMovie
 	})
 }
 
+func (s *Server) GetSimilarMovies(c *gin.Context, id int, params GetSimilarMoviesParams) {
+	profile := GetCurrentProfile(c)
+	profileID := 0
+	if profile != nil {
+		profileID = profile.ID
+	}
+
+	limit := 12
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+		if limit > 30 {
+			limit = 30
+		}
+	}
+
+	rows, err := recommendations.RecommendSimilarMovies(c.Request.Context(), s.db, profileID, id, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to compute similar movies",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+
+	movies := make([]MovieSummary, 0, len(rows))
+	for _, r := range rows {
+		movies = append(movies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+
+	c.JSON(http.StatusOK, SimilarMoviesResponse{
+		Movies: movies,
+	})
+}
+
+func (s *Server) SetMovieReaction(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	var req SetMovieReactionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Invalid reaction payload", Details: ptr(err.Error())})
+		return
+	}
+
+	reactionStr := string(req.Reaction)
+	if !db.IsValidMovieReaction(reactionStr) {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Reaction must be dislike, like, or love"})
+		return
+	}
+
+	if err := s.db.SetProfileMovieReaction(c.Request.Context(), profile.ID, id, reactionStr); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save movie reaction", Details: ptr(err.Error())})
+		return
+	}
+
+	reactionVal := MovieReaction(reactionStr)
+	c.JSON(http.StatusOK, MovieReactionResponse{
+		MovieId:  id,
+		Reaction: &reactionVal,
+	})
+}
+
+func (s *Server) DeleteMovieReaction(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	if err := s.db.DeleteProfileMovieReaction(c.Request.Context(), profile.ID, id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to clear movie reaction", Details: ptr(err.Error())})
+		return
+	}
+
+	c.JSON(http.StatusOK, MovieReactionResponse{
+		MovieId:  id,
+		Reaction: nil,
+	})
+}
+
+func (s *Server) GetWatchlist(c *gin.Context, params GetWatchlistParams) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	limit := 25
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+		if limit > 100 {
+			limit = 100
+		}
+	}
+	offset := 0
+	if params.Offset != nil && *params.Offset > 0 {
+		offset = *params.Offset
+	}
+
+	rows, err := s.db.ListWatchlistMovies(c.Request.Context(), profile.ID, limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to load watchlist", Details: ptr(err.Error())})
+		return
+	}
+
+	movies := make([]MovieSummary, 0, len(rows))
+	for _, r := range rows {
+		movies = append(movies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+
+	c.JSON(http.StatusOK, WatchlistResponse{
+		Movies: movies,
+	})
+}
+
+func (s *Server) AddMovieToWatchlist(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	if err := s.db.AddToWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to add to watchlist", Details: ptr(err.Error())})
+		return
+	}
+
+	c.JSON(http.StatusOK, WatchlistStatusResponse{
+		MovieId:     id,
+		InWatchlist: true,
+	})
+}
+
+func (s *Server) RemoveMovieFromWatchlist(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	if err := s.db.RemoveFromWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to remove from watchlist", Details: ptr(err.Error())})
+		return
+	}
+
+	c.JSON(http.StatusOK, WatchlistStatusResponse{
+		MovieId:     id,
+		InWatchlist: false,
+	})
+}
+
 func (s *Server) GetMovieById(c *gin.Context, id int) {
 	rawBytes, err := s.db.GetMovieRaw(c.Request.Context(), id)
 	if err != nil {
@@ -705,9 +861,70 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
 			}
 		}
+		if reaction, err := s.db.GetProfileMovieReaction(c.Request.Context(), profile.ID, id); err == nil && reaction != "" {
+			r := MovieReaction(reaction)
+			movie.UserReaction = &r
+		}
+		if inWL, err := s.db.IsInWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err == nil {
+			movie.InWatchlist = ptr(inWL)
+		}
 	}
 
+	s.enrichCreditProfileURLs(c.Request.Context(), &movie)
+
 	c.JSON(http.StatusOK, movie)
+}
+
+func (s *Server) enrichCreditProfileURLs(ctx context.Context, movie *MovieDetails) {
+	if movie == nil {
+		return
+	}
+	var missingIDs []int
+	seen := make(map[int]bool)
+	for _, c := range movie.Cast {
+		if (c.ProfileUrl == nil || *c.ProfileUrl == "") && !seen[c.Id] {
+			seen[c.Id] = true
+			missingIDs = append(missingIDs, c.Id)
+		}
+	}
+	for _, cr := range movie.Crew {
+		if (cr.ProfileUrl == nil || *cr.ProfileUrl == "") && !seen[cr.Id] {
+			seen[cr.Id] = true
+			missingIDs = append(missingIDs, cr.Id)
+		}
+	}
+	if len(missingIDs) == 0 {
+		return
+	}
+
+	cachedURLs, err := s.db.GetPersonProfileURLs(ctx, missingIDs)
+	if err != nil {
+		cachedURLs = nil
+	}
+
+	for i := range movie.Cast {
+		c := &movie.Cast[i]
+		if c.ProfileUrl != nil && *c.ProfileUrl != "" {
+			continue
+		}
+		if u, ok := cachedURLs[c.Id]; ok && u != "" {
+			c.ProfileUrl = ptr(u)
+		} else if c.ProfilePath != nil && *c.ProfilePath != "" {
+			c.ProfileUrl = ptr("https://image.tmdb.org/t/p/w300" + *c.ProfilePath)
+		}
+	}
+
+	for i := range movie.Crew {
+		cr := &movie.Crew[i]
+		if cr.ProfileUrl != nil && *cr.ProfileUrl != "" {
+			continue
+		}
+		if u, ok := cachedURLs[cr.Id]; ok && u != "" {
+			cr.ProfileUrl = ptr(u)
+		} else if cr.ProfilePath != nil && *cr.ProfilePath != "" {
+			cr.ProfileUrl = ptr("https://image.tmdb.org/t/p/w300" + *cr.ProfilePath)
+		}
+	}
 }
 
 func toCollectionSummary(c db.Collection) CollectionSummary {
@@ -733,6 +950,83 @@ func (s *Server) ListCollections(c *gin.Context) {
 		res = append(res, toCollectionSummary(col))
 	}
 	c.JSON(http.StatusOK, res)
+}
+
+func (s *Server) GetPersonById(c *gin.Context, id int) {
+	ctx := c.Request.Context()
+
+	cached, err := s.db.GetPersonByID(ctx, id)
+	if err == nil && cached != nil && time.Since(cached.UpdatedAt) < 30*24*time.Hour {
+		c.JSON(http.StatusOK, personRecordToDetail(cached))
+		return
+	}
+
+	if s.tmdbClient != nil {
+		raw, fetchErr := s.tmdbClient.FetchPerson(ctx, id)
+		if fetchErr == nil && raw != nil {
+			var profileURL *string
+			if raw.ProfilePath != nil && *raw.ProfilePath != "" {
+				fullURL := "https://image.tmdb.org/t/p/w500" + *raw.ProfilePath
+				if savedURL, saveErr := s.mediaStore.SaveImage(ctx, fullURL, fmt.Sprintf("people/%d.jpg", id)); saveErr == nil && savedURL != "" {
+					profileURL = &savedURL
+				}
+			}
+
+			var bioPtr, deptPtr *string
+			if strings.TrimSpace(raw.Biography) != "" {
+				b := raw.Biography
+				bioPtr = &b
+			}
+			if strings.TrimSpace(raw.KnownForDepartment) != "" {
+				d := raw.KnownForDepartment
+				deptPtr = &d
+			}
+
+			rec := &db.PersonRecord{
+				ID:                 raw.ID,
+				Name:               raw.Name,
+				Biography:          bioPtr,
+				Birthday:           raw.Birthday,
+				Deathday:           raw.Deathday,
+				PlaceOfBirth:       raw.PlaceOfBirth,
+				KnownForDepartment: deptPtr,
+				ProfilePath:        raw.ProfilePath,
+				ProfileURL:         profileURL,
+				Popularity:         raw.Popularity,
+			}
+			_ = s.db.UpsertPerson(ctx, rec)
+			c.JSON(http.StatusOK, personRecordToDetail(rec))
+			return
+		}
+	}
+
+	if cached != nil {
+		c.JSON(http.StatusOK, personRecordToDetail(cached))
+		return
+	}
+
+	basic, err := s.db.GetBasicPersonFromMovies(ctx, id)
+	if err == nil && basic != nil {
+		c.JSON(http.StatusOK, personRecordToDetail(basic))
+		return
+	}
+
+	c.JSON(http.StatusNotFound, ErrorResponse{Error: "Person not found"})
+}
+
+func personRecordToDetail(p *db.PersonRecord) PersonDetail {
+	pop := float32(p.Popularity)
+	return PersonDetail{
+		Id:                 p.ID,
+		Name:               p.Name,
+		Biography:          p.Biography,
+		Birthday:           p.Birthday,
+		Deathday:           p.Deathday,
+		PlaceOfBirth:       p.PlaceOfBirth,
+		KnownForDepartment: p.KnownForDepartment,
+		ProfileUrl:         p.ProfileURL,
+		Popularity:         &pop,
+	}
 }
 
 func (s *Server) GetCollectionById(c *gin.Context, id int) {
@@ -822,9 +1116,29 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 				UpdatedAt:       wp.UpdatedAt.UTC().Format(time.RFC3339),
 			}
 		}
+		if reaction, err := s.db.GetProfileMovieReaction(c.Request.Context(), profile.ID, id); err == nil && reaction != "" {
+			r := MovieReaction(reaction)
+			movie.UserReaction = &r
+		}
+		if inWL, err := s.db.IsInWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err == nil {
+			movie.InWatchlist = ptr(inWL)
+		}
 	}
 
+	s.enrichCreditProfileURLs(c.Request.Context(), &movie)
+
 	c.JSON(http.StatusOK, movie)
+}
+
+func isKeyCrewJob(job string) bool {
+	switch strings.ToLower(strings.TrimSpace(job)) {
+	case "director",
+		"original music composer", "music director", "music", "composer",
+		"writer", "screenplay", "story", "screenwriter":
+		return true
+	default:
+		return false
+	}
 }
 
 // SyncMovie fetches TMDB metadata, downloads poster, backdrop, logo, and person images, and saves to SQLite
@@ -898,7 +1212,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 
 	var personTasks []personTask
 	for i, cItem := range fetched.Credits.Cast {
-		if cItem.ProfilePath != nil && *cItem.ProfilePath != "" && cItem.Order < 30 {
+		if cItem.ProfilePath != nil && *cItem.ProfilePath != "" {
 			personTasks = append(personTasks, personTask{
 				isCast:   true,
 				index:    i,
@@ -909,7 +1223,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 	}
 
 	for i, crItem := range fetched.Credits.Crew {
-		if crItem.ProfilePath != nil && *crItem.ProfilePath != "" && (i < 15 || strings.EqualFold(crItem.Job, "Director") || strings.EqualFold(crItem.Job, "Screenplay")) {
+		if crItem.ProfilePath != nil && *crItem.ProfilePath != "" && (i < 15 || isKeyCrewJob(crItem.Job)) {
 			personTasks = append(personTasks, personTask{
 				isCast:   false,
 				index:    i,
@@ -965,6 +1279,8 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		var profileURL *string
 		if u, ok := castProfileURLs[i]; ok {
 			profileURL = ptr(u)
+		} else if cItem.ProfilePath != nil && *cItem.ProfilePath != "" {
+			profileURL = ptr("https://image.tmdb.org/t/p/w300" + *cItem.ProfilePath)
 		}
 		cast = append(cast, CastMember{
 			Id:           cItem.ID,
@@ -974,6 +1290,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 			Order:        ptr(cItem.Order),
 			ProfilePath:  cItem.ProfilePath,
 			ProfileUrl:   profileURL,
+			Popularity:   ptr(float32(cItem.Popularity)),
 		})
 	}
 
@@ -982,6 +1299,8 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		var profileURL *string
 		if u, ok := crewProfileURLs[i]; ok {
 			profileURL = ptr(u)
+		} else if crItem.ProfilePath != nil && *crItem.ProfilePath != "" {
+			profileURL = ptr("https://image.tmdb.org/t/p/w300" + *crItem.ProfilePath)
 		}
 		crew = append(crew, CrewMember{
 			Id:           crItem.ID,
@@ -991,6 +1310,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 			Job:          crItem.Job,
 			ProfilePath:  crItem.ProfilePath,
 			ProfileUrl:   profileURL,
+			Popularity:   ptr(float32(crItem.Popularity)),
 		})
 	}
 
@@ -1462,6 +1782,9 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 					if comm, ok := track["Format_Commercial_IfAny"].(string); ok && comm != "" {
 						codec = comm
 					}
+					if isUnsupportedSubtitleFormat(format, codec) {
+						continue
+					}
 
 					var trackName *string
 					if t, ok := track["Title"].(string); ok && t != "" {
@@ -1479,17 +1802,22 @@ func extractTracksFromMediaFile(mf db.MediaFile) ([]VideoTrackInfo, []AudioTrack
 						isDefault = &d
 					}
 
-					var isForced *bool
-					if fStr, ok := track["Forced"].(string); ok {
-						f := strings.EqualFold(fStr, "yes")
-						isForced = &f
-					}
-
-					var isSDH *bool
 					titleLower := ""
 					if trackName != nil {
 						titleLower = strings.ToLower(*trackName)
 					}
+
+					var isForced *bool
+					if fStr, ok := track["Forced"].(string); ok {
+						f := strings.Contains(strings.ToLower(fStr), "yes")
+						isForced = &f
+					}
+					if (isForced == nil || !*isForced) && strings.Contains(titleLower, "forced") {
+						f := true
+						isForced = &f
+					}
+
+					var isSDH *bool
 					if strings.Contains(titleLower, "sdh") || strings.Contains(titleLower, "cc") {
 						sdh := true
 						isSDH = &sdh
@@ -1709,8 +2037,9 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 		movieID = *mf.MovieID
 	}
 	var profileID int
-	if prof := GetCurrentProfile(c); prof != nil {
-		profileID = prof.ID
+	currentProfile := GetCurrentProfile(c)
+	if currentProfile != nil {
+		profileID = currentProfile.ID
 	}
 	var audioTrackIDPtr *int
 	if audioTrackID >= 0 {
@@ -1754,8 +2083,9 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	}
 
 	var profileID int
-	if prof := GetCurrentProfile(c); prof != nil {
-		profileID = prof.ID
+	currentProfile := GetCurrentProfile(c)
+	if currentProfile != nil {
+		profileID = currentProfile.ID
 	}
 
 	var savedProgress *db.WatchProgressRow
@@ -1817,6 +2147,8 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		}
 	} else if savedProgress != nil && savedProgress.SubtitleTrackID != nil && (req.FromStart == nil || !*req.FromStart) {
 		subTrackIDPtr = savedProgress.SubtitleTrackID
+	} else if currentProfile != nil && currentProfile.SubtitlePrefs != nil {
+		subTrackIDPtr = selectPreferredSubtitleTrackID(*activeMF, currentProfile.SubtitlePrefs)
 	}
 
 	// 5. Resolve Starting Position
@@ -1872,6 +2204,34 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		plan,
 	)
 	if err != nil {
+		ua := c.Request.UserAgent()
+		ip := c.ClientIP()
+		var uid *int
+		var uname *string
+		if u := GetCurrentUser(c); u != nil {
+			uid = &u.ID
+			uname = &u.Username
+		}
+		var pid *int
+		var pname *string
+		if currentProfile != nil {
+			pid = &currentProfile.ID
+			pname = &currentProfile.Name
+		}
+		errMsg := err.Error()
+		_ = s.db.RecordActivityLog(c.Request.Context(), db.ActivityLogEntry{
+			EventType:   "playback_error",
+			UserID:      uid,
+			Username:    uname,
+			ProfileID:   pid,
+			ProfileName: pname,
+			MovieID:     &id,
+			MovieTitle:  s.resolveMovieTitle(c.Request.Context(), id),
+			MediaFileID: &activeMF.ID,
+			UserAgent:   ptrOrNil(ua),
+			IPAddress:   ptrOrNil(ip),
+			Details:     &errMsg,
+		})
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error: fmt.Sprintf("Failed to start playback session: %v", err),
 		})
@@ -1888,6 +2248,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		ch := plan.TargetAudioCh
 		targetACh = &ch
 	}
+	actualStart := float32(session.ActualStartSeconds)
 	resp := PlaybackSessionResponse{
 		StreamId:            session.ID,
 		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
@@ -1896,6 +2257,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		AudioTrackId:        audioTrackIDPtr,
 		SubtitleTrackId:     subTrackIDPtr,
 		StartSeconds:        float32(startSeconds),
+		ActualStartSeconds:  &actualStart,
 		DurationSeconds:     float32(duration),
 		Chapters:            &chapters,
 		VideoTranscoding:    &vTrans,
@@ -1951,8 +2313,9 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 	}
 	movieID := id
 	var profileID int
-	if prof := GetCurrentProfile(c); prof != nil {
-		profileID = prof.ID
+	currentProfile := GetCurrentProfile(c)
+	if currentProfile != nil {
+		profileID = currentProfile.ID
 	}
 	var audioTrackIDPtr *int
 	if audioTrackID >= 0 {
@@ -2045,9 +2408,106 @@ func (s *Server) handleSubtitleVtt(c *gin.Context) {
 	}
 	c.Header("Access-Control-Allow-Origin", "*")
 
-	if err := s.streamMgr.ExtractSubtitleVTT(c.Request.Context(), mf.FilePath, subIndex, startSeconds, c.Writer); err != nil {
+	if err := s.streamMgr.ServeOrExtractSubtitleVTT(c.Request.Context(), mf.ID, mf.FilePath, subIndex, startSeconds, c.Writer); err != nil {
 		log.Printf("[VTT] Error extracting subtitle track %d: %v", trackID, err)
 	}
+}
+
+func isUnsupportedSubtitleFormat(format, codec string) bool {
+	combined := strings.ToLower(format + " " + codec)
+	return strings.Contains(combined, "pgs") ||
+		strings.Contains(combined, "vobsub") ||
+		strings.Contains(combined, "dvd_subtitle") ||
+		strings.Contains(combined, "dvb_subtitle") ||
+		strings.Contains(combined, "dvb subtitle")
+}
+
+var langAliases = map[string][]string{
+	"en": {"en", "eng", "english"},
+	"ja": {"ja", "jpn", "japanese"},
+	"es": {"es", "spa", "spanish"},
+	"fr": {"fr", "fra", "fre", "french"},
+	"de": {"de", "deu", "ger", "german"},
+	"hi": {"hi", "hin", "hindi"},
+	"ko": {"ko", "kor", "korean"},
+	"zh": {"zh", "zho", "chi", "chinese"},
+	"ta": {"ta", "tam", "tamil"},
+	"ml": {"ml", "mal", "malayalam"},
+	"te": {"te", "tel", "telugu"},
+	"pt": {"pt", "por", "portuguese"},
+	"it": {"it", "ita", "italian"},
+	"ar": {"ar", "ara", "arabic"},
+	"ru": {"ru", "rus", "russian"},
+}
+
+func matchesLanguagePref(trackLang, pref string) bool {
+	tl := strings.ToLower(strings.TrimSpace(trackLang))
+	pl := strings.ToLower(strings.TrimSpace(pref))
+	if tl == "" || pl == "" {
+		return false
+	}
+	if tl == pl || strings.HasPrefix(tl, pl+"-") || strings.HasPrefix(tl, pl+" ") {
+		return true
+	}
+	for _, aliases := range langAliases {
+		trackMatch := false
+		prefMatch := false
+		for _, a := range aliases {
+			if tl == a || strings.HasPrefix(tl, a+"-") || strings.HasPrefix(tl, a+" ") {
+				trackMatch = true
+			}
+			if pl == a {
+				prefMatch = true
+			}
+		}
+		if trackMatch && prefMatch {
+			return true
+		}
+	}
+	return false
+}
+
+func selectPreferredSubtitleTrackID(mf db.MediaFile, prefs *db.SubtitlePreferences) *int {
+	if prefs == nil || len(prefs.PreferredLanguages) == 0 {
+		return nil
+	}
+	_, _, subTracks := extractTracksFromMediaFile(mf)
+	if len(subTracks) == 0 {
+		return nil
+	}
+
+	for _, prefLang := range prefs.PreferredLanguages {
+		var best *SubtitleTrackInfo
+		bestScore := -1
+		for i := range subTracks {
+			t := &subTracks[i]
+			if t.IsForced != nil && *t.IsForced {
+				continue
+			}
+			if t.Language == nil || !matchesLanguagePref(*t.Language, prefLang) {
+				continue
+			}
+			isSDH := t.IsSdh != nil && *t.IsSdh
+			isDefault := t.IsDefault != nil && *t.IsDefault
+
+			score := 0
+			if prefs.PreferSDH == isSDH {
+				score += 10
+			}
+			if isDefault {
+				score += 1
+			}
+			if score > bestScore {
+				bestScore = score
+				best = t
+			}
+		}
+		if best != nil {
+			id := best.Id
+			return &id
+		}
+	}
+	return nil
 }
 
 func toStreamCapabilities(c *ClientPlaybackCapabilities) *stream.Capabilities {

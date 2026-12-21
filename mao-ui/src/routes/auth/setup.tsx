@@ -7,6 +7,7 @@ import { useSetupServer } from '../../api/generated/hooks/useSetupServer'
 import { useAuth } from '../../context/auth'
 import { useHeaderContext } from '../../context/header'
 import { useFocusable, FocusContext, setFocus } from '../../lib/spatial-navigation'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { cn } from 'cn'
 
 export const Route = createFileRoute('/auth/setup')({
@@ -14,6 +15,7 @@ export const Route = createFileRoute('/auth/setup')({
 })
 
 function SetupPage() {
+  useDocumentTitle('Mao - Setup')
   const navigate = useNavigate()
   const { setType } = useHeaderContext()
   const { login, isSetup, isCheckingSetup, token, activeProfile } = useAuth()

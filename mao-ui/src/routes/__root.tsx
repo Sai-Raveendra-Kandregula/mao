@@ -17,7 +17,7 @@ import {
 import { useGetScanStatus } from '../api/generated/hooks/useGetScanStatus'
 import { RefreshCw } from 'lucide-react'
 import { initPlatform, isWebOS } from '../lib/platform'
-import { ProfileMenuDialog } from '#components/mao/profile-menu-dialog'
+import { ProfileOverlay } from '#components/mao/profile-overlay'
 import { useAuth } from '../context/auth'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
@@ -562,10 +562,9 @@ const RootLayout = () => {
         )}
       />
       <Outlet />
-      <ProfileMenuDialog
+      <ProfileOverlay
         open={profileMenuOpen}
         onOpenChange={setProfileMenuOpen}
-        profileName={activeProfile?.name}
         onSwitchProfile={() => void navigate({ to: '/profiles' })}
         onSignOut={() => void logout()}
       />

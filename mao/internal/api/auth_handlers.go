@@ -32,15 +32,29 @@ func toProfileItem(p *db.Profile) ProfileItem {
 		s := p.CreatedAt.UTC().Format(time.RFC3339)
 		createdAtStr = &s
 	}
+	var subPrefs *SubtitlePreferences
+	if p.SubtitlePrefs != nil {
+		style := SubtitlePreferencesStyle(p.SubtitlePrefs.Style)
+		bgTrans := p.SubtitlePrefs.BgTransparency
+		langs := p.SubtitlePrefs.PreferredLanguages
+		preferSDH := p.SubtitlePrefs.PreferSDH
+		subPrefs = &SubtitlePreferences{
+			Style:              &style,
+			BgTransparency:     &bgTrans,
+			PreferredLanguages: &langs,
+			PreferSdh:          &preferSDH,
+		}
+	}
 	return ProfileItem{
-		Id:              p.ID,
-		Name:            p.Name,
-		AvatarColor:     p.AvatarColor,
-		AvatarIcon:      p.AvatarIcon,
-		AvatarImagePath: p.AvatarImagePath,
-		IsAdmin:         p.IsAdmin,
-		HasPin:          p.HasPIN,
-		CreatedAt:       createdAtStr,
+		Id:                  p.ID,
+		Name:                p.Name,
+		AvatarColor:         p.AvatarColor,
+		AvatarIcon:          p.AvatarIcon,
+		AvatarImagePath:     p.AvatarImagePath,
+		IsAdmin:             p.IsAdmin,
+		HasPin:              p.HasPIN,
+		CreatedAt:           createdAtStr,
+		SubtitlePreferences: subPrefs,
 	}
 }
 
@@ -161,6 +175,17 @@ func (s *Server) Login(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to record session", Details: ptr(err.Error())})
 		return
 	}
+
+	ua := c.Request.UserAgent()
+	ip := c.ClientIP()
+	_ = s.db.RecordActivityLog(c.Request.Context(), db.ActivityLogEntry{
+		EventType: "logged_in",
+		UserID:    &user.ID,
+		Username:  &user.Username,
+		UserAgent: ptrOrNil(ua),
+		IPAddress: ptrOrNil(ip),
+		Details:   ptrOrNil(deviceName),
+	})
 
 	c.JSON(http.StatusOK, AuthLoginResponse{
 		Token:     token,
@@ -372,6 +397,27 @@ func (s *Server) UpdateProfile(c *gin.Context, id int) {
 		pinHash = &h
 	}
 
+	var subPrefs *db.SubtitlePreferences
+	if req.SubtitlePreferences != nil {
+		sp := &db.SubtitlePreferences{
+			Style:          "white_on_black",
+			BgTransparency: 20,
+		}
+		if req.SubtitlePreferences.Style != nil {
+			sp.Style = string(*req.SubtitlePreferences.Style)
+		}
+		if req.SubtitlePreferences.BgTransparency != nil {
+			sp.BgTransparency = *req.SubtitlePreferences.BgTransparency
+		}
+		if req.SubtitlePreferences.PreferredLanguages != nil {
+			sp.PreferredLanguages = *req.SubtitlePreferences.PreferredLanguages
+		}
+		if req.SubtitlePreferences.PreferSdh != nil {
+			sp.PreferSDH = *req.SubtitlePreferences.PreferSdh
+		}
+		subPrefs = sp
+	}
+
 	clearPIN := req.ClearPin != nil && *req.ClearPin
 	err := s.db.UpdateProfile(
 		c.Request.Context(),
@@ -382,6 +428,7 @@ func (s *Server) UpdateProfile(c *gin.Context, id int) {
 		req.IsAdmin,
 		pinHash,
 		clearPIN,
+		subPrefs,
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to update profile", Details: ptr(err.Error())})

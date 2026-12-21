@@ -7,6 +7,7 @@ import { useLogin } from '../../api/generated/hooks/useLogin'
 import { useAuth } from '../../context/auth'
 import { useHeaderContext } from '../../context/header'
 import { useFocusable, FocusContext, setFocus } from '../../lib/spatial-navigation'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { cn } from 'cn'
 
 export const Route = createFileRoute('/auth/login')({
@@ -14,6 +15,7 @@ export const Route = createFileRoute('/auth/login')({
 })
 
 function LoginPage() {
+  useDocumentTitle('Mao - Login')
   const navigate = useNavigate()
   const { setType } = useHeaderContext()
   const { login, isSetup } = useAuth()

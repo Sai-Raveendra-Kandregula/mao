@@ -5,9 +5,11 @@ import { CollectionCard } from '#components/mao/collections-section'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
+import { useDocumentTitle } from '#hooks/use-document-title'
 import { useListCollections } from '../../api/generated/hooks/useListCollections'
 
 export function CollectionsAllPreview() {
+    useDocumentTitle('Collections')
     const navigate = useNavigate()
     const { collections_all, collection_id, title_id } = useSearch({
         from: '/_home',

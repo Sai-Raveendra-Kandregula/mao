@@ -212,6 +212,79 @@ func migrate(db *sql.DB) error {
 	SELECT profile_id, movie_id, media_file_id, updated_at, updated_at, position_seconds, duration_seconds, completed
 	FROM watch_progress
 	WHERE NOT EXISTS (SELECT 1 FROM watch_history);
+
+	CREATE TABLE IF NOT EXISTS activity_logs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		event_type TEXT NOT NULL,
+		user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+		username TEXT,
+		profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+		profile_name TEXT,
+		movie_id INTEGER REFERENCES movies(id) ON DELETE SET NULL,
+		movie_title TEXT,
+		media_file_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+		user_agent TEXT,
+		ip_address TEXT,
+		details TEXT,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_activity_logs_created_at ON activity_logs(created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_activity_logs_event_type ON activity_logs(event_type, created_at DESC);
+
+	CREATE TABLE IF NOT EXISTS movie_people (
+		movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+		person_id INTEGER NOT NULL,
+		role_type TEXT NOT NULL,
+		PRIMARY KEY (movie_id, person_id, role_type)
+	);
+	CREATE INDEX IF NOT EXISTS idx_movie_people_person_id ON movie_people(person_id);
+
+	INSERT OR IGNORE INTO movie_people (movie_id, person_id, role_type)
+	SELECT m.id, CAST(j.value->>'id' AS INTEGER), 'cast'
+	FROM movies m, json_each(COALESCE(m.cast_json, '[]')) j
+	WHERE NOT EXISTS (SELECT 1 FROM movie_people WHERE role_type = 'cast')
+	  AND j.value->>'id' IS NOT NULL;
+
+	INSERT OR IGNORE INTO movie_people (movie_id, person_id, role_type)
+	SELECT m.id, CAST(j.value->>'id' AS INTEGER), 'crew'
+	FROM movies m, json_each(COALESCE(m.crew_json, '[]')) j
+	WHERE NOT EXISTS (SELECT 1 FROM movie_people WHERE role_type = 'crew')
+	  AND j.value->>'id' IS NOT NULL;
+
+	CREATE TABLE IF NOT EXISTS people (
+		id INTEGER PRIMARY KEY,
+		name TEXT NOT NULL,
+		biography TEXT,
+		birthday TEXT,
+		deathday TEXT,
+		place_of_birth TEXT,
+		known_for_department TEXT,
+		profile_path TEXT,
+		profile_url TEXT,
+		popularity REAL DEFAULT 0,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE TABLE IF NOT EXISTS profile_movie_reactions (
+		profile_id INTEGER NOT NULL,
+		movie_id INTEGER NOT NULL,
+		reaction TEXT NOT NULL CHECK (reaction IN ('dislike', 'like', 'love')),
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (profile_id, movie_id),
+		FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE,
+		FOREIGN KEY (movie_id) REFERENCES movies(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_profile_movie_reactions_profile ON profile_movie_reactions(profile_id);
+
+	CREATE TABLE IF NOT EXISTS profile_watchlist (
+		profile_id INTEGER NOT NULL,
+		item_type TEXT NOT NULL DEFAULT 'title' CHECK (item_type IN ('title', 'show')),
+		item_id INTEGER NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (profile_id, item_type, item_id),
+		FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_profile_watchlist_profile_created ON profile_watchlist(profile_id, item_type, created_at DESC);
 	`
 	_, err := db.Exec(schema)
 	if err != nil {
@@ -229,6 +302,19 @@ func migrate(db *sql.DB) error {
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN subtitle_languages_json TEXT;")
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN hdr_tags_json TEXT;")
 	_, _ = db.Exec("ALTER TABLE media_files ADD COLUMN video_codec_norm TEXT;")
+	_, _ = db.Exec("ALTER TABLE profiles ADD COLUMN subtitle_prefs_json TEXT;")
+	_, _ = db.Exec("ALTER TABLE watch_history ADD COLUMN watched_seconds INTEGER NOT NULL DEFAULT 0;")
+	_, _ = db.Exec(`
+		UPDATE watch_history
+		SET watched_seconds = CASE
+			WHEN julianday(last_watched_at) > julianday(started_at) THEN
+				MIN(CASE WHEN duration_seconds > 0 THEN duration_seconds ELSE position_seconds END,
+					MAX(0, CAST((julianday(last_watched_at) - julianday(started_at)) * 86400 AS INTEGER)))
+			ELSE MAX(0, position_seconds)
+		END
+		WHERE watched_seconds = 0
+		  AND NOT EXISTS (SELECT 1 FROM watch_history WHERE watched_seconds > 0);
+	`)
 	return nil
 }
 
@@ -246,7 +332,10 @@ func (d *DB) SaveMovie(ctx context.Context, id int, rawData map[string]interface
 		updated_at = CURRENT_TIMESTAMP;
 	`
 	_, err = d.conn.ExecContext(ctx, query, id, string(jsonBytes))
-	return err
+	if err != nil {
+		return err
+	}
+	return d.syncMoviePeople(ctx, id, jsonBytes)
 }
 
 func (d *DB) GetMovieRaw(ctx context.Context, id int) ([]byte, error) {
@@ -839,6 +928,24 @@ func (d *DB) DeleteMediaFileByPath(ctx context.Context, filePath string) error {
 	return err
 }
 
+func (d *DB) GetMediaFilePathsByLibrary(ctx context.Context, libraryID int) ([]string, error) {
+	rows, err := d.conn.QueryContext(ctx, `SELECT file_path FROM media_files WHERE library_id = ?`, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var paths []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		paths = append(paths, p)
+	}
+	return paths, rows.Err()
+}
+
 // ----------------------------------------------------------------------------
 // Internal Scan Helpers
 // ----------------------------------------------------------------------------
@@ -945,6 +1052,7 @@ type MovieRecommendationRow struct {
 	Genres       []string
 	Directors    []string
 	TopCast      []string
+	Keywords     []string
 }
 
 // ListMoviesForRecommendation returns all cached movies with extracted metadata features.
@@ -971,6 +1079,7 @@ func (d *DB) ListMoviesForRecommendation(ctx context.Context) ([]MovieRecommenda
 			Name string `json:"name"`
 			Job  string `json:"job"`
 		} `json:"crew"`
+		Keywords []string `json:"keywords"`
 	}
 
 	var results []MovieRecommendationRow
@@ -1013,6 +1122,11 @@ func (d *DB) ListMoviesForRecommendation(ctx context.Context) ([]MovieRecommenda
 			for i := 0; i < maxCast; i++ {
 				if feat.Cast[i].Name != "" {
 					r.TopCast = append(r.TopCast, feat.Cast[i].Name)
+				}
+			}
+			for _, kw := range feat.Keywords {
+				if trimmed := strings.TrimSpace(kw); trimmed != "" {
+					r.Keywords = append(r.Keywords, trimmed)
 				}
 			}
 		}

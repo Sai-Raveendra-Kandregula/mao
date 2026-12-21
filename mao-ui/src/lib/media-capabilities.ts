@@ -83,10 +83,10 @@ const AUDIO_PROBES: CodecProbe[] = [
     },
     {
         codec: 'mp3',
-        primaryMime: 'audio/mpeg',
+        primaryMime: 'audio/mp4; codecs="mp4a.40.34"',
         mimes: [
-            'audio/mpeg',
             'audio/mp4; codecs="mp4a.40.34"',
+            'audio/mp4; codecs="mp3"',
         ],
     },
     {
