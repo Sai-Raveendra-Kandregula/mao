@@ -133,3 +133,16 @@ func TestComputeSimilarMovies(t *testing.T) {
 		t.Fatalf("expected Loved Partial Match (ID 4) third, got %+v", similar)
 	}
 }
+
+func TestComputeSimilarMovies_KeywordsDifferentiateSameGenre(t *testing.T) {
+	movies := []db.MovieRecommendationRow{
+		{ID: 1, Title: "Target Time Travel", Genres: []string{"Action", "Science Fiction"}, Keywords: []string{"time travel", "dystopia", "artificial intelligence"}, ReleaseDate: "2020-01-01", VoteAverage: 8.0},
+		{ID: 2, Title: "Same Genre Transformers", Genres: []string{"Action", "Science Fiction"}, Keywords: []string{"robot", "alien", "based on toy"}, ReleaseDate: "2023-01-01", VoteAverage: 8.5},
+		{ID: 3, Title: "Same Genre & Keywords", Genres: []string{"Action", "Science Fiction"}, Keywords: []string{"time travel", "dystopia"}, ReleaseDate: "2021-01-01", VoteAverage: 7.4},
+	}
+
+	similar := ComputeSimilarMovies(movies, nil, 1, 5)
+	if len(similar) != 2 || similar[0].ID != 3 {
+		t.Fatalf("expected keyword-matching movie (ID 3) to rank above broad genre match (ID 2), got %+v", similar)
+	}
+}

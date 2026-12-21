@@ -1042,6 +1042,7 @@ type MovieRecommendationRow struct {
 	Genres       []string
 	Directors    []string
 	TopCast      []string
+	Keywords     []string
 }
 
 // ListMoviesForRecommendation returns all cached movies with extracted metadata features.
@@ -1068,6 +1069,7 @@ func (d *DB) ListMoviesForRecommendation(ctx context.Context) ([]MovieRecommenda
 			Name string `json:"name"`
 			Job  string `json:"job"`
 		} `json:"crew"`
+		Keywords []string `json:"keywords"`
 	}
 
 	var results []MovieRecommendationRow
@@ -1110,6 +1112,11 @@ func (d *DB) ListMoviesForRecommendation(ctx context.Context) ([]MovieRecommenda
 			for i := 0; i < maxCast; i++ {
 				if feat.Cast[i].Name != "" {
 					r.TopCast = append(r.TopCast, feat.Cast[i].Name)
+				}
+			}
+			for _, kw := range feat.Keywords {
+				if trimmed := strings.TrimSpace(kw); trimmed != "" {
+					r.Keywords = append(r.Keywords, trimmed)
 				}
 			}
 		}

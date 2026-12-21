@@ -20,10 +20,11 @@ type RecommendationResult struct {
 
 const (
 	weightGenre      = 3.0
+	weightKeyword    = 2.0
 	weightDirector   = 2.0
 	weightCast       = 1.5
 	weightCollection = 1.5
-	weightDecade     = 1.0
+	weightDecade     = 0.5
 	recencyHalfLife  = 60.0
 
 	reactionWeightDislike = -1.5
@@ -102,6 +103,11 @@ func buildMovieFeatureVectors(movies []db.MovieRecommendationRow) (int, []*mat.V
 		for _, g := range m.Genres {
 			if norm := strings.TrimSpace(strings.ToLower(g)); norm != "" {
 				feats = append(feats, weightedFeat{idx: addFeature("genre:" + norm), weight: weightGenre})
+			}
+		}
+		for _, kw := range m.Keywords {
+			if norm := strings.TrimSpace(strings.ToLower(kw)); norm != "" {
+				feats = append(feats, weightedFeat{idx: addFeature("keyword:" + norm), weight: weightKeyword})
 			}
 		}
 		for _, d := range m.Directors {

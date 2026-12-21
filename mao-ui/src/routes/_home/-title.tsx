@@ -7,6 +7,7 @@ import { useDocumentTitle } from '#hooks/use-document-title'
 import { ChaptersSection } from '#components/mao/chapters-section'
 import { CollectionMoviesRow } from '#components/mao/collections-section'
 import { CastCarousel, CrewCarousel } from '#components/mao/cast-carousel'
+import { MoreLikeThisRow, YouMayAlsoLikeRow } from '#components/mao/title-recommendation-rows'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
@@ -146,6 +147,19 @@ export function TitlePreview() {
                 key: 'TITLE_CREW_SECTION',
                 fullBleed: true,
                 component: <CrewCarousel crew={crew} />,
+            })
+        }
+
+        if (id > 0) {
+            sections.push({
+                key: 'TITLE_MORE_LIKE_THIS',
+                fullBleed: true,
+                component: <MoreLikeThisRow titleId={id} />,
+            })
+            sections.push({
+                key: 'TITLE_YOU_MAY_ALSO_LIKE',
+                fullBleed: true,
+                component: <YouMayAlsoLikeRow titleId={id} />,
             })
         }
 

@@ -796,7 +796,61 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 		}
 	}
 
+	s.enrichCreditProfileURLs(c.Request.Context(), &movie)
+
 	c.JSON(http.StatusOK, movie)
+}
+
+func (s *Server) enrichCreditProfileURLs(ctx context.Context, movie *MovieDetails) {
+	if movie == nil {
+		return
+	}
+	var missingIDs []int
+	seen := make(map[int]bool)
+	for _, c := range movie.Cast {
+		if (c.ProfileUrl == nil || *c.ProfileUrl == "") && !seen[c.Id] {
+			seen[c.Id] = true
+			missingIDs = append(missingIDs, c.Id)
+		}
+	}
+	for _, cr := range movie.Crew {
+		if (cr.ProfileUrl == nil || *cr.ProfileUrl == "") && !seen[cr.Id] {
+			seen[cr.Id] = true
+			missingIDs = append(missingIDs, cr.Id)
+		}
+	}
+	if len(missingIDs) == 0 {
+		return
+	}
+
+	cachedURLs, err := s.db.GetPersonProfileURLs(ctx, missingIDs)
+	if err != nil {
+		cachedURLs = nil
+	}
+
+	for i := range movie.Cast {
+		c := &movie.Cast[i]
+		if c.ProfileUrl != nil && *c.ProfileUrl != "" {
+			continue
+		}
+		if u, ok := cachedURLs[c.Id]; ok && u != "" {
+			c.ProfileUrl = ptr(u)
+		} else if c.ProfilePath != nil && *c.ProfilePath != "" {
+			c.ProfileUrl = ptr("https://image.tmdb.org/t/p/w300" + *c.ProfilePath)
+		}
+	}
+
+	for i := range movie.Crew {
+		cr := &movie.Crew[i]
+		if cr.ProfileUrl != nil && *cr.ProfileUrl != "" {
+			continue
+		}
+		if u, ok := cachedURLs[cr.Id]; ok && u != "" {
+			cr.ProfileUrl = ptr(u)
+		} else if cr.ProfilePath != nil && *cr.ProfilePath != "" {
+			cr.ProfileUrl = ptr("https://image.tmdb.org/t/p/w300" + *cr.ProfilePath)
+		}
+	}
 }
 
 func toCollectionSummary(c db.Collection) CollectionSummary {
@@ -994,6 +1048,8 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 		}
 	}
 
+	s.enrichCreditProfileURLs(c.Request.Context(), &movie)
+
 	c.JSON(http.StatusOK, movie)
 }
 
@@ -1079,7 +1135,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 
 	var personTasks []personTask
 	for i, cItem := range fetched.Credits.Cast {
-		if cItem.ProfilePath != nil && *cItem.ProfilePath != "" && cItem.Order < 30 {
+		if cItem.ProfilePath != nil && *cItem.ProfilePath != "" {
 			personTasks = append(personTasks, personTask{
 				isCast:   true,
 				index:    i,
@@ -1146,6 +1202,8 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		var profileURL *string
 		if u, ok := castProfileURLs[i]; ok {
 			profileURL = ptr(u)
+		} else if cItem.ProfilePath != nil && *cItem.ProfilePath != "" {
+			profileURL = ptr("https://image.tmdb.org/t/p/w300" + *cItem.ProfilePath)
 		}
 		cast = append(cast, CastMember{
 			Id:           cItem.ID,
@@ -1164,6 +1222,8 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		var profileURL *string
 		if u, ok := crewProfileURLs[i]; ok {
 			profileURL = ptr(u)
+		} else if crItem.ProfilePath != nil && *crItem.ProfilePath != "" {
+			profileURL = ptr("https://image.tmdb.org/t/p/w300" + *crItem.ProfilePath)
 		}
 		crew = append(crew, CrewMember{
 			Id:           crItem.ID,

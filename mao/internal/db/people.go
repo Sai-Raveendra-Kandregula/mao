@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -157,6 +158,37 @@ func (d *DB) GetBasicPersonFromMovies(ctx context.Context, personID int) (*Perso
 		ProfileURL: nullStrPtr(profileURL),
 		Popularity: pop.Float64,
 	}, nil
+}
+
+func (d *DB) GetPersonProfileURLs(ctx context.Context, ids []int) (map[int]string, error) {
+	out := make(map[int]string)
+	if len(ids) == 0 {
+		return out, nil
+	}
+
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+
+	query := `SELECT id, profile_url FROM people WHERE id IN (` + strings.Join(placeholders, ",") + `) AND profile_url IS NOT NULL AND profile_url != ''`
+	rows, err := d.conn.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id int
+		var url string
+		if err := rows.Scan(&id, &url); err != nil {
+			return nil, err
+		}
+		out[id] = url
+	}
+	return out, rows.Err()
 }
 
 func nullStrPtr(ns sql.NullString) *string {
