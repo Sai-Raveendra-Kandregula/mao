@@ -109,7 +109,21 @@ func (s *Server) GetHome(c *gin.Context) {
 			}
 		}
 
-		// 1 & 2. Recommended for You & Watch Again
+		// 1. Watchlist
+		if wlRows, err := s.db.ListWatchlistMovies(ctx, profile.ID, homeSectionLimit, 0); err == nil && len(wlRows) > 0 {
+			wlMovies := make([]MovieSummary, 0, len(wlRows))
+			for _, r := range wlRows {
+				wlMovies = append(wlMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+			}
+			sections["Watchlist"] = HomeSection{
+				Order:    1,
+				HasMore:  false,
+				ItemType: HomeSectionItemTypeTitle,
+				Items:    movieSummariesToSectionItems(wlMovies),
+			}
+		}
+
+		// 2 & 3. Recommended for You & Watch Again
 		if rec, err := recommendations.RecommendForProfile(ctx, s.db, profile.ID, 15); err == nil && rec != nil {
 			if len(rec.Recommended) > 0 {
 				recMovies := make([]MovieSummary, 0, len(rec.Recommended))
@@ -117,7 +131,7 @@ func (s *Server) GetHome(c *gin.Context) {
 					recMovies = append(recMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
 				}
 				sections["Recommended for You"] = HomeSection{
-					Order:    1,
+					Order:    2,
 					HasMore:  false,
 					ItemType: HomeSectionItemTypeTitle,
 					Items:    movieSummariesToSectionItems(recMovies),
@@ -129,7 +143,7 @@ func (s *Server) GetHome(c *gin.Context) {
 					waMovies = append(waMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
 				}
 				sections["Watch Again"] = HomeSection{
-					Order:    2,
+					Order:    3,
 					HasMore:  false,
 					ItemType: HomeSectionItemTypeTitle,
 					Items:    movieSummariesToSectionItems(waMovies),
@@ -161,10 +175,10 @@ func (s *Server) GetHome(c *gin.Context) {
 		}
 	}
 
-	// 3, 4, 5. Standard sorted title sections
-	addSortedMovieSection("Recently Added", "recently_added", 3)
-	addSortedMovieSection("Top Rated", "rating", 4)
-	addSortedMovieSection("Recently Released", "recently_released", 5)
+	// 4, 5, 6. Standard sorted title sections
+	addSortedMovieSection("Recently Added", "recently_added", 4)
+	addSortedMovieSection("Top Rated", "rating", 5)
+	addSortedMovieSection("Recently Released", "recently_released", 6)
 
 	// 6. Collections (randomized up to 25)
 	includeSingle := s.db.GetShowSingleItemCollections(ctx)
@@ -180,17 +194,17 @@ func (s *Server) GetHome(c *gin.Context) {
 			colSummaries = append(colSummaries, toCollectionSummary(cols[idx]))
 		}
 		sections["Collections"] = HomeSection{
-			Order:    6,
+			Order:    7,
 			HasMore:  hasMoreCols,
 			ItemType: HomeSectionItemTypeCollection,
 			Items:    collectionsToSectionItems(colSummaries),
 		}
 	}
 
-	// 7. Genres
+	// 8. Genres
 	if genres, err := s.db.ListGenres(ctx); err == nil && len(genres) > 0 {
 		sections["Genres"] = HomeSection{
-			Order:    7,
+			Order:    8,
 			HasMore:  false,
 			ItemType: HomeSectionItemTypeGenre,
 			Items:    genresToSectionItems(genres),

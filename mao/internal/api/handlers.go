@@ -719,6 +719,77 @@ func (s *Server) DeleteMovieReaction(c *gin.Context, id int) {
 	})
 }
 
+func (s *Server) GetWatchlist(c *gin.Context, params GetWatchlistParams) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	limit := 25
+	if params.Limit != nil && *params.Limit > 0 {
+		limit = *params.Limit
+		if limit > 100 {
+			limit = 100
+		}
+	}
+	offset := 0
+	if params.Offset != nil && *params.Offset > 0 {
+		offset = *params.Offset
+	}
+
+	rows, err := s.db.ListWatchlistMovies(c.Request.Context(), profile.ID, limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to load watchlist", Details: ptr(err.Error())})
+		return
+	}
+
+	movies := make([]MovieSummary, 0, len(rows))
+	for _, r := range rows {
+		movies = append(movies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+	}
+
+	c.JSON(http.StatusOK, WatchlistResponse{
+		Movies: movies,
+	})
+}
+
+func (s *Server) AddMovieToWatchlist(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	if err := s.db.AddToWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to add to watchlist", Details: ptr(err.Error())})
+		return
+	}
+
+	c.JSON(http.StatusOK, WatchlistStatusResponse{
+		MovieId:     id,
+		InWatchlist: true,
+	})
+}
+
+func (s *Server) RemoveMovieFromWatchlist(c *gin.Context, id int) {
+	profile := GetCurrentProfile(c)
+	if profile == nil {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Profile selection required"})
+		return
+	}
+
+	if err := s.db.RemoveFromWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to remove from watchlist", Details: ptr(err.Error())})
+		return
+	}
+
+	c.JSON(http.StatusOK, WatchlistStatusResponse{
+		MovieId:     id,
+		InWatchlist: false,
+	})
+}
+
 func (s *Server) GetMovieById(c *gin.Context, id int) {
 	rawBytes, err := s.db.GetMovieRaw(c.Request.Context(), id)
 	if err != nil {
@@ -793,6 +864,9 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 		if reaction, err := s.db.GetProfileMovieReaction(c.Request.Context(), profile.ID, id); err == nil && reaction != "" {
 			r := MovieReaction(reaction)
 			movie.UserReaction = &r
+		}
+		if inWL, err := s.db.IsInWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err == nil {
+			movie.InWatchlist = ptr(inWL)
 		}
 	}
 
@@ -1045,6 +1119,9 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 		if reaction, err := s.db.GetProfileMovieReaction(c.Request.Context(), profile.ID, id); err == nil && reaction != "" {
 			r := MovieReaction(reaction)
 			movie.UserReaction = &r
+		}
+		if inWL, err := s.db.IsInWatchlist(c.Request.Context(), profile.ID, db.WatchlistItemTypeTitle, id); err == nil {
+			movie.InWatchlist = ptr(inWL)
 		}
 	}
 

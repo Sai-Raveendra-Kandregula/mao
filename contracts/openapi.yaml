@@ -577,6 +577,108 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/watchlist:
+    get:
+      summary: Get profile watchlist
+      description: Returns movies saved to the active profile's watchlist
+      operationId: getWatchlist
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of items to return
+          required: false
+          schema:
+            type: integer
+            default: 25
+        - name: offset
+          in: query
+          description: Pagination offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Profile watchlist movies
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/movies/{id}/watchlist:
+    put:
+      summary: Add movie to profile watchlist
+      description: Adds the specified movie to the active profile's watchlist
+      operationId: addMovieToWatchlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watchlist status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistStatusResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Remove movie from profile watchlist
+      description: Removes the specified movie from the active profile's watchlist
+      operationId: removeMovieFromWatchlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: TMDB movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Watchlist status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistStatusResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/movies/{id}/sync:
     post:
       summary: Sync movie and media from TMDB
@@ -1778,6 +1880,8 @@ components:
         user_reaction:
           $ref: '#/components/schemas/MovieReaction'
           nullable: true
+        in_watchlist:
+          type: boolean
 
     CollectionSummary:
       type: object
@@ -2464,6 +2568,27 @@ components:
           nullable: true
 
     SimilarMoviesResponse:
+      type: object
+      required:
+        - movies
+      properties:
+        movies:
+          type: array
+          items:
+            $ref: '#/components/schemas/MovieSummary'
+
+    WatchlistStatusResponse:
+      type: object
+      required:
+        - movie_id
+        - in_watchlist
+      properties:
+        movie_id:
+          type: integer
+        in_watchlist:
+          type: boolean
+
+    WatchlistResponse:
       type: object
       required:
         - movies

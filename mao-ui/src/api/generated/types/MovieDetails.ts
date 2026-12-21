@@ -56,4 +56,5 @@ export type MovieDetails = {
   media_files?: MediaFileItem[];
   collections?: CollectionSummary[];
   user_reaction?: MovieReactionKey | (null | null);
+  in_watchlist?: boolean;
 };

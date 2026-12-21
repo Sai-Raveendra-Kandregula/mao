@@ -275,6 +275,16 @@ func migrate(db *sql.DB) error {
 		FOREIGN KEY (movie_id) REFERENCES movies(id) ON DELETE CASCADE
 	);
 	CREATE INDEX IF NOT EXISTS idx_profile_movie_reactions_profile ON profile_movie_reactions(profile_id);
+
+	CREATE TABLE IF NOT EXISTS profile_watchlist (
+		profile_id INTEGER NOT NULL,
+		item_type TEXT NOT NULL DEFAULT 'title' CHECK (item_type IN ('title', 'show')),
+		item_id INTEGER NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (profile_id, item_type, item_id),
+		FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_profile_watchlist_profile_created ON profile_watchlist(profile_id, item_type, created_at DESC);
 	`
 	_, err := db.Exec(schema)
 	if err != nil {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Film, Heart, InfoIcon, PlayIcon, PlusIcon, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Check, Film, Heart, InfoIcon, PlayIcon, PlusIcon, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
 import { MovieReactionPicker } from '#components/mao/movie-reaction-picker'
@@ -7,8 +7,13 @@ import { FocusContext, SpatialNavigation, setFocus, useFocusable } from '#lib/sp
 import { useIsWebOS } from '#lib/platform'
 import { getCachedImageUrl } from '#lib/image-cache'
 import { cn } from 'cn'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getMovieWatchProgressQueryOptions } from '../../api/generated/hooks/useGetMovieWatchProgress'
+import { getMovieByIdQueryKey } from '../../api/generated/hooks/useGetMovieById'
+import { getHomeQueryKey } from '../../api/generated/hooks/useGetHome'
+import { getWatchlistQueryKey } from '../../api/generated/hooks/useGetWatchlist'
+import { useAddMovieToWatchlist } from '../../api/generated/hooks/useAddMovieToWatchlist'
+import { useRemoveMovieFromWatchlist } from '../../api/generated/hooks/useRemoveMovieFromWatchlist'
 import type { GetMovieByIdStatus200 } from '../../api/generated/types/GetMovieById'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 
@@ -212,6 +217,48 @@ export function TitleHeroSection({
     }, [reactionOpen])
 
     const hasFullDetails = 'crew' in movie
+    const queryClient = useQueryClient()
+    const [inWatchlist, setInWatchlist] = useState(Boolean(hasFullDetails && movie.in_watchlist))
+    useEffect(() => {
+        setInWatchlist(Boolean('crew' in movie && movie.in_watchlist))
+    }, [movie])
+
+    const addWatchlistMutation = useAddMovieToWatchlist()
+    const removeWatchlistMutation = useRemoveMovieFromWatchlist()
+    const isWatchlistPending = addWatchlistMutation.isPending || removeWatchlistMutation.isPending
+
+    const handleToggleWatchlist = () => {
+        if (onPlus) {
+            onPlus()
+            return
+        }
+        if (!hasFullDetails || isWatchlistPending) return
+        const prev = inWatchlist
+        const next = !prev
+        setInWatchlist(next)
+        const invalidate = () => {
+            queryClient.invalidateQueries({ queryKey: getMovieByIdQueryKey({ path: { id: movie.id } }) })
+            queryClient.invalidateQueries({ queryKey: getHomeQueryKey() })
+            queryClient.invalidateQueries({ queryKey: getWatchlistQueryKey() })
+        }
+        if (next) {
+            addWatchlistMutation.mutate(
+                { path: { id: movie.id } },
+                {
+                    onSuccess: invalidate,
+                    onError: () => setInWatchlist(prev),
+                }
+            )
+        } else {
+            removeWatchlistMutation.mutate(
+                { path: { id: movie.id } },
+                {
+                    onSuccess: invalidate,
+                    onError: () => setInWatchlist(prev),
+                }
+            )
+        }
+    }
     const { data: fetchedProgress, isPending: isProgressQueryLoading } = useQuery({
         ...getMovieWatchProgressQueryOptions({ path: { movieId: movie.id } }),
         enabled: showActions && movie.id > 0 && !hasFullDetails && backdropSlideDirection === undefined,
@@ -450,12 +497,14 @@ export function TitleHeroSection({
                                             <FocusingButton
                                                 focusKey="TITLE_ACTION_PLUS"
                                                 onArrowPress={undefined}
-                                                onClick={onPlus}
+                                                onClick={handleToggleWatchlist}
                                                 size="icon-lg"
                                                 variant="outline"
+                                                aria-pressed={inWatchlist}
+                                                aria-label={inWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
                                                 blockScrollPosition="end"
                                             >
-                                                <PlusIcon />
+                                                {inWatchlist ? <Check className="text-emerald-400" /> : <PlusIcon />}
                                             </FocusingButton>
                                             <FocusingButton
                                                 focusKey="TITLE_ACTION_INFO"

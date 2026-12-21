@@ -1,8 +1,6 @@
 import { memo } from 'react'
 import { PlayIcon } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
-import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '#components/ui/carousel'
-import { FocusContext, useFocusable } from '#lib/spatial-navigation'
 import { cn } from 'cn'
 import type { ChapterInfo } from '../../api/generated/types/ChapterInfo'
 import { formatDuration } from '../../utils/time'
