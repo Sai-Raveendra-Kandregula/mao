@@ -27,6 +27,7 @@ type MovieFilterParams struct {
 	Genres            []string
 	PersonID          *int
 	HasChapters       *bool
+	HasCredits        *bool
 	HasSubs           *bool
 	MultiAudio        *bool
 	MultipleFiles     *bool
@@ -232,6 +233,14 @@ func buildMovieFilterWhere(params MovieFilterParams) (string, []interface{}) {
 			conditions = append(conditions, "EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND mf.has_chapters = 1)")
 		} else {
 			conditions = append(conditions, "EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id) AND NOT EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND mf.has_chapters = 1)")
+		}
+	}
+
+	if params.HasCredits != nil {
+		if *params.HasCredits {
+			conditions = append(conditions, "EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND mf.credits_start_seconds IS NOT NULL)")
+		} else {
+			conditions = append(conditions, "EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id) AND NOT EXISTS (SELECT 1 FROM media_files mf WHERE mf.movie_id = movies.id AND mf.credits_start_seconds IS NOT NULL)")
 		}
 	}
 

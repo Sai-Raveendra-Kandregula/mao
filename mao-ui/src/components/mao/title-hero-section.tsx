@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Film, Heart, InfoIcon, PlayIcon, PlusIcon, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
+import { MediaInfoTagList } from '#components/mao/media-info-tag'
 import { MovieReactionPicker } from '#components/mao/movie-reaction-picker'
 import { FocusContext, SpatialNavigation, setFocus, useFocusable } from '#lib/spatial-navigation'
 import { useIsWebOS } from '#lib/platform'
@@ -358,12 +359,12 @@ export function TitleHeroSection({
                             )}
                         </AnimatePresence>
                     )}
-                    {isTV && <div className="pointer-events-none absolute inset-0 bg-black/60" />}
+                    <div className={cn('pointer-events-none absolute inset-0', isTV ? 'bg-black/60' : 'bg-black/40')} />
                 </motion.div>
             )}
             <motion.div
                 style={isTV ? undefined : { opacity: overlayOpacity }}
-                className="absolute top-0 h-screen w-full bg-linear-to-t from-popover to-50% to-transparent translate-z-0"
+                className="pointer-events-none absolute top-0 h-screen w-full bg-linear-to-t from-popover via-popover/75 via-45% to-75% to-transparent translate-z-0"
             />
             <div className="absolute top-0 h-full w-full">
                 <div
@@ -396,11 +397,11 @@ export function TitleHeroSection({
                                     {logoUrl ? (
                                         <img
                                             alt={movie.title}
-                                            className="max-h-36 max-w-md object-contain"
+                                            className="max-h-36 max-w-md object-contain drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]"
                                             src={logoUrl}
                                         />
                                     ) : (
-                                        <h1 className="line-clamp-2 max-w-2xl text-center text-5xl font-semibold">
+                                        <h1 className="line-clamp-2 max-w-2xl text-center text-5xl font-semibold drop-shadow-lg">
                                             {movie.title}
                                         </h1>
                                     )}
@@ -428,15 +429,8 @@ export function TitleHeroSection({
                                             </span>
                                         )}
                                     </div>
-                                    <div className="flex min-h-6 items-center justify-center gap-2">
-                                        {tags && tags.map((t) => (
-                                            <span
-                                                key={t}
-                                                className="bg-foreground text-muted rounded-sm px-2 font-semibold"
-                                            >
-                                                {t}
-                                            </span>
-                                        ))}
+                                    <div className="flex min-h-6 flex-wrap items-center justify-center gap-3">
+                                        <MediaInfoTagList tags={tags} />
                                     </div>
                                 </div>
                             </motion.div>

@@ -41,14 +41,11 @@ type Server struct {
 func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Client) *Server {
 	mgr := stream.NewManager()
 	mgr.SetProgressCallback(func(ctx context.Context, profileID, movieID, mediaFileID int, audioTrackID, subTrackID *int, positionSeconds, durationSeconds int) {
-		completed := false
-		if durationSeconds > 0 && float64(positionSeconds)/float64(durationSeconds) >= 0.90 {
-			completed = true
-		}
 		var mfIDPtr *int
 		if mediaFileID > 0 {
 			mfIDPtr = &mediaFileID
 		}
+		completed := database.IsWatchCompleted(ctx, mfIDPtr, positionSeconds, durationSeconds)
 		_ = database.SaveWatchProgress(ctx, profileID, movieID, mfIDPtr, audioTrackID, subTrackID, positionSeconds, durationSeconds, completed)
 	})
 	s := &Server{
@@ -307,7 +304,7 @@ func (s *Server) MatchMediaFile(c *gin.Context, id int) {
 		return
 	}
 
-	// 2. Update media file link in DB
+	// 2. Update media file link in DB and clear stale credits cache for the new title
 	if err := s.db.UpdateMediaFileMatch(ctx, id, &req.MovieId, "matched"); err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error:   "Failed to update media file match in database",
@@ -315,6 +312,44 @@ func (s *Server) MatchMediaFile(c *gin.Context, id int) {
 		})
 		return
 	}
+	_ = s.db.ClearMediaFileCredits(ctx, id)
+
+	mf, err := s.db.GetMediaFileByID(ctx, id)
+	if err != nil || mf == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: "Failed to reload updated media file",
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, toMediaFileItem(*mf))
+}
+
+func (s *Server) UnmatchMediaFile(c *gin.Context, id int) {
+	ctx := c.Request.Context()
+	existing, err := s.db.GetMediaFileByID(ctx, id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to load media file",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	if existing == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{
+			Error: "Media file not found",
+		})
+		return
+	}
+
+	if err := s.db.UpdateMediaFileMatch(ctx, id, nil, "unmatched"); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error:   "Failed to unlink media file in database",
+			Details: ptr(err.Error()),
+		})
+		return
+	}
+	_ = s.db.ClearMediaFileCredits(ctx, id)
 
 	mf, err := s.db.GetMediaFileByID(ctx, id)
 	if err != nil || mf == nil {
@@ -484,6 +519,7 @@ func (s *Server) GetMovies(c *gin.Context, params GetMoviesParams) {
 		Genres:            normalizeCommaValues(params.Genre),
 		PersonID:          params.PersonId,
 		HasChapters:       params.HasChapters,
+		HasCredits:        params.HasCredits,
 		HasSubs:           params.HasSubs,
 		MultiAudio:        params.MultiAudio,
 		MultipleFiles:     params.MultipleFiles,
@@ -833,6 +869,7 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 			for _, f := range mfs {
 				items = append(items, toMediaFileItem(f))
 			}
+			s.attachMediaFileLabels(c.Request.Context(), items)
 			movie.MediaFiles = &items
 			movie.StreamUrl = ptr(fmt.Sprintf("/api/movies/%d/stream", id))
 		}
@@ -1089,6 +1126,7 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 		for _, f := range mfs {
 			items = append(items, toMediaFileItem(f))
 		}
+		s.attachMediaFileLabels(c.Request.Context(), items)
 		movie.MediaFiles = &items
 		movie.StreamUrl = ptr(fmt.Sprintf("/api/movies/%d/stream", id))
 	}
@@ -2126,11 +2164,13 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		}
 	}
 
+	sameMediaFile := savedProgress != nil && savedProgress.MediaFileID != nil && *savedProgress.MediaFileID == activeMF.ID
+
 	// 3. Resolve Audio Track
 	audioTrackID := -1
 	if req.AudioTrackId != nil {
 		audioTrackID = *req.AudioTrackId
-	} else if savedProgress != nil && savedProgress.AudioTrackID != nil {
+	} else if sameMediaFile && savedProgress.AudioTrackID != nil {
 		audioTrackID = *savedProgress.AudioTrackID
 	}
 	audioStreamIndex, audioCodec, audioChannels := resolveAudioTrackMeta(activeMF, audioTrackID)
@@ -2145,7 +2185,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		if *req.SubtitleTrackId > 0 {
 			subTrackIDPtr = req.SubtitleTrackId
 		}
-	} else if savedProgress != nil && savedProgress.SubtitleTrackID != nil && (req.FromStart == nil || !*req.FromStart) {
+	} else if sameMediaFile && savedProgress.SubtitleTrackID != nil && (req.FromStart == nil || !*req.FromStart) {
 		subTrackIDPtr = savedProgress.SubtitleTrackID
 	} else if currentProfile != nil && currentProfile.SubtitlePrefs != nil {
 		subTrackIDPtr = selectPreferredSubtitleTrackID(*activeMF, currentProfile.SubtitlePrefs)
@@ -2167,23 +2207,26 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	ext := strings.ToLower(filepath.Ext(activeMF.FilePath))
 	if ext != ".mkv" && ext != ".mp4" && ext != ".m4v" && plan.VideoCopy && plan.AudioCopy {
 		chapters := extractChaptersFromMediaFile(*activeMF)
+		creditsStart, creditsEnd, _, _ := s.resolveOrScheduleCredits(c.Request.Context(), id, activeMF)
 		vTrans := false
 		aTrans := false
 		copyStr := "copy"
 		c.JSON(http.StatusOK, PlaybackSessionResponse{
-			StreamId:         fmt.Sprintf("direct_%d_%d", id, activeMF.ID),
-			StreamUrl:        fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
-			MovieId:          id,
-			MediaFileId:      activeMF.ID,
-			AudioTrackId:     audioTrackIDPtr,
-			SubtitleTrackId:  subTrackIDPtr,
-			StartSeconds:     float32(startSeconds),
-			DurationSeconds:  float32(duration),
-			Chapters:         &chapters,
-			VideoTranscoding: &vTrans,
-			AudioTranscoding: &aTrans,
-			TargetVideoCodec: &copyStr,
-			TargetAudioCodec: &copyStr,
+			StreamId:            fmt.Sprintf("direct_%d_%d", id, activeMF.ID),
+			StreamUrl:           fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
+			MovieId:             id,
+			MediaFileId:         activeMF.ID,
+			AudioTrackId:        audioTrackIDPtr,
+			SubtitleTrackId:     subTrackIDPtr,
+			StartSeconds:        float32(startSeconds),
+			DurationSeconds:     float32(duration),
+			Chapters:            &chapters,
+			VideoTranscoding:    &vTrans,
+			AudioTranscoding:    &aTrans,
+			TargetVideoCodec:    &copyStr,
+			TargetAudioCodec:    &copyStr,
+			CreditsStartSeconds: creditsStart,
+			CreditsEndSeconds:   creditsEnd,
 		})
 		return
 	}
@@ -2249,6 +2292,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		targetACh = &ch
 	}
 	actualStart := float32(session.ActualStartSeconds)
+	creditsStart, creditsEnd, _, _ := s.resolveOrScheduleCredits(c.Request.Context(), id, activeMF)
 	resp := PlaybackSessionResponse{
 		StreamId:            session.ID,
 		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
@@ -2265,6 +2309,8 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		TargetVideoCodec:    &targetV,
 		TargetAudioCodec:    &targetA,
 		TargetAudioChannels: targetACh,
+		CreditsStartSeconds: creditsStart,
+		CreditsEndSeconds:   creditsEnd,
 	}
 
 	c.JSON(http.StatusOK, resp)

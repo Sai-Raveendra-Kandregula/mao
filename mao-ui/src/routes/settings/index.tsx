@@ -7,6 +7,7 @@ import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { ActivityTab } from '#components/mao/manage/activity-tab'
 import { LibrariesTab } from '#components/mao/manage/libraries-tab'
 import { LibraryTab, type LibraryFilterSearch } from '#components/mao/manage/library-tab'
+import { ManageTitleDetail } from '#components/mao/manage/manage-title-detail'
 import { ProfilesTab } from '#components/mao/manage/profiles-tab'
 import { ServerConfigTab } from '#components/mao/manage/server-config-tab'
 import { UsersTab } from '#components/mao/manage/users-tab'
@@ -38,6 +39,7 @@ const manageSearchSchema = z.object({
   sort: z.enum(['recently_added', 'recently_released', 'rating', 'title_asc', 'title_desc']).optional(),
   genre: stringArrayParam,
   has_chapters: boolParam,
+  has_credits: boolParam,
   has_subs: boolParam,
   multi_audio: boolParam,
   multiple_files: boolParam,
@@ -53,6 +55,7 @@ const manageSearchSchema = z.object({
   watch_status: z.enum(['unwatched', 'in_progress', 'watched']).optional(),
   decade: stringArrayParam,
   min_rating: z.coerce.number().optional(),
+  title_id: z.coerce.number().optional(),
 })
 
 type ManageTabKey = 'libraries' | 'library' | 'users' | 'profiles' | 'config' | 'activity'
@@ -66,7 +69,7 @@ function ManagePage() {
   useDocumentTitle('Mao - Server Management')
   const navigate = useNavigate()
   const search = Route.useSearch()
-  const { tab, ...libraryFilters } = search
+  const { tab, title_id: selectedTitleId, ...libraryFilters } = search
   const activeTab: ManageTabKey = tab || 'libraries'
   const { user } = useAuth()
 
@@ -172,11 +175,26 @@ function ManagePage() {
 
       {activeTab === 'library' ? (
         <div className="min-h-0 flex-1 overflow-hidden pb-6">
-          <LibraryTab
-            filters={libraryFilters}
-            onUpdateFilters={updateLibraryFilters}
-            onGoToLibraries={() => setActiveTab('libraries')}
-          />
+          {selectedTitleId ? (
+            <ManageTitleDetail
+              titleId={selectedTitleId}
+              onBack={() => {
+                navigate({
+                  to: '.',
+                  search: (prev) => {
+                    const { title_id: _removed, ...rest } = prev
+                    return rest
+                  },
+                })
+              }}
+            />
+          ) : (
+            <LibraryTab
+              filters={libraryFilters}
+              onUpdateFilters={updateLibraryFilters}
+              onGoToLibraries={() => setActiveTab('libraries')}
+            />
+          )}
         </div>
       ) : (
         <MaoScrollArea className="min-h-0 flex-1" contentClassName="pb-12">

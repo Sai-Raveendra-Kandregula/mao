@@ -46,6 +46,11 @@ export type GetMoviesQuery = {
    */
   has_chapters?: boolean;
   /**
+   * @description Filter by whether the title has detected credits timestamps
+   * @type boolean | undefined
+   */
+  has_credits?: boolean;
+  /**
    * @description Filter by whether the title has subtitle tracks
    * @type boolean | undefined
    */

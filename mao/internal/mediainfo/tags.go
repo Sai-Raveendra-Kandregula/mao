@@ -2,16 +2,22 @@ package mediainfo
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"mao/internal/db"
 )
+
+var reIMAX = regexp.MustCompile(`(?i)(?:^|[\s._\-\(\[])imax(?:$|[\s._\-\)\]])`)
 
 var orderedTagPriority = []string{
 	// Resolution
 	"4K UHD",
 	"1080p",
 	"720p",
+
+	// Edition / Format
+	"IMAX",
 
 	// HDR Technologies
 	"Dolby Vision",
@@ -57,6 +63,11 @@ func DeriveVideoTags(file db.MediaFile) []string {
 		foundTags["1080p"] = true
 	case "720p":
 		foundTags["720p"] = true
+	}
+
+	// 1b. Edition / Format
+	if reIMAX.MatchString(file.FileName) || reIMAX.MatchString(file.FilePath) {
+		foundTags["IMAX"] = true
 	}
 
 	// 2. HDR Formats
@@ -208,7 +219,12 @@ func DeriveDisplayTags(files []db.MediaFile) []string {
 			foundTags["720p"] = true
 		}
 
-		// 2. HDR Formats
+		// 1b. Edition / Format
+	if reIMAX.MatchString(file.FileName) || reIMAX.MatchString(file.FilePath) {
+		foundTags["IMAX"] = true
+	}
+
+	// 2. HDR Formats
 		hdrLower := strings.ToLower(file.HDRFormat)
 		if strings.Contains(hdrLower, "dolby vision") || strings.Contains(hdrLower, "dovi") {
 			foundTags["Dolby Vision"] = true

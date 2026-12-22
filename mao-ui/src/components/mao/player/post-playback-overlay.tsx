@@ -17,6 +17,8 @@ export interface PostPlaybackOverlayProps {
     movieTitle: string
     backdropUrl?: string | null
     initialReaction?: MovieReactionKey | null
+    hasMiniPlayer?: boolean
+    onExpandVideo?: () => void
     onExitToTitle: () => void
     onSelectSuggestion: (movie: MovieSummary) => void
 }
@@ -82,12 +84,53 @@ function SuggestionCard({
     )
 }
 
+function MiniPlayerFocusTarget({
+    onExpand,
+    onInteract,
+}: {
+    onExpand: () => void
+    onInteract: () => void
+}) {
+    const { ref, focused } = useFocusable<HTMLButtonElement>({
+        focusKey: 'POST_PLAY_MINI_PLAYER',
+        onFocus: onInteract,
+        onEnterPress: onExpand,
+    })
+
+    return (
+        <button
+            ref={ref}
+            type="button"
+            onClick={onExpand}
+            onMouseEnter={onInteract}
+            aria-label="Return to fullscreen playback"
+            className={cn(
+                'fixed top-6 right-8 z-[65] aspect-video w-72 cursor-pointer rounded-xl transition-all outline-none sm:w-96',
+                focused
+                    ? 'ring-4 ring-white shadow-2xl'
+                    : 'ring-1 ring-white/20 hover:ring-2 hover:ring-white/70'
+            )}
+        >
+            <span
+                className={cn(
+                    'pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-2 py-1 text-xs font-medium text-white transition-opacity',
+                    focused ? 'opacity-100' : 'opacity-0'
+                )}
+            >
+                Watch Credits
+            </span>
+        </button>
+    )
+}
+
 export function PostPlaybackOverlay({
     open,
     movieId,
     movieTitle,
     backdropUrl,
     initialReaction = null,
+    hasMiniPlayer = false,
+    onExpandVideo,
     onExitToTitle,
     onSelectSuggestion,
 }: PostPlaybackOverlayProps) {
@@ -186,8 +229,12 @@ export function PostPlaybackOverlay({
                     </div>
                 )}
 
+                {hasMiniPlayer && onExpandVideo && (
+                    <MiniPlayerFocusTarget onExpand={onExpandVideo} onInteract={stopTimer} />
+                )}
+
                 <div className="relative z-10 flex h-full w-full flex-col justify-between px-8 py-10 sm:px-12 lg:px-16 lg:py-12">
-                    <div className="flex flex-col gap-5">
+                    <div className={cn('flex flex-col gap-5', hasMiniPlayer && 'pr-76 sm:pr-[26rem]')}>
                         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
                             How was {movieTitle || 'this title'}?
                         </h1>

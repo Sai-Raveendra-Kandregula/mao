@@ -279,7 +279,10 @@ export function VersionDialog({
                   )}
                 >
                   <span className="max-w-full truncate inline-flex gap-1 items-center">
-                    {isSelected && <Check className="mr-2" />} {f.resolution_label || f.resolution || 'Original'} - {f.file_name} ({(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)
+                    {isSelected && <Check className="mr-2" />}
+                    {f.label
+                      ? `${f.label} (${f.resolution_label || f.resolution || 'Original'} • ${(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)`
+                      : `${f.resolution_label || f.resolution || 'Original'} - ${f.file_name} (${(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)`}
                   </span>
                 </Button>
               )

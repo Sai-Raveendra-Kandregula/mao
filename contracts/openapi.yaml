@@ -143,6 +143,12 @@ paths:
           required: false
           schema:
             type: boolean
+        - name: has_credits
+          in: query
+          description: Filter by whether the title has detected credits timestamps
+          required: false
+          schema:
+            type: boolean
         - name: has_subs
           in: query
           description: Filter by whether the title has subtitle tracks
@@ -679,6 +685,156 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/media-files/{id}/credits:
+    get:
+      summary: Get detected credits timestamps for a media file
+      description: Returns cached or detected end-credits start/end timestamps for the given media file
+      operationId: getMediaFileCredits
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Media file ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Credits detection result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaFileCreditsResponse'
+        '404':
+          description: Media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: Update credits timestamps for a media file
+      description: Manually sets or clears end-credits start/end timestamps for the given media file
+      operationId: updateMediaFileCredits
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Media file ID
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMediaFileCreditsRequest'
+      responses:
+        '200':
+          description: Updated credits timestamps
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaFileCreditsResponse'
+        '400':
+          description: Invalid timestamps
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/media-files/{id}/credits/redetect:
+    post:
+      summary: Re-detect credits timestamps for a media file
+      description: Clears cached credits timestamps and re-runs tiered credits detection
+      operationId: redetectMediaFileCredits
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Media file ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Credits detection result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaFileCreditsResponse'
+        '404':
+          description: Media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/media-files/{id}/label:
+    put:
+      summary: Set or clear custom version label for a media file
+      description: Sets a human-readable version label (e.g. Theatrical Cut, IMAX) used in the player version switcher
+      operationId: updateMediaFileLabel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Media file ID
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMediaFileLabelRequest'
+      responses:
+        '200':
+          description: Updated media file label
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaFileLabelResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/movies/{id}/sync:
     post:
       summary: Sync movie and media from TMDB
@@ -995,6 +1151,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MediaFileItem'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/media/{id}/unmatch:
+    post:
+      summary: Unlink a media file from its TMDB movie
+      description: Unlinks a media file from its matched TMDB movie and marks it as unmatched
+      operationId: unmatchMediaFile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Media file unlinked successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaFileItem'
+        '404':
+          description: Media file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
@@ -2235,6 +2422,10 @@ components:
         duration_seconds:
           type: integer
           nullable: true
+        label:
+          type: string
+          nullable: true
+          description: Optional custom version label shown in the player version switcher
         created_at:
           type: string
         updated_at:
@@ -2835,6 +3026,72 @@ components:
           type: integer
           nullable: true
           description: Target audio channel count when audio is transcoded (e.g. 6 for 5.1, 2 for 2.0)
+        credits_start_seconds:
+          type: number
+          format: float
+          nullable: true
+          description: Detected start timestamp of end credits in seconds
+        credits_end_seconds:
+          type: number
+          format: float
+          nullable: true
+          description: Detected end timestamp of end credits in seconds
+
+    MediaFileCreditsResponse:
+      type: object
+      required:
+        - media_file_id
+        - status
+      properties:
+        media_file_id:
+          type: integer
+        status:
+          type: string
+          enum:
+            - ready
+            - pending
+            - unavailable
+        source:
+          type: string
+          nullable: true
+        credits_start_seconds:
+          type: number
+          format: float
+          nullable: true
+        credits_end_seconds:
+          type: number
+          format: float
+          nullable: true
+
+    UpdateMediaFileLabelRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          nullable: true
+
+    MediaFileLabelResponse:
+      type: object
+      required:
+        - media_file_id
+      properties:
+        media_file_id:
+          type: integer
+        label:
+          type: string
+          nullable: true
+
+    UpdateMediaFileCreditsRequest:
+      type: object
+      properties:
+        credits_start_seconds:
+          type: number
+          format: float
+          nullable: true
+        credits_end_seconds:
+          type: number
+          format: float
+          nullable: true
 
     MovieFiltersResponse:
       type: object

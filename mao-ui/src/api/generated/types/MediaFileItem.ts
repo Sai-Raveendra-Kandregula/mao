@@ -52,6 +52,11 @@ export type MediaFileItem = {
    */
   tags?: string[] | null;
   duration_seconds?: number | null;
+  /**
+   * @description Optional custom version label shown in the player version switcher
+   * @type string | undefined
+   */
+  label?: string | null;
   created_at?: string;
   updated_at?: string;
 };

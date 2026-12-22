@@ -18,6 +18,7 @@ export type LibraryFilterSearch = {
     sort?: GetMoviesSortKey
     genre?: string[]
     has_chapters?: boolean
+    has_credits?: boolean
     has_subs?: boolean
     multi_audio?: boolean
     multiple_files?: boolean
@@ -175,6 +176,7 @@ export function LibraryTab({
             sort: activeSort,
             genre: filters.genre?.length ? filters.genre : undefined,
             has_chapters: filters.has_chapters,
+            has_credits: filters.has_credits,
             has_subs: filters.has_subs,
             multi_audio: filters.multi_audio,
             multiple_files: filters.multiple_files,
@@ -236,8 +238,9 @@ export function LibraryTab({
                 },
             })
         }
-        const boolLabels: { key: 'has_chapters' | 'has_subs' | 'multi_audio' | 'multiple_files' | 'dolby_vision'; yes: string; no: string }[] = [
+        const boolLabels: { key: 'has_chapters' | 'has_credits' | 'has_subs' | 'multi_audio' | 'multiple_files' | 'dolby_vision'; yes: string; no: string }[] = [
             { key: 'has_chapters', yes: 'Has Chapters', no: 'No Chapters' },
+            { key: 'has_credits', yes: 'Has Credits Timestamps', no: 'No Credits Timestamps' },
             { key: 'has_subs', yes: 'Has Subtitles', no: 'No Subtitles' },
             { key: 'multi_audio', yes: 'Multi-Audio', no: 'Single Audio' },
             { key: 'multiple_files', yes: 'Multiple Files', no: 'Single File' },
@@ -389,6 +392,11 @@ export function LibraryTab({
                             label="Chapters"
                             value={filters.has_chapters}
                             onChange={(v) => onUpdateFilters((prev) => ({ ...prev, has_chapters: v }))}
+                        />
+                        <TriStateControl
+                            label="Credits Timestamps"
+                            value={filters.has_credits}
+                            onChange={(v) => onUpdateFilters((prev) => ({ ...prev, has_credits: v }))}
                         />
                         <TriStateControl
                             label="Subtitles"
@@ -623,7 +631,7 @@ export function LibraryTab({
                     <TitleGrid
                         movies={allMovies}
                         from="library"
-                        linkTo="/"
+                        linkTo="."
                         isLoading={isLoading}
                         isError={isError}
                         error={error}

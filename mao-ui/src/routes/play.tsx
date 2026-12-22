@@ -23,6 +23,8 @@ import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
 import { AudioTrackDialog, SubtitleTrackDialog, VersionDialog } from '#components/mao/player/track-dialogs'
 import { PlayerChaptersCarousel } from '#components/mao/player/chapters-carousel'
 import { PostPlaybackOverlay } from '#components/mao/player/post-playback-overlay'
+import { CreditsPrompt } from '#components/mao/player/credits-prompt'
+import { useGetMediaFileCredits } from '../api/generated/hooks/useGetMediaFileCredits'
 import { formatAudioTrackLabel, formatSubtitleTrackLabel, formatTime, resolveStreamStartTime, selectForcedSubtitleTrack } from '#lib/player-formatting'
 
 const playSearchSchema = z.object({
@@ -102,6 +104,8 @@ function RouteComponent() {
 
   const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse | null>(null)
   const [showPostPlayback, setShowPostPlayback] = useState(false)
+  const [hasVideoEnded, setHasVideoEnded] = useState(false)
+  const [creditsDismissed, setCreditsDismissed] = useState(false)
   const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
   const [streamStartTime, setStreamStartTime] = useState<number>(0)
 
@@ -285,6 +289,24 @@ function RouteComponent() {
   const selectedMediaIdRef = useRef(selectedMediaId)
   selectedMediaIdRef.current = selectedMediaId
 
+  useEffect(() => {
+    setCreditsDismissed(false)
+    setHasVideoEnded(false)
+  }, [search.title_id, selectedMediaId])
+
+  const creditsQuery = useGetMediaFileCredits(
+    { path: { id: selectedMediaId ?? 0 } },
+    {
+      query: {
+        enabled: Boolean(selectedMediaId && playbackSession && playbackSession.credits_start_seconds == null),
+        refetchInterval: (query) => (query.state.data?.status === 'pending' ? 5000 : false),
+      },
+    }
+  )
+
+  const creditsStartSeconds = playbackSession?.credits_start_seconds ?? creditsQuery.data?.credits_start_seconds ?? null
+  const creditsEndSeconds = playbackSession?.credits_end_seconds ?? creditsQuery.data?.credits_end_seconds ?? null
+
   const hasLoggedStartRef = useRef(false)
   const hasLoggedStopRef = useRef(false)
   const tokenRef = useRef(token)
@@ -367,6 +389,21 @@ function RouteComponent() {
   
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
+
+  const inCreditsStretch = Boolean(
+    !showPostPlayback &&
+    !creditsDismissed &&
+    !playbackError &&
+    creditsStartSeconds != null &&
+    currentMovieTime >= creditsStartSeconds &&
+    (creditsEndSeconds == null || currentMovieTime < creditsEndSeconds)
+  )
+
+  useEffect(() => {
+    if (creditsDismissed && creditsStartSeconds != null && currentMovieTime < creditsStartSeconds - 5) {
+      setCreditsDismissed(false)
+    }
+  }, [creditsDismissed, creditsStartSeconds, currentMovieTime])
   
   const queryClient = useQueryClient()
   const updateProgressMutation = useUpdateWatchProgress({
@@ -623,7 +660,7 @@ function RouteComponent() {
 
   // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause/errors/long buffering)
   useEffect(() => {
-    if (!isPlaying || isDialogOpen || isSeeking || Boolean(playbackError) || isLongBuffering) {
+    if (!isPlaying || isDialogOpen || isSeeking || showPostPlayback || Boolean(playbackError) || isLongBuffering) {
       if ((isPlaybackRunning && !isPlaying) || isDialogOpen || isSeeking) {
         setMouseMoved(true)
       }
@@ -646,8 +683,14 @@ function RouteComponent() {
     scheduleOverlayHide()
 
     // Any mouse movement, focus shift, or key interaction restarts the inactivity countdown
-    const onUserActivity = () => {
+    const onUserActivity = (e?: Event) => {
       if (Date.now() < ignoreActivityUntilRef.current) return
+      if (
+        e?.type === 'focusin' &&
+        (e.target as HTMLElement | null)?.closest?.('[data-credits-prompt="true"]')
+      ) {
+        return
+      }
       setMouseMoved(true)
       scheduleOverlayHide()
     }
@@ -1002,6 +1045,27 @@ function RouteComponent() {
     }, 1000)
   }
 
+  const openRecommendationsFromCredits = useCallback(() => {
+    if (creditsEndSeconds != null && (effectiveDuration <= 0 || creditsEndSeconds < effectiveDuration - 5)) {
+      setCreditsDismissed(true)
+      seekTo(creditsEndSeconds)
+      return
+    }
+    const finalPos = Math.max(currentMovieTimeRef.current, streamStartTime + (videoRef.current?.currentTime || 0))
+    if (finalPos > 0) {
+      currentMovieTimeRef.current = finalPos
+      reportProgressRef.current?.(finalPos, true)
+    }
+    if (hasLoggedStartRef.current && !hasLoggedStopRef.current) {
+      hasLoggedStopRef.current = true
+      sendPlaybackActivity('stopped_playing', 'Entered credits', true)
+    }
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => { })
+    }
+    setShowPostPlayback(true)
+  }, [creditsEndSeconds, effectiveDuration, sendPlaybackActivity, streamStartTime])
+
   const togglePlay = () => {
     if (!videoRef.current) return
     if (isSeekingRef.current) {
@@ -1032,7 +1096,7 @@ function RouteComponent() {
   const { ref: playerFocusRef, focusKey: playerFocusKey } = useFocusable({
     focusKey: 'PLAYER_ROOT',
     focusable: !showPostPlayback,
-    isFocusBoundary: true,
+    isFocusBoundary: !showPostPlayback && !inCreditsStretch,
     saveLastFocusedChild: false,
     trackChildren: true,
     preferredChildFocusKey: 'PLAYER_PLAY_PAUSE',
@@ -1335,23 +1399,26 @@ function RouteComponent() {
   useEffect(() => {
     const wasVisible = prevShowOverlayRef.current
     prevShowOverlayRef.current = showOverlay
+    if (showPostPlayback) return
 
     // 1. When overlay closes due to timeout:
     if (wasVisible && !showOverlay) {
-      setFocus('PLAYER_PLAY_PAUSE')
-      playButtonRef.current?.focus()
+      if (!inCreditsStretch) {
+        setFocus('PLAYER_PLAY_PAUSE')
+        playButtonRef.current?.focus()
+      }
       return
     }
 
     // 2. When overlay becomes visible again:
-    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError) {
+    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError && !inCreditsStretch) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_PLAY_PAUSE')
         playButtonRef.current?.focus()
       }, 50)
       return () => clearTimeout(timer)
     }
-  }, [showOverlay, isDialogOpen, playbackError])
+  }, [showOverlay, isDialogOpen, playbackError, inCreditsStretch, showPostPlayback])
 
   // Restore focus to respective trigger button when dialogs close
   const prevAudioOpenRef = useRef(false)
@@ -1622,6 +1689,10 @@ function RouteComponent() {
           closeChaptersCarousel(true)
           return
         }
+        if (inCreditsStretch) {
+          setCreditsDismissed(true)
+          return
+        }
         handleBack()
         return
       }
@@ -1650,11 +1721,12 @@ function RouteComponent() {
 
       // Space, 'k', MediaPlayPause (179), or Enter when overlay was hidden
       if (
-        e.key === ' ' ||
+        (e.key === ' ' ||
         e.key === 'k' ||
         e.key === 'MediaPlayPause' ||
         keyCode === 179 ||
-        (wasOverlayHidden && (e.key === 'Enter' || keyCode === 13))
+        (wasOverlayHidden && (e.key === 'Enter' || keyCode === 13))) &&
+        !getCurrentFocusKey()?.startsWith('CREDITS_PROMPT_')
       ) {
         e.preventDefault()
         e.stopPropagation()
@@ -1679,6 +1751,7 @@ function RouteComponent() {
         handleBack()
       } else if (e.key === 'ArrowLeft' || keyCode === 37) {
         const activeKey = getCurrentFocusKey()
+        if (activeKey?.startsWith('CREDITS_PROMPT_')) return
         if (wasOverlayHidden || !activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
           e.stopPropagation()
@@ -1686,6 +1759,7 @@ function RouteComponent() {
         }
       } else if (e.key === 'ArrowRight' || keyCode === 39) {
         const activeKey = getCurrentFocusKey()
+        if (activeKey?.startsWith('CREDITS_PROMPT_')) return
         if (wasOverlayHidden || !activeKey || activeKey === 'PLAYER_PLAY_PAUSE') {
           e.preventDefault()
           e.stopPropagation()
@@ -1695,7 +1769,7 @@ function RouteComponent() {
         e.preventDefault()
         e.stopPropagation()
         toggleMute()
-      } else if (wasOverlayHidden) {
+      } else if (wasOverlayHidden && !getCurrentFocusKey()?.startsWith('CREDITS_PROMPT_')) {
         e.preventDefault()
         e.stopPropagation()
       }
@@ -1714,7 +1788,7 @@ function RouteComponent() {
       window.removeEventListener('mao:player-back', handlePlayerBack)
       window.removeEventListener('keydown', handleKeyDown, true)
     }
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, chaptersCarouselOpen, closeChaptersCarousel])
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, inCreditsStretch, chaptersCarouselOpen, closeChaptersCarousel])
 
   return (
     <div
@@ -1731,10 +1805,22 @@ function RouteComponent() {
       <video
         ref={videoRef}
         crossOrigin="anonymous"
-        className="w-full h-full object-contain"
+        className={cn(
+          'transition-all duration-300 ease-out',
+          showPostPlayback && !hasVideoEnded
+            ? 'fixed top-6 right-8 z-[60] aspect-video w-72 cursor-pointer rounded-xl border border-white/20 bg-black object-contain shadow-2xl sm:w-96'
+            : 'h-full w-full object-contain'
+        )}
         autoPlay
         playsInline
-        onClick={togglePlay}
+        onClick={() => {
+          if (showPostPlayback && !hasVideoEnded) {
+            setShowPostPlayback(false)
+            setCreditsDismissed(true)
+            return
+          }
+          togglePlay()
+        }}
         onError={(e) => {
           const video = e.currentTarget
           const err = video.error
@@ -1867,6 +1953,7 @@ function RouteComponent() {
           if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => { })
           }
+          setHasVideoEnded(true)
           setShowPostPlayback(true)
         }}
       />
@@ -2132,7 +2219,7 @@ function RouteComponent() {
                               versionFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
                             )}
                           >
-                            Version: {activeMediaFile?.resolution_label || activeMediaFile?.resolution || `File #${activeMediaFile?.id}`}
+                            Version: {activeMediaFile?.label || activeMediaFile?.resolution_label || activeMediaFile?.resolution || `File #${activeMediaFile?.id}`}
                           </Button>
                           <VersionDialog
                             open={versionDialogOpen}
@@ -2267,12 +2354,24 @@ function RouteComponent() {
         />
       )}
 
+      <CreditsPrompt
+        open={inCreditsStretch}
+        controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
+        onOpenRecommendations={openRecommendationsFromCredits}
+        onWatchCredits={() => setCreditsDismissed(true)}
+      />
+
       <PostPlaybackOverlay
         open={showPostPlayback}
         movieId={search.title_id}
         movieTitle={movieInfo.data?.title || ''}
         backdropUrl={movieInfo.data?.images?.backdrop_url}
         initialReaction={movieInfo.data?.user_reaction ?? null}
+        hasMiniPlayer={showPostPlayback && !hasVideoEnded}
+        onExpandVideo={() => {
+          setShowPostPlayback(false)
+          setCreditsDismissed(true)
+        }}
         onExitToTitle={replaceWithTitlePreview}
         onSelectSuggestion={(movie) => {
           markNavigatingBack()

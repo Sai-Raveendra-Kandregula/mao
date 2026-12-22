@@ -78,6 +78,17 @@ func TestDeriveDisplayTags_SingleCodecPerTrack(t *testing.T) {
 		t.Fatalf("expected %v, got %v", expectedAtmos, tagsAtmos)
 	}
 
+	// Case 3: IMAX filename detection
+	imaxTags := DeriveVideoTags(db.MediaFile{
+		FileName:        "Dune.Part.Two.2024.IMAX.2160p.WEB-DL.mkv",
+		ResolutionLabel: "4K UHD",
+		HDRFormat:       "Dolby Vision",
+	})
+	expectedIMAX := []string{"4K UHD", "IMAX", "Dolby Vision"}
+	if !reflect.DeepEqual(imaxTags, expectedIMAX) {
+		t.Fatalf("expected %v, got %v", expectedIMAX, imaxTags)
+	}
+
 	// Case 3: DTS:X (should emit 'DTS:X', not DTS-HD MA, DTS-HD, or DTS)
 	dtsXRawJSON := `{
 		"media": {

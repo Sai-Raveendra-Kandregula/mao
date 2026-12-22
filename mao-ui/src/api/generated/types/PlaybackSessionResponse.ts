@@ -92,4 +92,18 @@ export type PlaybackSessionResponse = {
    * @type integer | undefined
    */
   target_audio_channels?: number | null;
+  /**
+   * @description Detected start timestamp of end credits in seconds
+   *
+   * Format: `float`
+   * @type number | undefined
+   */
+  credits_start_seconds?: number | null;
+  /**
+   * @description Detected end timestamp of end credits in seconds
+   *
+   * Format: `float`
+   * @type number | undefined
+   */
+  credits_end_seconds?: number | null;
 };

@@ -803,7 +803,7 @@ func (m *Manager) cleanupLoop() {
 		for id, session := range m.sessions {
 			session.mu.Lock()
 			idle := now.Sub(session.LastAccess)
-			if idle > 3*time.Minute {
+			if idle > 15*time.Minute {
 				session.Cancel()
 				_ = os.RemoveAll(session.Dir)
 				delete(m.sessions, id)

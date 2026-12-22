@@ -670,11 +670,7 @@ func (s *Server) UpdateWatchProgress(c *gin.Context) {
 		return
 	}
 
-	threshold := s.db.GetCompletionThreshold(c.Request.Context())
-	var completed bool
-	if req.DurationSeconds > 0 {
-		completed = (req.PositionSeconds*100)/req.DurationSeconds >= threshold
-	}
+	completed := s.db.IsWatchCompleted(c.Request.Context(), req.MediaFileId, req.PositionSeconds, req.DurationSeconds)
 
 	err := s.db.SaveWatchProgress(
 		c.Request.Context(),
