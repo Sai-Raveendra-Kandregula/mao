@@ -76,12 +76,12 @@ function ManagePage() {
   // Guard: non-admins across all devices and all users on WebOS TVs cannot access Settings
   useEffect(() => {
     if (isWebOS() || (user && !user.is_admin)) {
-      navigate({ to: '/' })
+      void navigate({ to: '/' })
     }
   }, [user, navigate])
 
   const setActiveTab = (nextTab: ManageTabKey) => {
-    navigate({
+    void navigate({
       to: '.',
       search: (prev) => ({
         ...(nextTab === 'library' ? prev : {}),
@@ -92,7 +92,7 @@ function ManagePage() {
   }
 
   const updateLibraryFilters = (updater: (prev: LibraryFilterSearch) => LibraryFilterSearch) => {
-    navigate({
+    void navigate({
       to: '.',
       search: (prev) => {
         const { tab: _tab, ...currentFilters } = prev as typeof search
@@ -179,7 +179,7 @@ function ManagePage() {
             <ManageTitleDetail
               titleId={selectedTitleId}
               onBack={() => {
-                navigate({
+                void navigate({
                   to: '.',
                   search: (prev) => {
                     const { title_id: _removed, ...rest } = prev

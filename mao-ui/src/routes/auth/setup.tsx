@@ -38,10 +38,6 @@ function SetupPage() {
     }
   }, [isSetup, token, activeProfile, navigate])
 
-  if (isCheckingSetup || isSetup === true) {
-    return null
-  }
-
   const [serverName, setServerName] = useState('Mao Media Server')
   const [adminUsername, setAdminUsername] = useState('admin')
   const [adminPassword, setAdminPassword] = useState('')
@@ -92,11 +88,16 @@ function SetupPage() {
   })
 
   useEffect(() => {
+    if (isCheckingSetup || isSetup === true) return
     const timer = setTimeout(() => {
       setFocus('SETUP_PASSWORD')
     }, 100)
     return () => clearTimeout(timer)
-  }, [])
+  }, [isCheckingSetup, isSetup])
+
+  if (isCheckingSetup || isSetup === true) {
+    return null
+  }
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()

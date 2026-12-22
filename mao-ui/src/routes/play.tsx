@@ -7,25 +7,24 @@ import { useAuth } from '../context/auth'
 import { useUpdateWatchProgress } from '../api/generated/hooks/useUpdateWatchProgress'
 import { createPlaybackSession } from '../api/generated/clients/createPlaybackSession'
 import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
-import { Button } from '#components/ui/button'
-import { ArrowLeft, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { cn } from 'cn'
-import { Slider } from '#components/ui/slider'
 import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'motion/react'
 import { isWebOS } from '#lib/platform'
-import { useFocusable, FocusContext, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack, canGoBackInApp } from '#lib/spatial-navigation'
+import { useFocusable, setFocus, doesFocusableExist, getCurrentFocusKey, markNavigatingBack, canGoBackInApp } from '#lib/spatial-navigation'
 import { z } from 'zod'
 import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
 import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
 import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } from '#lib/media-capabilities'
 import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
-import { AudioTrackDialog, SubtitleTrackDialog, VersionDialog } from '#components/mao/player/track-dialogs'
-import { PlayerChaptersCarousel } from '#components/mao/player/chapters-carousel'
 import { PostPlaybackOverlay } from '#components/mao/player/post-playback-overlay'
 import { CreditsPrompt } from '#components/mao/player/credits-prompt'
+import { PlayerControlsOverlay } from '#components/mao/player/player-controls-overlay'
 import { useGetMediaFileCredits } from '../api/generated/hooks/useGetMediaFileCredits'
-import { formatAudioTrackLabel, formatSubtitleTrackLabel, formatTime, resolveStreamStartTime, selectForcedSubtitleTrack } from '#lib/player-formatting'
+import { formatSubtitleTrackLabel, formatTime, resolveStreamStartTime, selectForcedSubtitleTrack } from '#lib/player-formatting'
+import { usePlaybackActivity } from '../hooks/player/use-playback-activity'
+import { useHlsPlayer } from '../hooks/player/use-hls-player'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -307,39 +306,11 @@ function RouteComponent() {
   const creditsStartSeconds = playbackSession?.credits_start_seconds ?? creditsQuery.data?.credits_start_seconds ?? null
   const creditsEndSeconds = playbackSession?.credits_end_seconds ?? creditsQuery.data?.credits_end_seconds ?? null
 
-  const hasLoggedStartRef = useRef(false)
-  const hasLoggedStopRef = useRef(false)
-  const tokenRef = useRef(token)
-  tokenRef.current = token
-
-  const sendPlaybackActivity = useCallback(
-    (
-      eventType: 'started_playing' | 'stopped_playing' | 'playback_error',
-      details?: string,
-      keepalive = false
-    ) => {
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-        if (tokenRef.current) {
-          headers.Authorization = `Bearer ${tokenRef.current}`
-        }
-        void fetch('/api/activity/events', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            event_type: eventType,
-            movie_id: search.title_id,
-            media_file_id: selectedMediaIdRef.current ?? null,
-            details: details ?? null,
-          }),
-          keepalive,
-        }).catch(() => {})
-      } catch {
-        // Ignore telemetry errors
-      }
-    },
-    [search.title_id]
-  )
+  const { hasLoggedStartRef, hasLoggedStopRef, sendPlaybackActivity } = usePlaybackActivity({
+    titleId: search.title_id,
+    mediaFileId: selectedMediaId,
+    token,
+  })
 
   const selectedAudioTrackId = playbackSession?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
 
@@ -766,153 +737,26 @@ function RouteComponent() {
     return `${playbackSession.stream_url}?token=${encodeURIComponent(token)}`
   }, [playbackSession?.stream_url, token])
 
-  // Attach HLS stream to video element (native on webOS/Safari, Hls.js on desktop Chrome/Firefox)
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video || !hlsUrl) return
-
-    const isInitial = isInitialLoadRef.current
-    isInitialLoadRef.current = false
-    const shouldPlay = isInitial || wasPlayingBeforeSeekRef.current || isPlayingRef.current || !hasUserPausedRef.current
-
-    setIsBuffering(true)
-    setIsPlaybackRunning(false)
-    setPlaybackError(null)
-
-    if (isDirectStream) {
-      if (hlsRef.current) {
-        hlsRef.current.stopLoad()
-        hlsRef.current.detachMedia()
-        hlsRef.current.destroy()
-        hlsRef.current = null
-      }
-
-      const initialStart = playbackSession?.start_seconds || 0
-      const applyStartAndPlay = () => {
-        if (initialStart > 0) {
-          video.currentTime = initialStart
-          setCurrentTime(initialStart)
-        }
-        if (shouldPlay) {
-          video.play().catch(() => { })
-        }
-      }
-
-      video.src = hlsUrl
-      if (video.readyState >= 1) {
-        applyStartAndPlay()
-      } else {
-        video.addEventListener('loadedmetadata', applyStartAndPlay, { once: true })
-      }
-
-      return () => {
-        video.removeEventListener('loadedmetadata', applyStartAndPlay)
-      }
-    }
-
-    if ((isWebOS()) && video.canPlayType('application/vnd.apple.mpegurl')) {
-      // Native HLS: webOS TV, Safari
-      video.src = hlsUrl
-      video.currentTime = 0
-      if (shouldPlay) {
-        video.play().catch(() => { })
-      }
-    } else if (Hls.isSupported()) {
-      // Hls.js: Chrome, Firefox, Edge
-      console.log("HLS.js mode on.")
-      if (hlsRef.current) {
-        hlsRef.current.stopLoad()
-        hlsRef.current.detachMedia()
-        hlsRef.current.destroy()
-        hlsRef.current = null
-      }
-
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        startPosition: -1,
-        backBufferLength: 90,
-        maxBufferSize: 150 * 1000 * 1000,
-        maxBufferHole: 1.5,
-        nudgeMaxRetry: 15,
-      })
-      hlsRef.current = hls
-
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        console.error('[HLS Error]', data)
-        if (
-          data.fatal &&
-          (data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
-            data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR ||
-            data.details === Hls.ErrorDetails.BUFFER_APPENDING_ERROR)
-        ) {
-          setPlaybackError({
-            title: 'Unsupported Media Format',
-            message: 'The audio or video codec in this media stream is not supported by your browser or device.',
-            details: data.details,
-          })
-          sendPlaybackActivity('playback_error', `HLS ${data.type}: ${data.details}`)
-          return
-        }
-
-        if (data.fatal) {
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              hls.startLoad(video.currentTime)
-              break
-            case Hls.ErrorTypes.MEDIA_ERROR:
-              hls.recoverMediaError()
-              break
-            default:
-              setPlaybackError({
-                title: 'Playback Failed',
-                message: 'An unrecoverable error occurred while streaming this media.',
-                details: data.details,
-              })
-              sendPlaybackActivity('playback_error', `HLS ${data.type}: ${data.details}`)
-              if (isSeekingRef.current) {
-                isSeekingRef.current = false
-                setIsSeeking(false)
-                pendingSeekTargetRef.current = null
-                wasPlayingBeforeSeekRef.current = false
-              }
-              break
-          }
-        }
-      })
-
-      hls.loadSource(hlsUrl)
-      hls.attachMedia(video)
-
-      hls.on(Hls.Events.FRAG_LOADING, () => {
-        setIsBackgroundBuffering(true)
-      })
-      hls.on(Hls.Events.FRAG_LOADED, () => {
-        setIsBackgroundBuffering(false)
-      })
-
-      hls.once(Hls.Events.MANIFEST_PARSED, () => {
-        if (shouldPlay) {
-          video.play().catch(() => { })
-        }
-      })
-    } else {
-      video.src = hlsUrl
-      video.currentTime = 0
-      if (shouldPlay) {
-        video.play().catch(() => { })
-      }
-    }
-
-    return () => {
-      if (hlsRef.current) {
-        hlsRef.current.stopLoad()
-        hlsRef.current.detachMedia()
-        hlsRef.current.destroy()
-        hlsRef.current = null
-      }
-    }
-  }, [hlsUrl, isDirectStream])
+  useHlsPlayer({
+    videoRef,
+    hlsRef,
+    hlsUrl,
+    isDirectStream,
+    playbackSession,
+    isInitialLoadRef,
+    wasPlayingBeforeSeekRef,
+    isPlayingRef,
+    hasUserPausedRef,
+    isSeekingRef,
+    pendingSeekTargetRef,
+    setCurrentTime,
+    setIsSeeking,
+    setIsBuffering,
+    setIsPlaybackRunning,
+    setIsBackgroundBuffering,
+    setPlaybackError,
+    sendPlaybackActivity,
+  })
 
   const seekTo = (targetSeconds: number) => {
     cancelPendingSeek()
@@ -1995,351 +1839,88 @@ function RouteComponent() {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {
-          showOverlay &&
-          <motion.div
-            className={cn(
-              'fixed inset-0 z-30 pointer-events-none',
-            )}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <FocusContext.Provider value={playerFocusKey}>
-              <div ref={playerFocusRef} className="contents">
-                <div className="fixed w-full h-[35vh] top-0 bg-linear-to-b from-black/80 to-transparent py-10 px-16 pointer-events-auto">
-                  <div className="flex items-center justify-between gap-6">
-                    <div className="flex items-center justify-start gap-4">
-                      {
-                        !isWebOS() &&
-                        <Button
-                          ref={(el: HTMLButtonElement | null) => {
-                            backFocusRef.current = el
-                            backButtonRef.current = el
-                          }}
-                          type="button"
-                          size="icon-lg"
-                          variant="ghost"
-                          onClick={handleBack}
-                          className={cn(
-                            "cursor-pointer transition-all",
-                            backFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
-                          )}
-                        >
-                          <ArrowLeft />
-                        </Button>
-                      }
-                      <div>
-                        <h1 className="font-bold text-3xl">
-                          {movieInfo.data?.title}
-                        </h1>
-                        {movieInfo.data?.release_date && (
-                          <p className="text-sm text-white/60">
-                            {new Date(movieInfo.data.release_date).getFullYear()}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      {streamTags.length > 0 && (
-                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                          {streamTags.map((tag) => (
-                            <span
-                              key={tag.key}
-                              className={cn(
-                                'border text-xs px-2.5 py-0.5 rounded-sm font-semibold tracking-wide shadow-sm uppercase select-none',
-                                tag.accent
-                                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
-                                  : 'border-white/20 bg-black/60 text-white/90',
-                                tag.dimmed && 'opacity-45'
-                              )}
-                            >
-                              {tag.label}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Top Right Buffering Indicator: shown when playback is running */}
-                      <AnimatePresence>
-                        {showTopRightBuffering && (
-                          <motion.div
-                            initial={{ opacity: 0, scale: 0.8 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.8 }}
-                            transition={{ duration: 0.15 }}
-                            className="flex items-center justify-center pointer-events-none select-none"
-                          >
-                            <Loader2 className="size-6 animate-spin text-muted-foreground" />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  className={cn(
-                    "fixed w-full bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto transition-[height] duration-200",
-                    chaptersCarouselOpen ? "h-auto max-h-[65vh]" : "h-[35vh]"
-                  )}
-                >
-                  <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
-                    {chaptersCarouselOpen && chapters.length > 0 && (
-                      <PlayerChaptersCarousel
-                        chapters={chapters}
-                        currentChapter={currentChapter}
-                        focusedChapterIndex={focusedChapterIndex}
-                        focusedChapterRange={focusedChapterRange}
-                        onFocusChapter={setFocusedChapterIndex}
-                        onSelectChapter={handleSelectChapter}
-                        onFocusDown={() => chaptersButtonRef.current?.focus()}
-                      />
-                    )}
-                    <div className="grid grid-cols-[auto_1fr_auto] gap-6 items-center">
-                      <Button
-                        ref={(el: HTMLButtonElement | null) => {
-                          playFocusRef.current = el
-                          playButtonRef.current = el
-                        }}
-                        size="icon-lg"
-                        variant="ghost"
-                        onClick={togglePlay}
-                        title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-                        className={cn(
-                          "cursor-pointer transition-all",
-                          playFocused && "ring-2 ring-white scale-110 bg-white text-black"
-                        )}
-                      >
-                        {isPlaying ? <Pause className="fill-current" /> : <Play className="fill-current" />}
-                      </Button>
-                      <div className="relative flex-1 flex items-center">
-                        <Slider
-                          step={10}
-                          value={[isSeeking ? seekValue : currentMovieTime]}
-                          max={effectiveDuration > 0 ? effectiveDuration : 100}
-                          thumbContent={
-                            isSeeking ? (
-                              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
-                                <div className="px-2.5 py-1 rounded bg-black/90 text-white font-mono text-xs tabular-nums shadow-lg border border-white/20 whitespace-nowrap flex flex-col items-center gap-0.5">
-                                  {seekDisplayChapter && (
-                                    <span className="font-sans text-[11px] text-white/75 max-w-48 truncate">
-                                      {seekDisplayChapter.title}
-                                    </span>
-                                  )}
-                                  <span>{formatTime(seekValue)}</span>
-                                </div>
-                                <div className="w-0 h-0 border-x-4 border-x-transparent border-t-4 border-t-black/90" />
-                              </div>
-                            ) : null
-                          }
-                          onValueChange={(val, details) => {
-                            if (!details || details.reason === 'none') return
-                            const raw = Array.isArray(val) ? val[0] : val
-                            const v = Math.round(raw / 10) * 10
-                            if (!isSeekingRef.current) {
-                              const wasPlaying = isPlayingRef.current || (videoRef.current ? !videoRef.current.paused : false)
-                              wasPlayingBeforeSeekRef.current = wasPlaying
-                              if (wasPlaying && videoRef.current) {
-                                videoRef.current.pause()
-                              }
-                            }
-                            setIsSeeking(true)
-                            isSeekingRef.current = true
-                            seekValueRef.current = v
-                            setSeekValue(v)
-                          }}
-                          onValueCommitted={(val) => {
-                            const raw = Array.isArray(val) ? val[0] : val
-                            const v = Math.round(raw / 10) * 10
-                            seekTo(v)
-                          }}
-                        />
-                        {effectiveDuration > 0 && chapters.length > 0 && (
-                          <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5">
-                            {focusedChapterRange && (
-                              <div
-                                className="absolute -top-0.5 -bottom-0.5 bg-amber-400/90 rounded-full shadow-[0_0_10px_rgba(251,191,36,0.85)] transition-all duration-150"
-                                style={{
-                                  left: `${focusedChapterRange.leftPct}%`,
-                                  width: `${focusedChapterRange.widthPct}%`,
-                                }}
-                              />
-                            )}
-                            {chapters.map((ch) => {
-                              if (ch.start_seconds <= 0 || ch.start_seconds >= effectiveDuration) return null
-                              const leftPct = (ch.start_seconds / effectiveDuration) * 100
-                              return (
-                                <div
-                                  key={ch.index}
-                                  className="absolute top-0 bottom-0 w-0.5 bg-white/70 rounded-full"
-                                  style={{ left: `${leftPct}%` }}
-                                />
-                              )
-                            })}
-                          </div>
-                        )}
-                      </div>
-                      <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
-                        {formatTime(isSeeking ? seekValue : currentMovieTime)} / {formatTime(effectiveDuration)}
-                      </span>
-                    </div>
-
-                    <div className="flex gap-3 items-center justify-center">
-                      <Button
-                        ref={(el: HTMLButtonElement | null) => {
-                          muteFocusRef.current = el
-                          muteButtonRef.current = el
-                        }}
-                        variant="ghost"
-                        size="icon"
-                        onClick={toggleMute}
-                        title={isMuted ? 'Unmute (m)' : 'Mute (m)'}
-                        className={cn(
-                          "cursor-pointer transition-all",
-                          muteFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
-                        )}
-                      >
-                        {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-                      </Button>
-
-                      {mediaFiles.length > 1 && (
-                        <>
-                          <Button
-                            ref={(el: HTMLButtonElement | null) => {
-                              versionFocusRef.current = el
-                              versionButtonRef.current = el
-                            }}
-                            variant="outline"
-                            onClick={() => setVersionDialogOpen(true)}
-                            className={cn(
-                              "cursor-pointer transition-all",
-                              versionFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
-                            )}
-                          >
-                            Version: {activeMediaFile?.label || activeMediaFile?.resolution_label || activeMediaFile?.resolution || `File #${activeMediaFile?.id}`}
-                          </Button>
-                          <VersionDialog
-                            open={versionDialogOpen}
-                            onOpenChange={setVersionDialogOpen}
-                            containerRef={containerRef}
-                            mediaFiles={mediaFiles}
-                            selectedMediaId={selectedMediaId}
-                            onSelect={handleSelectMediaFile}
-                          />
-                        </>
-                      )}
-
-                      <Button
-                        ref={(el: HTMLButtonElement | null) => {
-                          audioFocusRef.current = el
-                          audioButtonRef.current = el
-                        }}
-                        onClick={() => setAudioDialogOpen(true)}
-                        className={cn(
-                          "cursor-pointer transition-all",
-                          audioFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
-                        )}
-                      >
-                        {(() => {
-                          const baseLabel = selectedAudio
-                            ? formatAudioTrackLabel(selectedAudio)
-                            : 'No Audio Available'
-                          if (!isAudioTranscoding || !transcodedAudioLabel) {
-                            return <>Audio: {baseLabel}</>
-                          }
-                          return (
-                            <>
-                              <span>Audio:</span>{' '}
-                              <span className="opacity-50">{baseLabel}</span>
-                              <span className="ml-1.5 text-amber-300 font-medium">→ {transcodedAudioLabel}</span>
-                            </>
-                          )
-                        })()}
-                      </Button>
-                      <AudioTrackDialog
-                        open={audioDialogOpen}
-                        onOpenChange={setAudioDialogOpen}
-                        containerRef={containerRef}
-                        audioTracks={activeMediaFile?.audio_codec}
-                        selectedAudioTrackId={selectedAudioTrackId}
-                        onSelect={handleSelectAudio}
-                      />
-
-                      <Button
-                        ref={(el: HTMLButtonElement | null) => {
-                          subFocusRef.current = el
-                          subButtonRef.current = el
-                        }}
-                        onClick={() => setSubtitleDialogOpen(true)}
-                        className={cn(
-                          "cursor-pointer transition-all",
-                          subFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
-                        )}
-                      >
-                        Subtitles: {selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : activeForcedSubtitle ? 'Off (Forced)' : 'Off'}
-                      </Button>
-                      <SubtitleTrackDialog
-                        open={subtitleDialogOpen}
-                        onOpenChange={setSubtitleDialogOpen}
-                        containerRef={containerRef}
-                        subtitleTracks={activeMediaFile?.subtitle_tracks}
-                        selectedSubTrackId={selectedSubTrackId}
-                        onSelect={handleSelectSubtitle}
-                      />
-
-                      {chapters.length > 0 && (
-                        <Button
-                          variant="ghost"
-                          ref={(el: HTMLButtonElement | null) => {
-                            chaptersFocusRef.current = el
-                            chaptersButtonRef.current = el
-                          }}
-                          onClick={() => {
-                            if (chaptersCarouselOpen) {
-                              closeChaptersCarousel(true)
-                            } else {
-                              openChaptersCarousel()
-                            }
-                          }}
-                          className={cn(
-                            "cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden",
-                            chaptersCarouselOpen && "bg-white/20 text-white",
-                            chaptersFocused && "ring-2 ring-white scale-105 bg-white/20 text-white"
-                          )}
-                        >
-                          <span className="truncate">
-                            {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
-                          </span>
-                        </Button>
-                      )}
-
-                      <Button
-                        ref={(el: HTMLButtonElement | null) => {
-                          fullscreenFocusRef.current = el
-                          fullscreenButtonRef.current = el
-                        }}
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => toggleFullscreen()}
-                        title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
-                        className={cn(
-                          "cursor-pointer transition-all",
-                          fullscreenFocused && "ring-2 ring-white scale-110 bg-white/20 text-white"
-                        )}
-                      >
-                        {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </FocusContext.Provider>
-          </motion.div>
-        }
-      </AnimatePresence>
+      <PlayerControlsOverlay
+        showOverlay={showOverlay}
+        playerFocusKey={playerFocusKey}
+        playerFocusRef={playerFocusRef}
+        containerRef={containerRef}
+        videoRef={videoRef}
+        title={movieInfo.data?.title}
+        releaseDate={movieInfo.data?.release_date}
+        streamTags={streamTags}
+        showTopRightBuffering={showTopRightBuffering}
+        isPlaying={isPlaying}
+        isSeeking={isSeeking}
+        seekValue={seekValue}
+        currentMovieTime={currentMovieTime}
+        effectiveDuration={effectiveDuration}
+        isMuted={isMuted}
+        isFullscreen={isFullscreen}
+        chapters={chapters}
+        currentChapter={currentChapter}
+        seekDisplayChapter={seekDisplayChapter}
+        chaptersCarouselOpen={chaptersCarouselOpen}
+        focusedChapterIndex={focusedChapterIndex}
+        focusedChapterRange={focusedChapterRange}
+        mediaFiles={mediaFiles}
+        activeMediaFile={activeMediaFile}
+        selectedMediaId={selectedMediaId}
+        selectedAudio={selectedAudio}
+        selectedAudioTrackId={selectedAudioTrackId}
+        isAudioTranscoding={isAudioTranscoding}
+        transcodedAudioLabel={transcodedAudioLabel}
+        selectedSubtitle={selectedSubtitle}
+        activeForcedSubtitle={activeForcedSubtitle}
+        selectedSubTrackId={selectedSubTrackId}
+        audioDialogOpen={audioDialogOpen}
+        subtitleDialogOpen={subtitleDialogOpen}
+        versionDialogOpen={versionDialogOpen}
+        isSeekingRef={isSeekingRef}
+        isPlayingRef={isPlayingRef}
+        wasPlayingBeforeSeekRef={wasPlayingBeforeSeekRef}
+        seekValueRef={seekValueRef}
+        backFocusRef={backFocusRef}
+        backButtonRef={backButtonRef}
+        backFocused={backFocused}
+        playFocusRef={playFocusRef}
+        playButtonRef={playButtonRef}
+        playFocused={playFocused}
+        muteFocusRef={muteFocusRef}
+        muteButtonRef={muteButtonRef}
+        muteFocused={muteFocused}
+        versionFocusRef={versionFocusRef}
+        versionButtonRef={versionButtonRef}
+        versionFocused={versionFocused}
+        audioFocusRef={audioFocusRef}
+        audioButtonRef={audioButtonRef}
+        audioFocused={audioFocused}
+        subFocusRef={subFocusRef}
+        subButtonRef={subButtonRef}
+        subFocused={subFocused}
+        chaptersFocusRef={chaptersFocusRef}
+        chaptersButtonRef={chaptersButtonRef}
+        chaptersFocused={chaptersFocused}
+        fullscreenFocusRef={fullscreenFocusRef}
+        fullscreenButtonRef={fullscreenButtonRef}
+        fullscreenFocused={fullscreenFocused}
+        onBack={handleBack}
+        onTogglePlay={togglePlay}
+        onToggleMute={toggleMute}
+        onToggleFullscreen={() => toggleFullscreen()}
+        onSeekTo={seekTo}
+        setIsSeeking={setIsSeeking}
+        setSeekValue={setSeekValue}
+        setFocusedChapterIndex={setFocusedChapterIndex}
+        onSelectChapter={handleSelectChapter}
+        onOpenChaptersCarousel={openChaptersCarousel}
+        onCloseChaptersCarousel={closeChaptersCarousel}
+        setAudioDialogOpen={setAudioDialogOpen}
+        setSubtitleDialogOpen={setSubtitleDialogOpen}
+        setVersionDialogOpen={setVersionDialogOpen}
+        onSelectAudio={handleSelectAudio}
+        onSelectSubtitle={handleSelectSubtitle}
+        onSelectMediaFile={handleSelectMediaFile}
+      />
 
       {/* Unsupported Format / Playback Error Dialog */}
       {playbackError && (
