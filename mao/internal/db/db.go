@@ -316,6 +316,47 @@ func migrate(db *sql.DB) error {
 		WHERE watched_seconds = 0
 		  AND NOT EXISTS (SELECT 1 FROM watch_history WHERE watched_seconds > 0);
 	`)
+	_, _ = db.Exec(`
+		CREATE TABLE IF NOT EXISTS media_segments (
+			media_file_id INTEGER NOT NULL,
+			segment_type TEXT NOT NULL,
+			start_seconds REAL NULL,
+			end_seconds REAL NULL,
+			source TEXT NOT NULL,
+			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (media_file_id, segment_type),
+			FOREIGN KEY (media_file_id) REFERENCES media_files(id) ON DELETE CASCADE
+		);
+	`)
+	var userVersion int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err == nil && userVersion < 1 {
+		var startNotNull int
+		if err := db.QueryRow(`SELECT "notnull" FROM pragma_table_info('media_segments') WHERE name = 'start_seconds'`).Scan(&startNotNull); err == nil && startNotNull == 1 {
+			_, _ = db.Exec(`
+				CREATE TABLE media_segments_new (
+					media_file_id INTEGER NOT NULL,
+					segment_type TEXT NOT NULL,
+					start_seconds REAL NULL,
+					end_seconds REAL NULL,
+					source TEXT NOT NULL,
+					updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+					PRIMARY KEY (media_file_id, segment_type),
+					FOREIGN KEY (media_file_id) REFERENCES media_files(id) ON DELETE CASCADE
+				);
+				INSERT INTO media_segments_new (media_file_id, segment_type, start_seconds, end_seconds, source, updated_at)
+				SELECT media_file_id, segment_type, start_seconds, end_seconds, source, updated_at FROM media_segments;
+				DROP TABLE media_segments;
+				ALTER TABLE media_segments_new RENAME TO media_segments;
+			`)
+		}
+		_, _ = db.Exec(`PRAGMA user_version = 1`)
+	}
+	_, _ = db.Exec(`
+		INSERT OR IGNORE INTO media_segments (media_file_id, segment_type, start_seconds, end_seconds, source)
+		SELECT id, 'credits', credits_start_seconds, credits_end_seconds, COALESCE(NULLIF(credits_source, ''), 'manual')
+		FROM media_files
+		WHERE credits_start_seconds IS NOT NULL;
+	`)
 
 	return nil
 }

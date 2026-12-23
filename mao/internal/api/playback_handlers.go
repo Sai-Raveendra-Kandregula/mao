@@ -288,7 +288,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	ext := strings.ToLower(filepath.Ext(activeMF.FilePath))
 	if ext != ".mkv" && ext != ".mp4" && ext != ".m4v" && plan.VideoCopy && plan.AudioCopy {
 		chapters := extractChaptersFromMediaFile(*activeMF)
-		creditsStart, creditsEnd, _, _ := s.resolveOrScheduleCredits(c.Request.Context(), id, activeMF)
+		segments, creditsStart, creditsEnd, _, _ := s.resolveOrScheduleSegments(c.Request.Context(), id, activeMF, false)
 		vTrans := false
 		aTrans := false
 		copyStr := "copy"
@@ -308,6 +308,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 			TargetAudioCodec:    &copyStr,
 			CreditsStartSeconds: creditsStart,
 			CreditsEndSeconds:   creditsEnd,
+			Segments:            &segments,
 		})
 		return
 	}
@@ -373,7 +374,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		targetACh = &ch
 	}
 	actualStart := float32(session.ActualStartSeconds)
-	creditsStart, creditsEnd, _, _ := s.resolveOrScheduleCredits(c.Request.Context(), id, activeMF)
+	segments, creditsStart, creditsEnd, _, _ := s.resolveOrScheduleSegments(c.Request.Context(), id, activeMF, false)
 	resp := PlaybackSessionResponse{
 		StreamId:            session.ID,
 		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
@@ -392,6 +393,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		TargetAudioChannels: targetACh,
 		CreditsStartSeconds: creditsStart,
 		CreditsEndSeconds:   creditsEnd,
+		Segments:            &segments,
 	}
 
 	c.JSON(http.StatusOK, resp)

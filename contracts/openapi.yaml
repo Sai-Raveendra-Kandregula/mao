@@ -3036,6 +3036,38 @@ components:
           format: float
           nullable: true
           description: Detected end timestamp of end credits in seconds
+        segments:
+          type: array
+          description: Skip timestamps (intro, credits, recap, preview) for movies and TV episodes
+          items:
+            $ref: '#/components/schemas/SkipSegment'
+
+    SkipSegmentType:
+      type: string
+      enum:
+        - intro
+        - credits
+        - recap
+        - preview
+
+    SkipSegment:
+      type: object
+      required:
+        - type
+        - source
+      properties:
+        type:
+          $ref: '#/components/schemas/SkipSegmentType'
+        start_seconds:
+          type: number
+          format: float
+          nullable: true
+        end_seconds:
+          type: number
+          format: float
+          nullable: true
+        source:
+          type: string
 
     MediaFileCreditsResponse:
       type: object
@@ -3062,6 +3094,10 @@ components:
           type: number
           format: float
           nullable: true
+        segments:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkipSegment'
 
     UpdateMediaFileLabelRequest:
       type: object
@@ -3084,6 +3120,8 @@ components:
     UpdateMediaFileCreditsRequest:
       type: object
       properties:
+        segment_type:
+          $ref: '#/components/schemas/SkipSegmentType'
         credits_start_seconds:
           type: number
           format: float

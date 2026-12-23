@@ -102,3 +102,81 @@ func TestParseFFmpegTailCredits(t *testing.T) {
 		t.Fatalf("expected 6120.5..nil, got %.1f..%v", start, end)
 	}
 }
+
+
+func TestDetectIntroFromChapters(t *testing.T) {
+	chapters := []Chapter{
+		{Index: 1, Title: "Cold Open", StartSeconds: 0, EndSeconds: 45},
+		{Index: 2, Title: "Opening Credits", StartSeconds: 45, EndSeconds: 135},
+		{Index: 3, Title: "Intro", StartSeconds: 135, EndSeconds: 210},
+		{Index: 4, Title: "Part 1", StartSeconds: 210, EndSeconds: 2400},
+	}
+
+	start, end, ok := DetectIntroFromChapters(chapters, 2400)
+	if !ok {
+		t.Fatalf("expected intro chapter to be detected")
+	}
+	if start != 135 || end == nil || *end != 210 {
+		t.Fatalf("expected 135..210, got %.1f..%v", start, end)
+	}
+}
+
+func TestFetchTheIntroDBSegments_TVAndIntro(t *testing.T) {
+	var seenURL string
+	client := &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			seenURL = req.URL.String()
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(strings.NewReader(`{
+					"intro": [{"start_ms": 30000, "end_ms": 115000}],
+					"credits": [{"start_ms": 2500000, "end_ms": null}]
+				}`)),
+				Header: make(http.Header),
+			}, nil
+		}),
+	}
+
+	season := 2
+	episode := 5
+	segs, ok := FetchTheIntroDBSegments(context.Background(), client, 1396, 2700, &season, &episode)
+	if !ok {
+		t.Fatalf("expected segments to be parsed")
+	}
+	if !strings.Contains(seenURL, "tmdb_id=1396") || !strings.Contains(seenURL, "season=2") || !strings.Contains(seenURL, "episode=5") || !strings.Contains(seenURL, "duration_ms=2700000") {
+		t.Fatalf("unexpected TheIntroDB URL: %s", seenURL)
+	}
+	if len(segs) != 2 {
+		t.Fatalf("expected 2 segments (intro + credits), got %d", len(segs))
+	}
+	if segs[0].Type != "intro" || segs[0].StartSeconds == nil || *segs[0].StartSeconds != 30 || segs[0].EndSeconds == nil || *segs[0].EndSeconds != 115 {
+		t.Fatalf("unexpected intro segment: %+v", segs[0])
+	}
+	if segs[1].Type != "credits" || segs[1].StartSeconds == nil || *segs[1].StartSeconds != 2500 || segs[1].EndSeconds != nil {
+		t.Fatalf("unexpected credits segment: %+v", segs[1])
+	}
+
+	// Null start_ms => nil, null end_ms => nil (preserved as-is)
+	nullBoundsClient := &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(strings.NewReader(`{
+					"intro": [{"start_ms": null, "end_ms": 85000}],
+					"preview": [{"start_ms": 2600000, "end_ms": null}]
+				}`)),
+				Header: make(http.Header),
+			}, nil
+		}),
+	}
+	nullSegs, okNull := FetchTheIntroDBSegments(context.Background(), nullBoundsClient, 1396, 2700, &season, &episode)
+	if !okNull || len(nullSegs) != 2 {
+		t.Fatalf("expected 2 segments with null bounds, got %d ok=%v", len(nullSegs), okNull)
+	}
+	if nullSegs[0].Type != "intro" || nullSegs[0].StartSeconds != nil || nullSegs[0].EndSeconds == nil || *nullSegs[0].EndSeconds != 85 {
+		t.Fatalf("expected intro nil..85, got %+v", nullSegs[0])
+	}
+	if nullSegs[1].Type != "preview" || nullSegs[1].StartSeconds == nil || *nullSegs[1].StartSeconds != 2600 || nullSegs[1].EndSeconds != nil {
+		t.Fatalf("expected preview 2600..nil, got %+v", nullSegs[1])
+	}
+}

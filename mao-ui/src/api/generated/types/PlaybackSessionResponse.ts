@@ -4,6 +4,7 @@
 */
 
 import type { ChapterInfo } from './ChapterInfo'
+import type { SkipSegment } from './SkipSegment'
 
 export type PlaybackSessionResponse = {
   /**
@@ -106,4 +107,9 @@ export type PlaybackSessionResponse = {
    * @type number | undefined
    */
   credits_end_seconds?: number | null;
+  /**
+   * @description Skip timestamps (intro, credits, recap, preview) for movies and TV episodes
+   * @type array | undefined
+   */
+  segments?: SkipSegment[];
 };

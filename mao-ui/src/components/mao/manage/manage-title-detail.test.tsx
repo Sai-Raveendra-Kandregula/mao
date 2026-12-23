@@ -160,7 +160,7 @@ describe('ManageTitleDetail', () => {
     fireEvent.click(saveButtons[saveButtons.length - 1])
     expect(updateCreditsMutate).toHaveBeenCalledWith({
       path: { id: 7 },
-      body: { credits_start_seconds: 9400, credits_end_seconds: null },
+      body: { segment_type: 'credits', credits_start_seconds: 9400, credits_end_seconds: null },
     })
 
     // Unlink & Relink TMDB + mutation onSuccess callbacks

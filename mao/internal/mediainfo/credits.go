@@ -18,6 +18,51 @@ var (
 	reSilenceStart = regexp.MustCompile(`silence_start:\s*([0-9]+(?:\.[0-9]+)?)`)
 )
 
+// DetectIntroFromChapters inspects embedded chapter markers for an opening/intro chapter.
+// Unlike end credits, an intro segment requires a valid end timestamp so playback can skip past it.
+func DetectIntroFromChapters(chapters []Chapter, durationSeconds int) (float64, *float64, bool) {
+	if len(chapters) == 0 {
+		return 0, nil, false
+	}
+
+	maxStart := math.Inf(1)
+	if durationSeconds > 0 {
+		maxStart = float64(durationSeconds) * 0.45
+	}
+
+	for _, ch := range chapters {
+		title := strings.ToLower(strings.TrimSpace(ch.Title))
+		if title == "" {
+			continue
+		}
+		if strings.Contains(title, "credit") ||
+			strings.Contains(title, "outro") ||
+			strings.Contains(title, "end title") {
+			continue
+		}
+		isIntroTitle := strings.Contains(title, "intro") ||
+			strings.Contains(title, "opening") ||
+			strings.Contains(title, "main title") ||
+			strings.Contains(title, "title sequence") ||
+			strings.Contains(title, "theme")
+		if !isIntroTitle {
+			continue
+		}
+		if ch.StartSeconds < 0 || ch.StartSeconds > maxStart {
+			continue
+		}
+		if ch.EndSeconds <= ch.StartSeconds+3 {
+			continue
+		}
+		if ch.EndSeconds-ch.StartSeconds > 300 {
+			continue
+		}
+		v := ch.EndSeconds
+		return ch.StartSeconds, &v, true
+	}
+	return 0, nil, false
+}
+
 // DetectCreditsFromChapters inspects embedded chapter markers for an end-credits chapter.
 // When the chapter runs to the end of the file, endSec is returned as nil.
 func DetectCreditsFromChapters(chapters []Chapter, durationSeconds int) (float64, *float64, bool) {
@@ -74,14 +119,24 @@ type theIntroDBSegment struct {
 }
 
 type theIntroDBResponse struct {
+	Intro   []theIntroDBSegment `json:"intro"`
 	Credits []theIntroDBSegment `json:"credits"`
+	Recap   []theIntroDBSegment `json:"recap"`
+	Preview []theIntroDBSegment `json:"preview"`
 }
 
-// FetchTheIntroDBCredits queries TheIntroDB by TMDB movie ID for end-credits timestamps.
-// A nil endSec preserves end_ms=null (meaning credits continue to end of file).
-func FetchTheIntroDBCredits(ctx context.Context, client *http.Client, tmdbID int, durationSeconds int) (float64, *float64, bool) {
+// DetectedSegment represents a detected skip/chapter segment returned by TheIntroDB or chapters.
+type DetectedSegment struct {
+	Type         string
+	StartSeconds *float64
+	EndSeconds   *float64
+}
+
+// FetchTheIntroDBSegments queries TheIntroDB v4 by TMDB ID (plus optional season/episode for TV)
+// and duration_ms, returning all validated skip segments (intro, recap, preview, credits).
+func FetchTheIntroDBSegments(ctx context.Context, client *http.Client, tmdbID int, durationSeconds int, season, episode *int) ([]DetectedSegment, bool) {
 	if tmdbID <= 0 {
-		return 0, nil, false
+		return nil, false
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 2500 * time.Millisecond}
@@ -91,32 +146,75 @@ func FetchTheIntroDBCredits(ctx context.Context, client *http.Client, tmdbID int
 	defer cancel()
 
 	url := fmt.Sprintf("https://api.theintrodb.org/v4/media?tmdb_id=%d", tmdbID)
+	if season != nil && episode != nil {
+		url = fmt.Sprintf("%s&season=%d&episode=%d", url, *season, *episode)
+	}
 	if durationSeconds > 0 {
 		url = fmt.Sprintf("%s&duration_ms=%d", url, durationSeconds*1000)
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
 	if err != nil {
-		return 0, nil, false
+		return nil, false
 	}
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, nil, false
+		return nil, false
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return 0, nil, false
+		return nil, false
 	}
 
 	var parsed theIntroDBResponse
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		return 0, nil, false
+		return nil, false
 	}
-	if len(parsed.Credits) == 0 {
-		return 0, nil, false
+
+	var segments []DetectedSegment
+
+	// Parse intro, recap, and preview segments, preserving nil start_ms and nil end_ms as-is.
+	pickSegment := func(segType string, items []theIntroDBSegment) {
+		for _, seg := range items {
+			if seg.StartMS == nil && seg.EndMS == nil {
+				continue
+			}
+			var startSec *float64
+			if seg.StartMS != nil {
+				if *seg.StartMS < 0 {
+					continue
+				}
+				v := *seg.StartMS / 1000.0
+				if durationSeconds > 0 && v >= float64(durationSeconds)-3 {
+					continue
+				}
+				startSec = &v
+			}
+			var endSec *float64
+			if seg.EndMS != nil {
+				v := *seg.EndMS / 1000.0
+				if startSec != nil && v <= *startSec {
+					continue
+				}
+				if durationSeconds > 0 && v > float64(durationSeconds)+15 {
+					continue
+				}
+				endSec = &v
+			}
+			segments = append(segments, DetectedSegment{
+				Type:         segType,
+				StartSeconds: startSec,
+				EndSeconds:   endSec,
+			})
+			break
+		}
 	}
+
+	pickSegment("intro", parsed.Intro)
+	pickSegment("recap", parsed.Recap)
+	pickSegment("preview", parsed.Preview)
 
 	for _, seg := range parsed.Credits {
 		if seg.StartMS == nil || *seg.StartMS <= 0 {
@@ -145,7 +243,32 @@ func FetchTheIntroDBCredits(ctx context.Context, client *http.Client, tmdbID int
 				endSec = &v
 			}
 		}
-		return startSec, endSec, true
+		segments = append(segments, DetectedSegment{
+			Type:         "credits",
+			StartSeconds: &startSec,
+			EndSeconds:   endSec,
+		})
+		break
+	}
+
+	return segments, len(segments) > 0
+}
+
+// FetchTheIntroDBCredits queries TheIntroDB by TMDB movie ID for end-credits timestamps.
+// A nil endSec preserves end_ms=null (meaning credits continue to end of file).
+func FetchTheIntroDBCredits(ctx context.Context, client *http.Client, tmdbID int, durationSeconds int) (float64, *float64, bool) {
+	segments, ok := FetchTheIntroDBSegments(ctx, client, tmdbID, durationSeconds, nil, nil)
+	if !ok {
+		return 0, nil, false
+	}
+	for _, seg := range segments {
+		if seg.Type == "credits" {
+			start := 0.0
+			if seg.StartSeconds != nil {
+				start = *seg.StartSeconds
+			}
+			return start, seg.EndSeconds, true
+		}
 	}
 	return 0, nil, false
 }

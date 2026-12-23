@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { SkipSegment } from './SkipSegment'
+
 export const mediaFileCreditsResponseStatusEnum = {
   ready: 'ready',
   pending: 'pending',
@@ -27,4 +29,5 @@ export type MediaFileCreditsResponse = {
    * @type number | undefined
    */
   credits_end_seconds?: number | null;
+  segments?: SkipSegment[];
 };

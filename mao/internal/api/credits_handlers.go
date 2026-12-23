@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"sync"
 
@@ -13,73 +14,161 @@ import (
 
 var creditsScanInFlight sync.Map // map[int]struct{} keyed by mediaFileID
 
-func (s *Server) resolveOrScheduleCredits(ctx context.Context, movieID int, mf *db.MediaFile) (*float32, *float32, string, MediaFileCreditsResponseStatus) {
+func toAPISkipSegments(dbSegs []db.MediaFileSegment) []SkipSegment {
+	out := make([]SkipSegment, 0, len(dbSegs))
+	for _, s := range dbSegs {
+		var start32, end32 *float32
+		if s.StartSeconds != nil {
+			v := float32(*s.StartSeconds)
+			start32 = &v
+		}
+		if s.EndSeconds != nil {
+			v := float32(*s.EndSeconds)
+			end32 = &v
+		}
+		out = append(out, SkipSegment{
+			Type:         SkipSegmentType(s.Type),
+			StartSeconds: start32,
+			EndSeconds:   end32,
+			Source:       s.Source,
+		})
+	}
+	return out
+}
+
+func extractCreditsFromSegments(segs []SkipSegment) (*float32, *float32) {
+	for _, s := range segs {
+		if s.Type == SkipSegmentType("credits") {
+			return s.StartSeconds, s.EndSeconds
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) resolveOrScheduleSegments(ctx context.Context, movieID int, mf *db.MediaFile, skipCache bool) ([]SkipSegment, *float32, *float32, string, MediaFileCreditsResponseStatus) {
 	if mf == nil {
-		return nil, nil, "", MediaFileCreditsResponseStatusUnavailable
+		return nil, nil, nil, "", MediaFileCreditsResponseStatusUnavailable
 	}
 
-	if cached, err := s.db.GetMediaFileCredits(ctx, mf.ID); err == nil && cached != nil {
-		if cached.StartSeconds != nil {
-			start := float32(*cached.StartSeconds)
-			var end *float32
-			if cached.EndSeconds != nil {
-				v := float32(*cached.EndSeconds)
-				end = &v
+	if !skipCache {
+		cachedSegs, _ := s.db.GetMediaFileSegments(ctx, mf.ID)
+		cachedCredits, _ := s.db.GetMediaFileCredits(ctx, mf.ID)
+
+		if cachedCredits != nil || len(cachedSegs) > 0 {
+			apiSegs := toAPISkipSegments(cachedSegs)
+			cStart, cEnd := extractCreditsFromSegments(apiSegs)
+			source := ""
+			if cachedCredits != nil {
+				source = cachedCredits.Source
+				if cStart == nil && cachedCredits.StartSeconds != nil {
+					v := float32(*cachedCredits.StartSeconds)
+					cStart = &v
+					if cachedCredits.EndSeconds != nil {
+						ev := float32(*cachedCredits.EndSeconds)
+						cEnd = &ev
+					}
+					apiSegs = append(apiSegs, SkipSegment{
+						Type:         SkipSegmentType("credits"),
+						StartSeconds: &v,
+						EndSeconds:   cEnd,
+						Source:       source,
+					})
+				}
+			} else if len(apiSegs) > 0 {
+				source = apiSegs[0].Source
 			}
-			return &start, end, cached.Source, MediaFileCreditsResponseStatusReady
+			if len(apiSegs) > 0 {
+				return apiSegs, cStart, cEnd, source, MediaFileCreditsResponseStatusReady
+			}
+			return nil, nil, nil, source, MediaFileCreditsResponseStatusUnavailable
 		}
-		return nil, nil, cached.Source, MediaFileCreditsResponseStatusUnavailable
 	}
+
+	hasCredits := false
+	hasIntro := false
 
 	// Tier 1: embedded chapter markers
 	if mf.ChaptersJSON != "" {
 		var chapters []mediainfo.Chapter
 		if err := json.Unmarshal([]byte(mf.ChaptersJSON), &chapters); err == nil && len(chapters) > 0 {
-			if startSec, endSec, ok := mediainfo.DetectCreditsFromChapters(chapters, mf.DurationSeconds); ok {
-				_ = s.db.SaveMediaFileCredits(ctx, mf.ID, &startSec, endSec, "chapters")
-				s32 := float32(startSec)
-				var e32 *float32
-				if endSec != nil {
-					v := float32(*endSec)
-					e32 = &v
+			if startSec, endSec, ok := mediainfo.DetectIntroFromChapters(chapters, mf.DurationSeconds); ok {
+				if err := s.db.SaveMediaFileSegment(ctx, mf.ID, "intro", &startSec, endSec, "chapters"); err != nil {
+					log.Printf("warning: failed to save intro segment for media file %d: %v", mf.ID, err)
 				}
-				return &s32, e32, "chapters", MediaFileCreditsResponseStatusReady
+				hasIntro = true
+			}
+			if startSec, endSec, ok := mediainfo.DetectCreditsFromChapters(chapters, mf.DurationSeconds); ok {
+				if err := s.db.SaveMediaFileSegment(ctx, mf.ID, "credits", &startSec, endSec, "chapters"); err != nil {
+					log.Printf("warning: failed to save credits segment for media file %d: %v", mf.ID, err)
+				}
+				hasCredits = true
 			}
 		}
 	}
 
 	// Tier 2: TheIntroDB community timestamp API (cached in DB on hit)
-	if movieID > 0 {
-		if startSec, endSec, ok := mediainfo.FetchTheIntroDBCredits(ctx, nil, movieID, mf.DurationSeconds); ok {
-			_ = s.db.SaveMediaFileCredits(ctx, mf.ID, &startSec, endSec, "theintrodb")
-			s32 := float32(startSec)
-			var e32 *float32
-			if endSec != nil {
-				v := float32(*endSec)
-				e32 = &v
+	if movieID > 0 && (!hasIntro || !hasCredits) {
+		if detected, ok := mediainfo.FetchTheIntroDBSegments(ctx, nil, movieID, mf.DurationSeconds, nil, nil); ok {
+			for _, seg := range detected {
+				if seg.Type == "intro" && hasIntro {
+					continue
+				}
+				if seg.Type == "credits" && hasCredits {
+					continue
+				}
+				if err := s.db.SaveMediaFileSegment(ctx, mf.ID, seg.Type, seg.StartSeconds, seg.EndSeconds, "theintrodb"); err != nil {
+					log.Printf("warning: failed to save %s segment for media file %d: %v", seg.Type, mf.ID, err)
+				}
+				if seg.Type == "credits" {
+					hasCredits = true
+				}
+				if seg.Type == "intro" {
+					hasIntro = true
+				}
 			}
-			return &s32, e32, "theintrodb", MediaFileCreditsResponseStatusReady
 		}
 	}
 
-	// Tier 3: background ffmpeg blackdetect/silencedetect tail scan
+	if hasCredits {
+		dbSegs, _ := s.db.GetMediaFileSegments(ctx, mf.ID)
+		apiSegs := toAPISkipSegments(dbSegs)
+		cStart, cEnd := extractCreditsFromSegments(apiSegs)
+		source := "chapters"
+		if cc, _ := s.db.GetMediaFileCredits(ctx, mf.ID); cc != nil && cc.Source != "" {
+			source = cc.Source
+		}
+		return apiSegs, cStart, cEnd, source, MediaFileCreditsResponseStatusReady
+	}
+
+	// Tier 3: background ffmpeg blackdetect/silencedetect tail scan for credits
 	if mf.FilePath != "" && mf.DurationSeconds >= 120 {
 		if _, alreadyRunning := creditsScanInFlight.LoadOrStore(mf.ID, struct{}{}); !alreadyRunning {
 			mfCopy := *mf
 			go func() {
 				defer creditsScanInFlight.Delete(mfCopy.ID)
 				if startSec, endSec, ok := mediainfo.DetectCreditsWithFFmpeg(context.Background(), mfCopy.FilePath, mfCopy.DurationSeconds); ok {
-					_ = s.db.SaveMediaFileCredits(context.Background(), mfCopy.ID, &startSec, endSec, "ffmpeg")
+					_ = s.db.SaveMediaFileSegment(context.Background(), mfCopy.ID, "credits", &startSec, endSec, "ffmpeg")
 				} else {
 					_ = s.db.SaveMediaFileCredits(context.Background(), mfCopy.ID, nil, nil, "none")
 				}
 			}()
 		}
-		return nil, nil, "", MediaFileCreditsResponseStatusPending
+		dbSegs, _ := s.db.GetMediaFileSegments(ctx, mf.ID)
+		return toAPISkipSegments(dbSegs), nil, nil, "", MediaFileCreditsResponseStatusPending
 	}
 
 	_ = s.db.SaveMediaFileCredits(ctx, mf.ID, nil, nil, "none")
-	return nil, nil, "none", MediaFileCreditsResponseStatusUnavailable
+	dbSegs, _ := s.db.GetMediaFileSegments(ctx, mf.ID)
+	apiSegs := toAPISkipSegments(dbSegs)
+	if len(apiSegs) > 0 {
+		return apiSegs, nil, nil, apiSegs[0].Source, MediaFileCreditsResponseStatusReady
+	}
+	return nil, nil, nil, "none", MediaFileCreditsResponseStatusUnavailable
+}
+
+func (s *Server) resolveOrScheduleCredits(ctx context.Context, movieID int, mf *db.MediaFile) (*float32, *float32, string, MediaFileCreditsResponseStatus) {
+	_, start, end, source, status := s.resolveOrScheduleSegments(ctx, movieID, mf, false)
+	return start, end, source, status
 }
 
 func (s *Server) GetMediaFileCredits(c *gin.Context, id int) {
@@ -98,7 +187,7 @@ func (s *Server) GetMediaFileCredits(c *gin.Context, id int) {
 		movieID = *mf.MovieID
 	}
 
-	start, end, source, status := s.resolveOrScheduleCredits(c.Request.Context(), movieID, mf)
+	segments, start, end, source, status := s.resolveOrScheduleSegments(c.Request.Context(), movieID, mf, false)
 	var srcPtr *string
 	if source != "" {
 		srcPtr = &source
@@ -110,6 +199,7 @@ func (s *Server) GetMediaFileCredits(c *gin.Context, id int) {
 		Source:              srcPtr,
 		CreditsStartSeconds: start,
 		CreditsEndSeconds:   end,
+		Segments:            &segments,
 	})
 }
 
@@ -130,16 +220,42 @@ func (s *Server) UpdateMediaFileCredits(c *gin.Context, id int) {
 		return
 	}
 
-	if req.CreditsStartSeconds == nil {
-		if err := s.db.SaveMediaFileCredits(c.Request.Context(), id, nil, nil, "none"); err != nil {
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to clear credits timestamps", Details: ptr(err.Error())})
+	segType := "credits"
+	if req.SegmentType != nil {
+		if !req.SegmentType.Valid() {
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Invalid segment_type"})
 			return
 		}
+		segType = string(*req.SegmentType)
+	}
+
+	if req.CreditsStartSeconds == nil {
+		source := "manual"
+		if segType == "credits" {
+			source = "none"
+		}
+		if err := s.db.SaveMediaFileSegment(c.Request.Context(), id, segType, nil, nil, source); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to clear segment timestamps", Details: ptr(err.Error())})
+			return
+		}
+		dbSegs, _ := s.db.GetMediaFileSegments(c.Request.Context(), id)
+		apiSegs := toAPISkipSegments(dbSegs)
+		cStart, cEnd := extractCreditsFromSegments(apiSegs)
+		status := MediaFileCreditsResponseStatusUnavailable
+		if len(apiSegs) > 0 {
+			status = MediaFileCreditsResponseStatusReady
+		}
 		src := "none"
+		if segType != "credits" && len(apiSegs) > 0 {
+			src = apiSegs[0].Source
+		}
 		c.JSON(http.StatusOK, MediaFileCreditsResponse{
-			MediaFileId: id,
-			Status:      MediaFileCreditsResponseStatusUnavailable,
-			Source:      &src,
+			MediaFileId:         id,
+			Status:              status,
+			Source:              &src,
+			CreditsStartSeconds: cStart,
+			CreditsEndSeconds:   cEnd,
+			Segments:            &apiSegs,
 		})
 		return
 	}
@@ -159,18 +275,22 @@ func (s *Server) UpdateMediaFileCredits(c *gin.Context, id int) {
 		end64 = &v
 	}
 
-	if err := s.db.SaveMediaFileCredits(c.Request.Context(), id, &start64, end64, "manual"); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save credits timestamps", Details: ptr(err.Error())})
+	if err := s.db.SaveMediaFileSegment(c.Request.Context(), id, segType, &start64, end64, "manual"); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save segment timestamps", Details: ptr(err.Error())})
 		return
 	}
 
+	dbSegs, _ := s.db.GetMediaFileSegments(c.Request.Context(), id)
+	apiSegs := toAPISkipSegments(dbSegs)
+	cStart, cEnd := extractCreditsFromSegments(apiSegs)
 	src := "manual"
 	c.JSON(http.StatusOK, MediaFileCreditsResponse{
 		MediaFileId:         id,
 		Status:              MediaFileCreditsResponseStatusReady,
 		Source:              &src,
-		CreditsStartSeconds: req.CreditsStartSeconds,
-		CreditsEndSeconds:   req.CreditsEndSeconds,
+		CreditsStartSeconds: cStart,
+		CreditsEndSeconds:   cEnd,
+		Segments:            &apiSegs,
 	})
 }
 
@@ -185,8 +305,8 @@ func (s *Server) RedetectMediaFileCredits(c *gin.Context, id int) {
 		return
 	}
 
-	if err := s.db.ClearMediaFileCredits(c.Request.Context(), id); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to clear cached credits", Details: ptr(err.Error())})
+	if err := s.db.ClearMediaFileSegments(c.Request.Context(), id); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to clear cached segments", Details: ptr(err.Error())})
 		return
 	}
 
@@ -194,7 +314,7 @@ func (s *Server) RedetectMediaFileCredits(c *gin.Context, id int) {
 	if mf.MovieID != nil {
 		movieID = *mf.MovieID
 	}
-	start, end, source, status := s.resolveOrScheduleCredits(c.Request.Context(), movieID, mf)
+	segments, start, end, source, status := s.resolveOrScheduleSegments(c.Request.Context(), movieID, mf, true)
 	var srcPtr *string
 	if source != "" {
 		srcPtr = &source
@@ -206,6 +326,7 @@ func (s *Server) RedetectMediaFileCredits(c *gin.Context, id int) {
 		Source:              srcPtr,
 		CreditsStartSeconds: start,
 		CreditsEndSeconds:   end,
+		Segments:            &segments,
 	})
 }
 

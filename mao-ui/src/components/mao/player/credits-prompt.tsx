@@ -6,6 +6,7 @@ import { FocusContext, setFocus, useFocusable } from '#lib/spatial-navigation'
 
 export interface CreditsPromptProps {
     open: boolean
+    mode?: 'intro' | 'credits'
     controlsVisible?: boolean
     onOpenRecommendations: () => void
     onWatchCredits: () => void
@@ -13,10 +14,12 @@ export interface CreditsPromptProps {
 
 export function CreditsPrompt({
     open,
+    mode = 'credits',
     controlsVisible = false,
     onOpenRecommendations,
     onWatchCredits,
 }: CreditsPromptProps) {
+    const isIntro = mode === 'intro'
     const [countdown, setCountdown] = useState(8)
     const [timerStopped, setTimerStopped] = useState(false)
     const ignoreInitialFocusRef = useRef(false)
@@ -24,7 +27,7 @@ export function CreditsPrompt({
     useEffect(() => {
         if (!open) return
         setCountdown(8)
-        setTimerStopped(false)
+        setTimerStopped(isIntro)
         ignoreInitialFocusRef.current = true
         let clearFlagTimer: number | undefined
         const raf = window.requestAnimationFrame(() => {
@@ -39,14 +42,14 @@ export function CreditsPrompt({
                 window.clearTimeout(clearFlagTimer)
             }
         }
-    }, [open])
+    }, [open, isIntro])
 
     const stopTimer = useCallback(() => {
         setTimerStopped(true)
     }, [])
 
     useEffect(() => {
-        if (!open || timerStopped) return
+        if (!open || isIntro || timerStopped) return
         if (countdown <= 0) {
             onOpenRecommendations()
             return
@@ -55,7 +58,7 @@ export function CreditsPrompt({
             setCountdown((c) => c - 1)
         }, 1000)
         return () => window.clearTimeout(id)
-    }, [open, timerStopped, countdown, onOpenRecommendations])
+    }, [open, isIntro, timerStopped, countdown, onOpenRecommendations])
 
     const { ref, focusKey } = useFocusable({
         focusKey: 'CREDITS_PROMPT',
@@ -93,9 +96,11 @@ export function CreditsPrompt({
                             className="h-11 bg-white px-5 text-sm font-semibold text-black shadow-lg hover:bg-white/90"
                         >
                             <span>
-                                {timerStopped
-                                    ? 'Skip Credits'
-                                    : `Skip Credits (${countdown}s)`}
+                                {isIntro
+                                    ? 'Skip Intro'
+                                    : timerStopped
+                                      ? 'Skip Credits'
+                                      : `Skip Credits (${countdown}s)`}
                             </span>
                         </FocusingButton>
 
@@ -107,7 +112,7 @@ export function CreditsPrompt({
                             onClick={onWatchCredits}
                             className="h-11 border-white/25 bg-black/70 px-5 text-sm font-medium text-white shadow-lg backdrop-blur-md hover:bg-black/85 hover:text-white"
                         >
-                            Watch Credits
+                            {isIntro ? 'Dismiss' : 'Watch Credits'}
                         </FocusingButton>
                     </motion.div>
                 </FocusContext.Provider>

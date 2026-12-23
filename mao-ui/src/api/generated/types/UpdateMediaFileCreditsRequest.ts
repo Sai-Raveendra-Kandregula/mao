@@ -3,7 +3,10 @@
 * Do not edit manually.
 */
 
+import type { SkipSegmentTypeKey } from './SkipSegmentType'
+
 export type UpdateMediaFileCreditsRequest = {
+  segment_type?: SkipSegmentTypeKey;
   /**
    * @description
    * Format: `float`

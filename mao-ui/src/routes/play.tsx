@@ -105,6 +105,7 @@ function RouteComponent() {
   const [showPostPlayback, setShowPostPlayback] = useState(false)
   const [hasVideoEnded, setHasVideoEnded] = useState(false)
   const [creditsDismissed, setCreditsDismissed] = useState(false)
+  const [introDismissed, setIntroDismissed] = useState(false)
   const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
   const [streamStartTime, setStreamStartTime] = useState<number>(0)
 
@@ -297,14 +298,29 @@ function RouteComponent() {
     { path: { id: selectedMediaId ?? 0 } },
     {
       query: {
-        enabled: Boolean(selectedMediaId && playbackSession && playbackSession.credits_start_seconds == null),
+        enabled: Boolean(
+          selectedMediaId &&
+            playbackSession &&
+            (playbackSession.segments == null || playbackSession.credits_start_seconds == null)
+        ),
         refetchInterval: (query) => (query.state.data?.status === 'pending' ? 5000 : false),
       },
     }
   )
 
-  const creditsStartSeconds = playbackSession?.credits_start_seconds ?? creditsQuery.data?.credits_start_seconds ?? null
-  const creditsEndSeconds = playbackSession?.credits_end_seconds ?? creditsQuery.data?.credits_end_seconds ?? null
+  const segments = playbackSession?.segments ?? creditsQuery.data?.segments ?? []
+  const introSegment = segments.find((s) => s.type === 'intro')
+  const creditsSegment = segments.find((s) => s.type === 'credits')
+  const creditsStartSeconds =
+    creditsSegment?.start_seconds ??
+    playbackSession?.credits_start_seconds ??
+    creditsQuery.data?.credits_start_seconds ??
+    null
+  const creditsEndSeconds =
+    creditsSegment?.end_seconds ??
+    playbackSession?.credits_end_seconds ??
+    creditsQuery.data?.credits_end_seconds ??
+    null
 
   const { hasLoggedStartRef, hasLoggedStopRef, sendPlaybackActivity } = usePlaybackActivity({
     titleId: search.title_id,
@@ -361,6 +377,15 @@ function RouteComponent() {
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
 
+  const inIntroStretch = Boolean(
+    !showPostPlayback &&
+    !introDismissed &&
+    !playbackError &&
+    introSegment != null &&
+    currentMovieTime >= (introSegment.start_seconds ?? 0) &&
+    (introSegment.end_seconds == null || currentMovieTime < introSegment.end_seconds)
+  )
+
   const inCreditsStretch = Boolean(
     !showPostPlayback &&
     !creditsDismissed &&
@@ -369,6 +394,19 @@ function RouteComponent() {
     currentMovieTime >= creditsStartSeconds &&
     (creditsEndSeconds == null || currentMovieTime < creditsEndSeconds)
   )
+
+  const activeSkipMode: 'intro' | 'credits' | null = inCreditsStretch
+    ? 'credits'
+    : inIntroStretch
+      ? 'intro'
+      : null
+  const inSkipPrompt = activeSkipMode !== null
+
+  useEffect(() => {
+    if (introDismissed && introSegment != null && currentMovieTime < (introSegment.start_seconds ?? 0) - 5) {
+      setIntroDismissed(false)
+    }
+  }, [introDismissed, introSegment, currentMovieTime])
 
   useEffect(() => {
     if (creditsDismissed && creditsStartSeconds != null && currentMovieTime < creditsStartSeconds - 5) {
@@ -940,7 +978,7 @@ function RouteComponent() {
   const { ref: playerFocusRef, focusKey: playerFocusKey } = useFocusable({
     focusKey: 'PLAYER_ROOT',
     focusable: !showPostPlayback,
-    isFocusBoundary: !showPostPlayback && !inCreditsStretch,
+    isFocusBoundary: !showPostPlayback && !inSkipPrompt,
     saveLastFocusedChild: false,
     trackChildren: true,
     preferredChildFocusKey: 'PLAYER_PLAY_PAUSE',
@@ -1247,7 +1285,7 @@ function RouteComponent() {
 
     // 1. When overlay closes due to timeout:
     if (wasVisible && !showOverlay) {
-      if (!inCreditsStretch) {
+      if (!inSkipPrompt) {
         setFocus('PLAYER_PLAY_PAUSE')
         playButtonRef.current?.focus()
       }
@@ -1255,14 +1293,14 @@ function RouteComponent() {
     }
 
     // 2. When overlay becomes visible again:
-    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError && !inCreditsStretch) {
+    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError && !inSkipPrompt) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_PLAY_PAUSE')
         playButtonRef.current?.focus()
       }, 50)
       return () => clearTimeout(timer)
     }
-  }, [showOverlay, isDialogOpen, playbackError, inCreditsStretch, showPostPlayback])
+  }, [showOverlay, isDialogOpen, playbackError, inSkipPrompt, showPostPlayback])
 
   // Restore focus to respective trigger button when dialogs close
   const prevAudioOpenRef = useRef(false)
@@ -1516,7 +1554,7 @@ function RouteComponent() {
 
       // If overlay is hidden: show it immediately and focus Play/Pause, while still
       // executing the key's action in the same pass.
-      if (wasOverlayHidden && !inCreditsStretch) {
+      if (wasOverlayHidden && !inSkipPrompt) {
         setMouseMoved(true)
         setTimeout(() => {
           setFocus('PLAYER_PLAY_PAUSE')
@@ -1535,6 +1573,10 @@ function RouteComponent() {
         }
         if (inCreditsStretch) {
           setCreditsDismissed(true)
+          return
+        }
+        if (inIntroStretch) {
+          setIntroDismissed(true)
           return
         }
         handleBack()
@@ -1637,7 +1679,7 @@ function RouteComponent() {
       window.removeEventListener('mao:player-back', handlePlayerBack)
       window.removeEventListener('keydown', handleKeyDown, true)
     }
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, inCreditsStretch, chaptersCarouselOpen, closeChaptersCarousel])
+  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, inSkipPrompt, inIntroStretch, inCreditsStretch, chaptersCarouselOpen, closeChaptersCarousel])
 
   return (
     <div
@@ -1946,10 +1988,28 @@ function RouteComponent() {
       )}
 
       <CreditsPrompt
-        open={inCreditsStretch}
+        open={inSkipPrompt}
+        mode={activeSkipMode ?? 'credits'}
         controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
-        onOpenRecommendations={openRecommendationsFromCredits}
-        onWatchCredits={() => setCreditsDismissed(true)}
+        onOpenRecommendations={() => {
+          if (activeSkipMode === 'intro') {
+            if (introSegment?.end_seconds != null) {
+              seekTo(introSegment.end_seconds)
+            } else {
+              openRecommendationsFromCredits()
+            }
+            setIntroDismissed(true)
+            return
+          }
+          openRecommendationsFromCredits()
+        }}
+        onWatchCredits={() => {
+          if (activeSkipMode === 'intro') {
+            setIntroDismissed(true)
+            return
+          }
+          setCreditsDismissed(true)
+        }}
       />
 
       <PostPlaybackOverlay

@@ -80,10 +80,15 @@ function MediaFileMetadataCard({
         }
     )
 
-    const [editingCredits, setEditingCredits] = useState(false)
+    const [editingSegmentType, setEditingSegmentType] = useState<'intro' | 'credits' | null>(null)
     const [startInput, setStartInput] = useState('')
     const [endInput, setEndInput] = useState('')
     const [creditsError, setCreditsError] = useState<string | null>(null)
+
+    const introSeg = credits?.segments?.find((s) => s.type === 'intro')
+    const creditsSeg = credits?.segments?.find((s) => s.type === 'credits')
+    const resolvedCreditsStart = creditsSeg?.start_seconds ?? credits?.credits_start_seconds
+    const resolvedCreditsEnd = creditsSeg?.end_seconds ?? credits?.credits_end_seconds
     const [editingLabel, setEditingLabel] = useState(false)
     const [labelInput, setLabelInput] = useState(mf.label ?? '')
     const [confirmUnlinkOpen, setConfirmUnlinkOpen] = useState(false)
@@ -118,7 +123,7 @@ function MediaFileMetadataCard({
         mutation: {
             onSuccess: () => {
                 setCreditsError(null)
-                setEditingCredits(false)
+                setEditingSegmentType(null)
                 invalidateCredits()
             },
             onError: (err: any) => {
@@ -131,7 +136,7 @@ function MediaFileMetadataCard({
         mutation: {
             onSuccess: () => {
                 setCreditsError(null)
-                setEditingCredits(false)
+                setEditingSegmentType(null)
                 invalidateCredits()
             },
             onError: (err: any) => {
@@ -140,18 +145,20 @@ function MediaFileMetadataCard({
         },
     })
 
-    const openEditCredits = () => {
+    const openEditSegment = (type: 'intro' | 'credits') => {
         setCreditsError(null)
-        setStartInput(
-            credits?.credits_start_seconds != null ? formatTime(credits.credits_start_seconds) : ''
-        )
-        setEndInput(
-            credits?.credits_end_seconds != null ? formatTime(credits.credits_end_seconds) : ''
-        )
-        setEditingCredits(true)
+        if (type === 'intro') {
+            setStartInput(introSeg?.start_seconds != null ? formatTime(introSeg.start_seconds) : '')
+            setEndInput(introSeg?.end_seconds != null ? formatTime(introSeg.end_seconds) : '')
+        } else {
+            setStartInput(resolvedCreditsStart != null ? formatTime(resolvedCreditsStart) : '')
+            setEndInput(resolvedCreditsEnd != null ? formatTime(resolvedCreditsEnd) : '')
+        }
+        setEditingSegmentType(type)
     }
 
     const handleSaveCredits = () => {
+        const segType = editingSegmentType ?? 'credits'
         const startSec = parseTimestampInput(startInput)
         if (startSec === null) {
             setCreditsError('Enter a valid start time (e.g. 2:38:05 or seconds)')
@@ -168,6 +175,7 @@ function MediaFileMetadataCard({
         updateCreditsMutation.mutate({
             path: { id: mf.id },
             body: {
+                segment_type: segType,
                 credits_start_seconds: startSec,
                 credits_end_seconds: endSec,
             },
@@ -175,9 +183,11 @@ function MediaFileMetadataCard({
     }
 
     const handleClearCredits = () => {
+        const segType = editingSegmentType ?? 'credits'
         updateCreditsMutation.mutate({
             path: { id: mf.id },
             body: {
+                segment_type: segType,
                 credits_start_seconds: null,
                 credits_end_seconds: null,
             },
@@ -366,30 +376,45 @@ function MediaFileMetadataCard({
                             <RefreshCw className={redetectMutation.isPending ? 'size-3 animate-spin' : 'size-3'} />
                             Re-detect
                         </Button>
-                        {!editingCredits && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={openEditCredits}
-                                className="h-7 gap-1.5 px-2.5 text-xs"
-                            >
-                                <Pencil className="size-3" />
-                                Edit
-                            </Button>
+                        {!editingSegmentType && (
+                            <>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => openEditSegment('intro')}
+                                    className="h-7 gap-1.5 px-2.5 text-xs"
+                                >
+                                    <Pencil className="size-3" />
+                                    Edit Intro
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => openEditSegment('credits')}
+                                    className="h-7 gap-1.5 px-2.5 text-xs"
+                                >
+                                    <Pencil className="size-3" />
+                                    Edit
+                                </Button>
+                            </>
                         )}
                     </div>
                 </div>
 
-                {editingCredits ? (
+                {editingSegmentType ? (
                     <div className="mt-3 space-y-2.5">
+                        <p className="text-xs font-medium text-zinc-300">
+                            Editing {editingSegmentType === 'intro' ? 'Intro' : 'Credits'} Timestamps
+                        </p>
                         <div className="grid gap-2 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <label className="text-[11px] text-zinc-400">Start (HH:MM:SS or sec)</label>
+                                <label className="text-xs text-zinc-400">Start (HH:MM:SS or sec)</label>
                                 <Input
                                     value={startInput}
                                     onChange={(e) => setStartInput(e.target.value)}
-                                    placeholder="e.g. 2:38:05"
+                                    placeholder={editingSegmentType === 'intro' ? 'e.g. 0:00:30' : 'e.g. 2:38:05'}
                                     className="h-8 text-xs tabular-nums"
                                 />
                             </div>
@@ -398,7 +423,7 @@ function MediaFileMetadataCard({
                                 <Input
                                     value={endInput}
                                     onChange={(e) => setEndInput(e.target.value)}
-                                    placeholder="e.g. 2:44:00"
+                                    placeholder={editingSegmentType === 'intro' ? 'e.g. 0:02:00' : 'e.g. 2:44:00'}
                                     className="h-8 text-xs tabular-nums"
                                 />
                             </div>
@@ -431,7 +456,7 @@ function MediaFileMetadataCard({
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                    setEditingCredits(false)
+                                    setEditingSegmentType(null)
                                     setCreditsError(null)
                                 }}
                                 className="h-7 gap-1 px-2.5 text-xs"
@@ -442,17 +467,31 @@ function MediaFileMetadataCard({
                         </div>
                     </div>
                 ) : (
-                    <div className="mt-2 text-xs text-zinc-400">
-                        {credits?.status === 'ready' && credits.credits_start_seconds != null ? (
-                            <span className="text-emerald-300">
-                                {formatTime(credits.credits_start_seconds)}
-                                {credits.credits_end_seconds != null ? ` → ${formatTime(credits.credits_end_seconds)}` : ''}
-                            </span>
-                        ) : credits?.status === 'pending' ? (
-                            <span className="text-amber-300">Scanning tail for credits…</span>
-                        ) : (
-                            <span>Not detected</span>
-                        )}
+                    <div className="mt-2 space-y-1 text-xs text-zinc-400">
+                        <div>
+                            <span className="text-zinc-300">Intro: </span>
+                            {introSeg ? (
+                                <span className="text-emerald-300">
+                                    {introSeg.start_seconds != null ? formatTime(introSeg.start_seconds) : 'Start'}
+                                    {introSeg.end_seconds != null ? ` → ${formatTime(introSeg.end_seconds)}` : ' → End'}
+                                </span>
+                            ) : (
+                                <span>Not detected</span>
+                            )}
+                        </div>
+                        <div>
+                            <span className="text-zinc-300">Credits: </span>
+                            {resolvedCreditsStart != null ? (
+                                <span className="text-emerald-300">
+                                    {formatTime(resolvedCreditsStart)}
+                                    {resolvedCreditsEnd != null ? ` → ${formatTime(resolvedCreditsEnd)}` : ''}
+                                </span>
+                            ) : credits?.status === 'pending' ? (
+                                <span className="text-amber-300">Scanning tail for credits…</span>
+                            ) : (
+                                <span>Not detected</span>
+                            )}
+                        </div>
                         {creditsError && <p className="mt-1 text-xs text-red-400">{creditsError}</p>}
                     </div>
                 )}
