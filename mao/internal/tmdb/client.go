@@ -156,7 +156,15 @@ func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFet
 		return nil, fmt.Errorf("failed to fetch images from TMDB: %w", err)
 	}
 
-	// Pick the best logo (prioritize original language, then english, then first available; prefer raster over SVG within each tier)
+	return &MovieFetchResult{
+		Detail:   detail,
+		Credits:  credits,
+		Images:   images,
+		LogoPath: selectBestLogo(images, detail.OriginalLanguage),
+	}, nil
+}
+
+func selectBestLogo(images RawImagesResponse, originalLang string) string {
 	pickLogo := func(lang string) string {
 		var svgFallback string
 		for _, logo := range images.Logos {
@@ -173,20 +181,13 @@ func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFet
 		return svgFallback
 	}
 
-	selectedLogoPath := pickLogo(detail.OriginalLanguage)
-	if selectedLogoPath == "" {
-		selectedLogoPath = pickLogo("en")
+	if path := pickLogo(originalLang); path != "" {
+		return path
 	}
-	if selectedLogoPath == "" {
-		selectedLogoPath = pickLogo("")
+	if path := pickLogo("en"); path != "" {
+		return path
 	}
-
-	return &MovieFetchResult{
-		Detail:   detail,
-		Credits:  credits,
-		Images:   images,
-		LogoPath: selectedLogoPath,
-	}, nil
+	return pickLogo("")
 }
 
 // FetchMovieKeywordsAndLanguage fetches only the TMDB keywords and original language for a movie.
@@ -328,6 +329,146 @@ func (c *Client) FetchPerson(ctx context.Context, personID int) (*RawPersonDetai
 	var detail RawPersonDetail
 	if err := c.get(ctx, personURL, &detail); err != nil {
 		return nil, fmt.Errorf("TMDB person fetch failed for %d: %w", personID, err)
+	}
+	return &detail, nil
+}
+
+type RawShowSeasonSummary struct {
+	ID           int    `json:"id"`
+	SeasonNumber int    `json:"season_number"`
+	Name         string `json:"name"`
+	Overview     string `json:"overview"`
+	PosterPath   string `json:"poster_path"`
+	AirDate      string `json:"air_date"`
+	EpisodeCount int    `json:"episode_count"`
+}
+
+type RawShowDetail struct {
+	ID               int                    `json:"id"`
+	Name             string                 `json:"name"`
+	OriginalName     string                 `json:"original_name"`
+	Overview         string                 `json:"overview"`
+	FirstAirDate     string                 `json:"first_air_date"`
+	LastAirDate      string                 `json:"last_air_date"`
+	Status           string                 `json:"status"`
+	Tagline          string                 `json:"tagline"`
+	VoteAverage      float64                `json:"vote_average"`
+	VoteCount        int                    `json:"vote_count"`
+	PosterPath       string                 `json:"poster_path"`
+	BackdropPath     string                 `json:"backdrop_path"`
+	OriginalLanguage string                 `json:"original_language"`
+	NumberOfSeasons  int                    `json:"number_of_seasons"`
+	NumberOfEpisodes int                    `json:"number_of_episodes"`
+	EpisodeRunTime   []int                  `json:"episode_run_time"`
+	Seasons          []RawShowSeasonSummary `json:"seasons"`
+	Genres           []struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	} `json:"genres"`
+	Keywords *struct {
+		Results []struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"results"`
+	} `json:"keywords"`
+}
+
+type ShowFetchResult struct {
+	Detail   RawShowDetail
+	Credits  RawCreditsResponse
+	Images   RawImagesResponse
+	LogoPath string
+}
+
+type RawEpisodeItem struct {
+	ID            int     `json:"id"`
+	SeasonNumber  int     `json:"season_number"`
+	EpisodeNumber int     `json:"episode_number"`
+	Name          string  `json:"name"`
+	Overview      string  `json:"overview"`
+	StillPath     string  `json:"still_path"`
+	AirDate       string  `json:"air_date"`
+	Runtime       int     `json:"runtime"`
+	VoteAverage   float64 `json:"vote_average"`
+}
+
+type RawSeasonDetail struct {
+	ID           int              `json:"id"`
+	SeasonNumber int              `json:"season_number"`
+	Name         string           `json:"name"`
+	Overview     string           `json:"overview"`
+	PosterPath   string           `json:"poster_path"`
+	AirDate      string           `json:"air_date"`
+	Episodes     []RawEpisodeItem `json:"episodes"`
+}
+
+type RawShowSearchItem struct {
+	ID           int     `json:"id"`
+	Name         string  `json:"name"`
+	OriginalName string  `json:"original_name"`
+	Overview     string  `json:"overview"`
+	FirstAirDate string  `json:"first_air_date"`
+	PosterPath   *string `json:"poster_path"`
+	BackdropPath *string `json:"backdrop_path"`
+	VoteAverage  float64 `json:"vote_average"`
+	VoteCount    int     `json:"vote_count"`
+	Popularity   float64 `json:"popularity"`
+}
+
+type RawShowSearchResult struct {
+	Page         int                 `json:"page"`
+	TotalResults int                 `json:"total_results"`
+	TotalPages   int                 `json:"total_pages"`
+	Results      []RawShowSearchItem `json:"results"`
+}
+
+func (c *Client) SearchShows(ctx context.Context, query string, year int) ([]RawShowSearchItem, error) {
+	if query == "" {
+		return nil, nil
+	}
+	searchURL := fmt.Sprintf("https://api.themoviedb.org/3/search/tv?query=%s&include_adult=false", url.QueryEscape(query))
+	if year > 0 {
+		searchURL += fmt.Sprintf("&first_air_date_year=%d", year)
+	}
+	var res RawShowSearchResult
+	if err := c.get(ctx, searchURL, &res); err != nil {
+		return nil, fmt.Errorf("TMDB TV search failed for %q: %w", query, err)
+	}
+	return res.Results, nil
+}
+
+func (c *Client) FetchShowComplete(ctx context.Context, showID int) (*ShowFetchResult, error) {
+	detailsURL := fmt.Sprintf("https://api.themoviedb.org/3/tv/%d?append_to_response=keywords,content_ratings", showID)
+	var detail RawShowDetail
+	if err := c.get(ctx, detailsURL, &detail); err != nil {
+		return nil, fmt.Errorf("failed to fetch show details from TMDB: %w", err)
+	}
+
+	creditsURL := fmt.Sprintf("https://api.themoviedb.org/3/tv/%d/credits", showID)
+	var credits RawCreditsResponse
+	if err := c.get(ctx, creditsURL, &credits); err != nil {
+		return nil, fmt.Errorf("failed to fetch show credits from TMDB: %w", err)
+	}
+
+	imagesURL := fmt.Sprintf("https://api.themoviedb.org/3/tv/%d/images", showID)
+	var images RawImagesResponse
+	if err := c.get(ctx, imagesURL, &images); err != nil {
+		return nil, fmt.Errorf("failed to fetch show images from TMDB: %w", err)
+	}
+
+	return &ShowFetchResult{
+		Detail:   detail,
+		Credits:  credits,
+		Images:   images,
+		LogoPath: selectBestLogo(images, detail.OriginalLanguage),
+	}, nil
+}
+
+func (c *Client) FetchSeason(ctx context.Context, showID, seasonNumber int) (*RawSeasonDetail, error) {
+	seasonURL := fmt.Sprintf("https://api.themoviedb.org/3/tv/%d/season/%d", showID, seasonNumber)
+	var detail RawSeasonDetail
+	if err := c.get(ctx, seasonURL, &detail); err != nil {
+		return nil, fmt.Errorf("failed to fetch season %d for show %d: %w", seasonNumber, showID, err)
 	}
 	return &detail, nil
 }

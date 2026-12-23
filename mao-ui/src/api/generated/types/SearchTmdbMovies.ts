@@ -6,9 +6,21 @@
 import type { ErrorResponse } from './ErrorResponse'
 import type { TmdbSearchResult } from './TmdbSearchResult'
 
+export const searchTmdbMoviesType = {
+  movie: 'movie',
+  tv: 'tv',
+} as const;
+
+export type SearchTmdbMoviesTypeKey = (typeof searchTmdbMoviesType)[keyof typeof searchTmdbMoviesType];
+
 export type SearchTmdbMoviesQuery = {
   query: string;
   year?: number;
+  /**
+   * @default 'movie'
+   * @type string | undefined
+   */
+  type?: SearchTmdbMoviesTypeKey;
 };
 
 export type SearchTmdbMoviesStatus200 = TmdbSearchResult[];

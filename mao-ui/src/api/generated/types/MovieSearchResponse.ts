@@ -4,9 +4,11 @@
 */
 
 import type { MovieSummary } from './MovieSummary'
+import type { ShowSummary } from './ShowSummary'
 
 export type MovieSearchResponse = {
   results: MovieSummary[];
+  shows?: ShowSummary[];
   suggestions: string[];
   total: number;
 };

@@ -29,6 +29,7 @@ export interface PlayerControlsOverlayProps {
   containerRef: RefObject<HTMLDivElement | null>
   videoRef: RefObject<HTMLVideoElement | null>
   title?: string
+  description?: string
   releaseDate?: string
   streamTags: StreamTag[]
   showTopRightBuffering: boolean
@@ -119,6 +120,7 @@ export function PlayerControlsOverlay({
   containerRef,
   videoRef,
   title,
+  description,
   releaseDate,
   streamTags,
   showTopRightBuffering,
@@ -194,6 +196,8 @@ export function PlayerControlsOverlay({
   onSelectSubtitle,
   onSelectMediaFile,
 }: PlayerControlsOverlayProps) {
+
+  const appliedDescription = (description || releaseDate) ? `${description} ${releaseDate ? new Date(releaseDate).getFullYear() : ""}`.trim() : undefined
   return (
     <div className="fixed inset-0 z-30 grid grid-rows-[auto_1fr_auto] gap-8 pointer-events-none">
       <FocusContext.Provider value={playerFocusKey}>
@@ -232,9 +236,9 @@ export function PlayerControlsOverlay({
                     )}
                     <div>
                       <h1 className="font-bold text-3xl">{title}</h1>
-                      {releaseDate && (
+                      {appliedDescription && (
                         <p className="text-sm text-white/60">
-                          {new Date(releaseDate).getFullYear()}
+                          {appliedDescription}
                         </p>
                       )}
                     </div>

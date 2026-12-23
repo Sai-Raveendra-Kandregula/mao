@@ -4,6 +4,7 @@ import { useGetHome } from '../../api/generated/hooks/useGetHome'
 import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
 import type { GetMoviesSortKey } from '../../api/generated/types/GetMovies'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
+import type { ShowSummary } from '../../api/generated/types/ShowSummary'
 import { useHeaderContext } from '../../context/header'
 import { cn } from 'cn'
 import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
@@ -16,6 +17,7 @@ import {
 } from '#lib/spatial-navigation'
 import { HeroSpotlight } from '../-home/spotlight'
 import { MovieSection } from '#components/mao/movie-section'
+import { ShowSection } from '#components/mao/show-section'
 import { CollectionsSection } from '#components/mao/collections-section'
 import { ContinueWatchingSection } from '#components/mao/continue-watching-section'
 import { GenresSection } from '#components/mao/genres-section'
@@ -98,6 +100,16 @@ function RouteComponent() {
 
     for (const [title, section] of sortedEntries) {
       if (!section.items || section.items.length === 0) continue
+
+      if (section.item_type === 'show') {
+        const showItems = section.items as ShowSummary[]
+        sections.push({
+          key: `SECTION_${title.toUpperCase().replace(/\s+/g, '_')}`,
+          title,
+          component: <ShowSection title={title} shows={showItems} />,
+        })
+        continue
+      }
 
       if (section.item_type === 'title') {
         const movieItems = section.items as MovieSummary[]

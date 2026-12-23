@@ -1262,7 +1262,7 @@ paths:
 
   /api/tmdb/search:
     get:
-      summary: Search TMDB movies for manual linking
+      summary: Search TMDB movies or TV shows for manual linking
       description: Queries TMDB search API by title and optional year
       operationId: searchTmdbMovies
       parameters:
@@ -1275,6 +1275,14 @@ paths:
           in: query
           schema:
             type: integer
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum:
+              - movie
+              - tv
+            default: movie
       responses:
         '200':
           description: Search results from TMDB
@@ -1290,6 +1298,265 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /api/shows:
+    get:
+      summary: List all TV shows in library
+      operationId: getShows
+      responses:
+        '200':
+          description: List of TV shows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShowSummary'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/shows/{id}:
+    get:
+      summary: Get TV show details
+      operationId: getShowById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Show details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowDetails'
+        '404':
+          description: Show not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Delete TV show
+      operationId: deleteShowById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Show deleted
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/shows/{id}/sync:
+    post:
+      summary: Sync TV show metadata from TMDB
+      operationId: syncShowById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Synced show
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowDetails'
+
+  /api/shows/{id}/seasons/{seasonNumber}:
+    get:
+      summary: Get season details and episodes for a show
+      operationId: getShowSeason
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: seasonNumber
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Season details with episodes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonDetails'
+        '404':
+          description: Season not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/shows/{id}/watchlist:
+    post:
+      summary: Add TV show to watchlist
+      operationId: addShowToWatchlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Added
+    delete:
+      summary: Remove TV show from watchlist
+      operationId: removeShowFromWatchlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Removed
+
+  /api/shows/{id}/reaction:
+    post:
+      summary: Set or clear reaction on a TV show
+      operationId: setShowReaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMovieReactionRequest'
+      responses:
+        '200':
+          description: Updated reaction
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reaction:
+                    type: string
+                    nullable: true
+
+  /api/episodes/{id}:
+    get:
+      summary: Get episode details
+      operationId: getEpisodeById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Episode details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpisodeDetails'
+        '404':
+          description: Episode not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/episodes/{id}/playback/session:
+    post:
+      summary: Create or update playback session for an episode
+      operationId: createEpisodePlaybackSession
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlaybackSessionRequest'
+      responses:
+        '200':
+          description: Playback session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackSessionResponse'
+        '404':
+          description: Episode not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/episodes/{id}/stream:
+    get:
+      summary: Stream primary episode file directly
+      operationId: streamEpisode
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: media_file_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Video stream
+        '206':
+          description: Partial content
+        '404':
+          description: Episode not found
+
+  /api/user/episode-progress/{episodeId}:
+    put:
+      summary: Update watch progress for an episode
+      operationId: updateEpisodeWatchProgress
+      parameters:
+        - name: episodeId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWatchProgressRequest'
+      responses:
+        '204':
+          description: Progress updated
 
   /api/auth/status:
     get:
@@ -2111,6 +2378,7 @@ components:
         - id
         - name
         - path
+        - type
         - enabled
       properties:
         id:
@@ -2119,6 +2387,11 @@ components:
           type: string
         path:
           type: string
+        type:
+          type: string
+          enum:
+            - movie
+            - tv
         enabled:
           type: boolean
         last_scanned_at:
@@ -2135,6 +2408,12 @@ components:
           type: string
         path:
           type: string
+        type:
+          type: string
+          enum:
+            - movie
+            - tv
+          default: movie
 
     ScanStatusResponse:
       type: object
@@ -2446,10 +2725,14 @@ components:
 
     MatchMediaRequest:
       type: object
-      required:
-        - movie_id
       properties:
         movie_id:
+          type: integer
+        show_id:
+          type: integer
+        season_number:
+          type: integer
+        episode_number:
           type: integer
 
     TmdbSearchResult:
@@ -3205,6 +3488,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MovieSummary'
+        shows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShowSummary'
         suggestions:
           type: array
           items:
@@ -3212,10 +3499,220 @@ components:
         total:
           type: integer
 
+    ShowNextUp:
+      type: object
+      required:
+        - episode_id
+        - season_number
+        - episode_number
+        - episode_name
+        - position_seconds
+        - duration_seconds
+      properties:
+        episode_id:
+          type: integer
+        season_number:
+          type: integer
+        episode_number:
+          type: integer
+        episode_name:
+          type: string
+        still_url:
+          type: string
+          nullable: true
+        media_file_id:
+          type: integer
+          nullable: true
+        position_seconds:
+          type: integer
+        duration_seconds:
+          type: integer
+
+    ShowSummary:
+      type: object
+      required:
+        - id
+        - name
+        - overview
+        - first_air_date
+        - images
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        overview:
+          type: string
+        first_air_date:
+          type: string
+        vote_average:
+          type: number
+        images:
+          $ref: '#/components/schemas/MovieImages'
+        next_up:
+          $ref: '#/components/schemas/ShowNextUp'
+          nullable: true
+
+    SeasonSummary:
+      type: object
+      required:
+        - id
+        - season_number
+        - name
+        - episode_count
+      properties:
+        id:
+          type: integer
+        season_number:
+          type: integer
+        name:
+          type: string
+        overview:
+          type: string
+        poster_url:
+          type: string
+          nullable: true
+        air_date:
+          type: string
+        episode_count:
+          type: integer
+
+    EpisodeDetails:
+      type: object
+      required:
+        - id
+        - show_id
+        - season_number
+        - episode_number
+        - name
+        - overview
+        - runtime
+        - media_files
+      properties:
+        id:
+          type: integer
+        show_id:
+          type: integer
+        season_number:
+          type: integer
+        episode_number:
+          type: integer
+        name:
+          type: string
+        overview:
+          type: string
+        still_url:
+          type: string
+          nullable: true
+        air_date:
+          type: string
+        runtime:
+          type: integer
+        show_name:
+          type: string
+        next_episode_id:
+          type: integer
+          nullable: true
+        media_files:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaFileItem'
+        watch_progress:
+          $ref: '#/components/schemas/WatchProgressItem'
+          nullable: true
+
+    SeasonDetails:
+      type: object
+      required:
+        - id
+        - show_id
+        - season_number
+        - name
+        - episodes
+      properties:
+        id:
+          type: integer
+        show_id:
+          type: integer
+        season_number:
+          type: integer
+        name:
+          type: string
+        overview:
+          type: string
+        poster_url:
+          type: string
+          nullable: true
+        air_date:
+          type: string
+        episodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/EpisodeDetails'
+
+    ShowDetails:
+      type: object
+      required:
+        - id
+        - name
+        - overview
+        - first_air_date
+        - genres
+        - images
+        - cast
+        - crew
+        - seasons
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        original_name:
+          type: string
+        overview:
+          type: string
+        first_air_date:
+          type: string
+        status:
+          type: string
+        vote_average:
+          type: number
+        number_of_seasons:
+          type: integer
+        number_of_episodes:
+          type: integer
+        genres:
+          type: array
+          items:
+            type: string
+        images:
+          $ref: '#/components/schemas/MovieImages'
+        cast:
+          type: array
+          items:
+            $ref: '#/components/schemas/CastMember'
+        crew:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrewMember'
+        seasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeasonSummary'
+        next_up:
+          $ref: '#/components/schemas/ShowNextUp'
+          nullable: true
+        in_watchlist:
+          type: boolean
+        reaction:
+          type: string
+          nullable: true
+
     HomeSectionItemType:
       type: string
       enum:
         - title
+        - show
         - collection
         - genre
 
@@ -3241,6 +3738,7 @@ components:
           items:
             oneOf:
               - $ref: '#/components/schemas/MovieSummary'
+              - $ref: '#/components/schemas/ShowSummary'
               - $ref: '#/components/schemas/CollectionSummary'
               - type: string
 

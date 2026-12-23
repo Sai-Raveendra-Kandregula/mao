@@ -44,10 +44,16 @@ describe('MaoScrollArea', () => {
     vi.spyOn(btn, 'getBoundingClientRect').mockReturnValue({
       top: 700, bottom: 750, height: 50, left: 0, right: 100, width: 100, x: 0, y: 700, toJSON: () => {},
     })
+    const scrollIntoViewSpy = vi.fn()
+    btn.scrollIntoView = scrollIntoViewSpy
+    const viewport = document.querySelector<HTMLElement>("[data-slot='scroll-area-viewport']")!
+    const viewportScrollToSpy = vi.spyOn(viewport, 'scrollTo')
 
     screen.getByText('Top').click()
     screen.getByText('By').click()
     btn.click()
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled()
+    expect(viewportScrollToSpy).toHaveBeenCalled()
     expect(btn).toBeInTheDocument()
     vi.restoreAllMocks()
 

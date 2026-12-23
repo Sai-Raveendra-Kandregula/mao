@@ -686,7 +686,7 @@ export function TitleHeroSection({
                                     >
                                         <div
                                             className={cn(
-                                                'flex w-full flex-wrap items-center justify-between gap-4',
+                                                'flex w-full flex-wrap items-center justify-center gap-4',
                                                 directors.length > 0 || (cast || []).length > 0 ? 'max-w-6xl' : 'max-w-2xl'
                                             )}
                                         >

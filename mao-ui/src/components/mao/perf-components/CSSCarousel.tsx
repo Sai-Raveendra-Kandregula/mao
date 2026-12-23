@@ -30,6 +30,7 @@ export interface MaoCarouselProps {
     containerClassName?: string;
     edgePadding?: number;
     align?: "nearest" | "center";
+    onArrowPress?: (direction: string) => boolean;
     children: ReactNode;
 }
 
@@ -39,6 +40,7 @@ export function MaoCarousel({
     containerClassName,
     edgePadding = 48,
     align = "nearest",
+    onArrowPress,
     children,
 }: MaoCarouselProps) {
     const isTV = useIsWebOS();
@@ -54,6 +56,7 @@ export function MaoCarousel({
         focusable: true,
         saveLastFocusedChild: true,
         trackChildren: true,
+        onArrowPress,
         onFocus: () => {
             if (!windowRef.current) return;
             if (maoScroll) {

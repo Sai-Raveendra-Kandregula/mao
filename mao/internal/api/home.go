@@ -25,6 +25,17 @@ func movieSummariesToSectionItems(movies []MovieSummary) []HomeSection_Items_Ite
 	return items
 }
 
+func showSummariesToSectionItems(shows []ShowSummary) []HomeSection_Items_Item {
+	items := make([]HomeSection_Items_Item, 0, len(shows))
+	for _, s := range shows {
+		var item HomeSection_Items_Item
+		if err := item.FromShowSummary(s); err == nil {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
 func collectionsToSectionItems(cols []CollectionSummary) []HomeSection_Items_Item {
 	items := make([]HomeSection_Items_Item, 0, len(cols))
 	for _, c := range cols {
@@ -40,7 +51,7 @@ func genresToSectionItems(genres []string) []HomeSection_Items_Item {
 	items := make([]HomeSection_Items_Item, 0, len(genres))
 	for _, g := range genres {
 		var item HomeSection_Items_Item
-		if err := item.FromHomeSectionItems2(g); err == nil {
+		if err := item.FromHomeSectionItems3(g); err == nil {
 			items = append(items, item)
 		}
 	}
@@ -208,6 +219,36 @@ func (s *Server) GetHome(c *gin.Context) {
 			HasMore:  false,
 			ItemType: HomeSectionItemTypeGenre,
 			Items:    genresToSectionItems(genres),
+		}
+	}
+
+	// 9. TV Shows
+	if showRows, err := s.db.ListShows(ctx); err == nil && len(showRows) > 0 {
+		profile := GetCurrentProfile(c)
+		shows := make([]ShowSummary, 0, len(showRows))
+		for _, r := range showRows {
+			var nextUp *ShowNextUp
+			if profile != nil {
+				if nu, err := s.db.GetShowNextUpEpisode(ctx, profile.ID, r.ID); err == nil {
+					nextUp = toShowNextUp(nu)
+				}
+			}
+			va := float32(r.VoteAverage)
+			shows = append(shows, ShowSummary{
+				Id:           r.ID,
+				Name:         r.Name,
+				Overview:     r.Overview,
+				FirstAirDate: r.FirstAirDate,
+				VoteAverage:  &va,
+				Images:       parseImagesField(r.ImagesJSON),
+				NextUp:       nextUp,
+			})
+		}
+		sections["TV Shows"] = HomeSection{
+			Order:    3,
+			HasMore:  false,
+			ItemType: HomeSectionItemTypeShow,
+			Items:    showSummariesToSectionItems(shows),
 		}
 	}
 

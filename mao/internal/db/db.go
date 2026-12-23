@@ -90,12 +90,63 @@ func migrate(db *sql.DB) error {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL,
 		path TEXT NOT NULL UNIQUE,
+		type TEXT NOT NULL DEFAULT 'movie' CHECK (type IN ('movie', 'tv')),
 		enabled BOOLEAN NOT NULL DEFAULT 1,
 		last_scanned_at DATETIME,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_libraries_path ON libraries(path);
+
+	CREATE TABLE IF NOT EXISTS shows (
+		id INTEGER PRIMARY KEY,
+		data JSON NOT NULL,
+		name TEXT GENERATED ALWAYS AS (data->>'name') STORED,
+		overview TEXT GENERATED ALWAYS AS (data->>'overview') STORED,
+		cast_json TEXT GENERATED ALWAYS AS (data->'credits'->>'cast') STORED,
+		crew_json TEXT GENERATED ALWAYS AS (data->'credits'->>'crew') STORED,
+		first_air_date TEXT GENERATED ALWAYS AS (data->>'first_air_date') STORED,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_shows_name ON shows(name);
+	CREATE INDEX IF NOT EXISTS idx_shows_first_air_date ON shows(first_air_date);
+	CREATE INDEX IF NOT EXISTS idx_shows_updated_at ON shows(updated_at);
+
+	CREATE TABLE IF NOT EXISTS seasons (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		show_id INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+		season_number INTEGER NOT NULL,
+		name TEXT,
+		overview TEXT,
+		poster_path TEXT,
+		air_date TEXT,
+		episode_count INTEGER NOT NULL DEFAULT 0,
+		data JSON,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE (show_id, season_number)
+	);
+	CREATE INDEX IF NOT EXISTS idx_seasons_show_id ON seasons(show_id, season_number);
+
+	CREATE TABLE IF NOT EXISTS episodes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		show_id INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+		season_id INTEGER NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+		season_number INTEGER NOT NULL,
+		episode_number INTEGER NOT NULL,
+		name TEXT,
+		overview TEXT,
+		still_path TEXT,
+		air_date TEXT,
+		runtime INTEGER NOT NULL DEFAULT 0,
+		data JSON,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE (show_id, season_number, episode_number)
+	);
+	CREATE INDEX IF NOT EXISTS idx_episodes_show_season_ep ON episodes(show_id, season_number, episode_number);
+	CREATE INDEX IF NOT EXISTS idx_episodes_season_id ON episodes(season_id, episode_number);
 
 	CREATE TABLE IF NOT EXISTS media_files (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -273,6 +324,39 @@ func migrate(db *sql.DB) error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_profile_movie_reactions_profile ON profile_movie_reactions(profile_id);
 
+	CREATE TABLE IF NOT EXISTS episode_watch_progress (
+		profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+		episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+		media_file_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+		audio_track_id INTEGER NULL,
+		subtitle_track_id INTEGER NULL,
+		position_seconds INTEGER NOT NULL DEFAULT 0,
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		completed BOOLEAN NOT NULL DEFAULT 0,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (profile_id, episode_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_episode_watch_progress_profile ON episode_watch_progress(profile_id, updated_at DESC);
+
+	CREATE TABLE IF NOT EXISTS profile_show_reactions (
+		profile_id INTEGER NOT NULL,
+		show_id INTEGER NOT NULL,
+		reaction TEXT NOT NULL CHECK (reaction IN ('dislike', 'like', 'love')),
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (profile_id, show_id),
+		FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE,
+		FOREIGN KEY (show_id) REFERENCES shows(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_profile_show_reactions_profile ON profile_show_reactions(profile_id);
+
+	CREATE TABLE IF NOT EXISTS show_people (
+		show_id INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+		person_id INTEGER NOT NULL,
+		role_type TEXT NOT NULL,
+		PRIMARY KEY (show_id, person_id, role_type)
+	);
+	CREATE INDEX IF NOT EXISTS idx_show_people_person_id ON show_people(person_id);
+
 	CREATE TABLE IF NOT EXISTS profile_watchlist (
 		profile_id INTEGER NOT NULL,
 		item_type TEXT NOT NULL DEFAULT 'title' CHECK (item_type IN ('title', 'show')),
@@ -350,6 +434,16 @@ func migrate(db *sql.DB) error {
 			`)
 		}
 		_, _ = db.Exec(`PRAGMA user_version = 1`)
+	}
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err == nil && userVersion < 2 {
+		_, _ = db.Exec(`ALTER TABLE libraries ADD COLUMN type TEXT NOT NULL DEFAULT 'movie'`)
+		_, _ = db.Exec(`ALTER TABLE media_files ADD COLUMN episode_id INTEGER NULL REFERENCES episodes(id) ON DELETE SET NULL`)
+		_, _ = db.Exec(`ALTER TABLE media_files ADD COLUMN parsed_season INTEGER NULL`)
+		_, _ = db.Exec(`ALTER TABLE media_files ADD COLUMN parsed_episode INTEGER NULL`)
+		_, _ = db.Exec(`ALTER TABLE activity_logs ADD COLUMN show_id INTEGER NULL REFERENCES shows(id) ON DELETE SET NULL`)
+		_, _ = db.Exec(`ALTER TABLE activity_logs ADD COLUMN episode_id INTEGER NULL REFERENCES episodes(id) ON DELETE SET NULL`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_files_episode_id ON media_files(episode_id)`)
+		_, _ = db.Exec(`PRAGMA user_version = 2`)
 	}
 	_, _ = db.Exec(`
 		INSERT OR IGNORE INTO media_segments (media_file_id, segment_type, start_seconds, end_seconds, source)

@@ -77,6 +77,12 @@ describe('LibrariesTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /force rescan/i }))
     expect(triggerScanMutate).toHaveBeenCalledWith({ body: { force: true } })
 
+    fireEvent.click(screen.getByTitle('Rescan library'))
+    expect(triggerScanMutate).toHaveBeenCalledWith({ body: { library_id: 1 } })
+
+    fireEvent.click(screen.getByTitle('Force rescan library'))
+    expect(triggerScanMutate).toHaveBeenCalledWith({ body: { library_id: 1, force: true } })
+
     fireEvent.click(screen.getByRole('button', { name: /match/i }))
     expect(screen.getByTestId('match-dialog')).toBeInTheDocument()
 

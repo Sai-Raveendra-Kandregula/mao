@@ -84,6 +84,7 @@ func (s *Server) GetLibraries(c *gin.Context) {
 			Id:            l.ID,
 			Name:          l.Name,
 			Path:          l.Path,
+			Type:          LibraryType(l.Type),
 			Enabled:       l.Enabled,
 			LastScannedAt: lastScannedStr,
 		})
@@ -118,7 +119,11 @@ func (s *Server) CreateLibrary(c *gin.Context) {
 		return
 	}
 
-	lib, err := s.db.CreateLibrary(c.Request.Context(), req.Name, cleanPath)
+	libType := db.LibraryTypeMovie
+	if req.Type != nil && *req.Type != "" {
+		libType = string(*req.Type)
+	}
+	lib, err := s.db.CreateLibraryWithType(c.Request.Context(), req.Name, cleanPath, libType)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error:   "Failed to save library to database",
@@ -142,6 +147,7 @@ func (s *Server) CreateLibrary(c *gin.Context) {
 		Id:      lib.ID,
 		Name:    lib.Name,
 		Path:    lib.Path,
+		Type:    LibraryType(lib.Type),
 		Enabled: lib.Enabled,
 	})
 }
@@ -290,19 +296,53 @@ func (s *Server) MatchMediaFile(c *gin.Context, id int) {
 
 	ctx := c.Request.Context()
 
-	// 1. Ensure the movie metadata is synced
-	if err := s.SyncMovie(ctx, req.MovieId); err != nil {
-		c.JSON(http.StatusBadGateway, ErrorResponse{
-			Error: fmt.Sprintf("Failed to sync movie %d: %v", req.MovieId, err),
-		})
-		return
-	}
+	if req.ShowId != nil && *req.ShowId > 0 {
+		if req.SeasonNumber == nil || req.EpisodeNumber == nil {
+			c.JSON(http.StatusBadRequest, ErrorResponse{
+				Error: "season_number and episode_number are required when matching a TV show",
+			})
+			return
+		}
+		if err := s.SyncShowSeason(ctx, *req.ShowId, *req.SeasonNumber); err != nil {
+			c.JSON(http.StatusBadGateway, ErrorResponse{
+				Error: fmt.Sprintf("Failed to sync show %d S%02d: %v", *req.ShowId, *req.SeasonNumber, err),
+			})
+			return
+		}
+		ep, err := s.db.GetEpisodeByNumber(ctx, *req.ShowId, *req.SeasonNumber, *req.EpisodeNumber)
+		if err != nil || ep == nil {
+			c.JSON(http.StatusNotFound, ErrorResponse{
+				Error: fmt.Sprintf("Episode S%02dE%02d not found for show %d", *req.SeasonNumber, *req.EpisodeNumber, *req.ShowId),
+			})
+			return
+		}
+		if err := s.db.LinkMediaFileToEpisode(ctx, id, ep.ID); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{
+				Error:   "Failed to link media file to episode",
+				Details: ptr(err.Error()),
+			})
+			return
+		}
+	} else if req.MovieId != nil && *req.MovieId > 0 {
+		// 1. Ensure the movie metadata is synced
+		if err := s.SyncMovie(ctx, *req.MovieId); err != nil {
+			c.JSON(http.StatusBadGateway, ErrorResponse{
+				Error: fmt.Sprintf("Failed to sync movie %d: %v", *req.MovieId, err),
+			})
+			return
+		}
 
-	// 2. Update media file link in DB and clear stale credits cache for the new title
-	if err := s.db.UpdateMediaFileMatch(ctx, id, &req.MovieId, "matched"); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error:   "Failed to update media file match in database",
-			Details: ptr(err.Error()),
+		// 2. Update media file link in DB and clear stale credits cache for the new title
+		if err := s.db.UpdateMediaFileMatch(ctx, id, req.MovieId, "matched"); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{
+				Error:   "Failed to update media file match in database",
+				Details: ptr(err.Error()),
+			})
+			return
+		}
+	} else {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error: "Either movie_id or show_id + season_number + episode_number is required",
 		})
 		return
 	}
@@ -367,6 +407,36 @@ func (s *Server) SearchTmdbMovies(c *gin.Context, params SearchTmdbMoviesParams)
 	year := 0
 	if params.Year != nil {
 		year = *params.Year
+	}
+
+	if params.Type != nil && *params.Type == SearchTmdbMoviesParamsTypeTv {
+		results, err := s.tmdbClient.SearchShows(c.Request.Context(), params.Query, year)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, ErrorResponse{
+				Error:   "Failed to search TMDB TV shows",
+				Details: ptr(err.Error()),
+			})
+			return
+		}
+		out := make([]TmdbSearchResult, 0, len(results))
+		for _, r := range results {
+			var posterURL *string
+			if r.PosterPath != nil && *r.PosterPath != "" {
+				p := "https://image.tmdb.org/t/p/w185" + *r.PosterPath
+				posterURL = &p
+			}
+			out = append(out, TmdbSearchResult{
+				Id:            r.ID,
+				Title:         r.Name,
+				OriginalTitle: ptr(r.OriginalName),
+				Overview:      ptr(r.Overview),
+				ReleaseDate:   r.FirstAirDate,
+				PosterUrl:     posterURL,
+				VoteAverage:   ptr(float32(r.VoteAverage)),
+			})
+		}
+		c.JSON(http.StatusOK, out)
+		return
 	}
 
 	results, err := s.tmdbClient.SearchMovies(c.Request.Context(), params.Query, year)

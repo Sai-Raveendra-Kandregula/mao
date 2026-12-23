@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertCircle, CheckCircle2, Film, Folder, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Film, Folder, Plus, RefreshCw, Search, Trash2, Tv } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { ConfirmDialog } from '#components/mao/confirm-dialog'
 import { MatchMediaDialog } from '#components/mao/manage/match-media-dialog'
@@ -29,8 +29,13 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
     },
   })
 
-  const handleTriggerScan = (force = false) => {
-    triggerScanMutation.mutate({ body: force ? { force: true } : {} })
+  const handleTriggerScan = (force = false, libraryId?: number) => {
+    triggerScanMutation.mutate({
+      body: {
+        ...(libraryId !== undefined ? { library_id: libraryId } : {}),
+        ...(force ? { force: true } : {}),
+      },
+    })
   }
   const { data: libraries = [], refetch: refetchLibs } = useGetLibraries()
   const createLibraryMutation = useCreateLibrary({
@@ -57,14 +62,18 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
   const totalUnmatched = unmatchedData?.total || 0
 
   const [matchingFile, setMatchingFile] = useState<MediaFileItem | null>(null)
+  const [matchingMediaType, setMatchingMediaType] = useState<'movie' | 'tv'>('movie')
   const [searchTitle, setSearchTitle] = useState('')
   const [searchYear, setSearchYear] = useState('')
   const [newLibName, setNewLibName] = useState('')
   const [newLibPath, setNewLibPath] = useState('')
+  const [newLibType, setNewLibType] = useState<'movie' | 'tv'>('movie')
   const [pendingDeleteLib, setPendingDeleteLib] = useState<{ id: number; name: string } | null>(null)
 
   const handleOpenMatchModal = (file: MediaFileItem) => {
+    const libType = libraries.find((l) => l.id === file.library_id)?.type === 'tv' ? 'tv' : 'movie'
     setMatchingFile(file)
+    setMatchingMediaType(libType)
     setSearchTitle(file.parsed_title || file.file_name)
     setSearchYear(file.parsed_year ? String(file.parsed_year) : '')
   }
@@ -76,6 +85,7 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
       body: {
         name: newLibName.trim(),
         path: newLibPath.trim(),
+        ...(newLibType === 'tv' ? { type: 'tv' } : {}),
       },
     })
   }
@@ -159,21 +169,49 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
                   key={lib.id}
                   className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 shadow-sm"
                 >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-semibold text-zinc-100">{lib.name}</h3>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-zinc-100 truncate">{lib.name}</h3>
+                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs font-medium text-zinc-300 uppercase shrink-0">
+                          {lib.type === 'tv' ? 'TV' : 'Movie'}
+                        </span>
+                      </div>
                       <p className="mt-1 text-xs text-zinc-400 break-all">{lib.path}</p>
                     </div>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      disabled={deleteLibraryMutation.isPending}
-                      className="cursor-pointer text-zinc-400 hover:text-rose-400"
-                      onClick={() => setPendingDeleteLib({ id: lib.id, name: lib.name })}
-                      title="Remove library"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
+                        className="h-7 px-2 cursor-pointer text-xs text-zinc-300 hover:bg-white/10! hover:text-white"
+                        onClick={() => handleTriggerScan(false, lib.id)}
+                        title="Rescan library"
+                      >
+                        <RefreshCw className="mr-1 h-3 w-3" />
+                        Rescan
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={scanStatus?.is_scanning || triggerScanMutation.isPending}
+                        className="h-7 px-2 cursor-pointer text-xs text-amber-300 hover:bg-white/10! hover:text-amber-200"
+                        onClick={() => handleTriggerScan(true, lib.id)}
+                        title="Force rescan library"
+                      >
+                        Force
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        disabled={deleteLibraryMutation.isPending}
+                        className="cursor-pointer text-zinc-400 hover:text-rose-400"
+                        onClick={() => setPendingDeleteLib({ id: lib.id, name: lib.name })}
+                        title="Remove library"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between text-xs text-zinc-400">
                     <span className="flex items-center gap-1.5">
@@ -209,6 +247,37 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
                   className="mt-1 bg-zinc-950 border-zinc-800 text-sm text-white"
                   required
                 />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
+                  Media Type
+                </label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewLibType('movie')}
+                    className={cn(
+                      'cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                      newLibType === 'movie'
+                        ? 'border-white bg-white text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700',
+                    )}
+                  >
+                    Movie
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewLibType('tv')}
+                    className={cn(
+                      'cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                      newLibType === 'tv'
+                        ? 'border-white bg-white text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700',
+                    )}
+                  >
+                    TV Show
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
@@ -267,14 +336,20 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
             </div>
           ) : (
             <div className="space-y-3">
-              {unmatchedFiles.map((file) => (
+              {unmatchedFiles.map((file) => {
+                const isTVFile = libraries.find((l) => l.id === file.library_id)?.type === 'tv'
+                return (
                 <div
                   key={file.id}
                   className="flex flex-col justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 shadow-sm transition-colors hover:border-zinc-700 md:flex-row md:items-center"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <Film className="h-4 w-4 text-zinc-400 shrink-0" />
+                      {isTVFile ? (
+                        <Tv className="h-4 w-4 text-zinc-400 shrink-0" />
+                      ) : (
+                        <Film className="h-4 w-4 text-zinc-400 shrink-0" />
+                      )}
                       <span className="font-semibold text-zinc-100 truncate text-sm">
                         {file.parsed_title || file.file_name}
                       </span>
@@ -318,11 +393,12 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
                       onClick={() => handleOpenMatchModal(file)}
                     >
                       <Search className="mr-1.5 h-3.5 w-3.5" />
-                      Match Movie
+                      Match
                     </Button>
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
@@ -333,6 +409,7 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
           file={matchingFile}
           initialTitle={searchTitle}
           initialYear={searchYear}
+          initialMediaType={matchingMediaType}
           onClose={() => setMatchingFile(null)}
           onMatched={() => {
             setMatchingFile(null)

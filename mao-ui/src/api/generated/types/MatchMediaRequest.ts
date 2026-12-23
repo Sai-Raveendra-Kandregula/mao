@@ -4,5 +4,8 @@
 */
 
 export type MatchMediaRequest = {
-  movie_id: number;
+  movie_id?: number;
+  show_id?: number;
+  season_number?: number;
+  episode_number?: number;
 };

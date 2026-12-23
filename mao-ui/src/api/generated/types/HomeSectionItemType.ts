@@ -5,6 +5,7 @@
 
 export const homeSectionItemType = {
   title: 'title',
+  show: 'show',
   collection: 'collection',
   genre: 'genre',
 } as const;

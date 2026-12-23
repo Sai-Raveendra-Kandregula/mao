@@ -3,7 +3,19 @@
 * Do not edit manually.
 */
 
+export const createLibraryRequestTypeEnum = {
+  movie: 'movie',
+  tv: 'tv',
+} as const;
+
+export type CreateLibraryRequestTypeEnumKey = (typeof createLibraryRequestTypeEnum)[keyof typeof createLibraryRequestTypeEnum];
+
 export type CreateLibraryRequest = {
   name: string;
   path: string;
+  /**
+   * @default 'movie'
+   * @type string | undefined
+   */
+  type?: CreateLibraryRequestTypeEnumKey;
 };

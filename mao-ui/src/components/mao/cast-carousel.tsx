@@ -9,11 +9,13 @@ import { FocusableCard } from './focusable-div'
 export interface CastCarouselProps {
     cast: NonNullable<GetMovieByIdStatus200['cast']>
     limit?: number
+    onArrowPress?: (direction: string) => boolean
 }
 
 export interface CrewCarouselProps {
     crew: NonNullable<GetMovieByIdStatus200['crew']>
     limit?: number
+    onArrowPress?: (direction: string) => boolean
 }
 
 const CREW_JOB_LABELS: Record<string, string> = {
@@ -92,6 +94,7 @@ interface PersonCarouselProps {
     carouselId: string
     focusKeyPrefix: string
     items: PersonCreditItem[]
+    onArrowPress?: (direction: string) => boolean
 }
 
 const PersonCarousel = memo(function PersonCarousel({
@@ -99,6 +102,7 @@ const PersonCarousel = memo(function PersonCarousel({
     carouselId,
     focusKeyPrefix,
     items,
+    onArrowPress,
 }: PersonCarouselProps) {
     const navigate = useNavigate()
 
@@ -134,6 +138,7 @@ const PersonCarousel = memo(function PersonCarousel({
                         <FocusableCard
                             key={member.id}
                             focusKey={`${focusKeyPrefix}${member.id}`}
+                            onArrowPress={onArrowPress}
                             onEnterPress={() => handleSelectPerson(member.id)}
                             className="w-40! sm:w-44! md:w-48! shrink-0 min-w-0 cursor-pointer"
                         >
@@ -184,6 +189,7 @@ const PersonCarousel = memo(function PersonCarousel({
 export const CastCarousel = memo(function CastCarousel({
     cast,
     limit = 24,
+    onArrowPress,
 }: CastCarouselProps) {
     const items = useMemo(
         () =>
@@ -206,6 +212,7 @@ export const CastCarousel = memo(function CastCarousel({
             carouselId="TITLE_CAST_SECTION"
             focusKeyPrefix="CAST_MEMBER_"
             items={items}
+            onArrowPress={onArrowPress}
         />
     )
 })
@@ -213,6 +220,7 @@ export const CastCarousel = memo(function CastCarousel({
 export const CrewCarousel = memo(function CrewCarousel({
     crew,
     limit = 24,
+    onArrowPress,
 }: CrewCarouselProps) {
     const items = useMemo(() => {
         const filtered = crew.flatMap((member) => {
@@ -237,6 +245,7 @@ export const CrewCarousel = memo(function CrewCarousel({
             carouselId="TITLE_CREW_SECTION"
             focusKeyPrefix="CREW_MEMBER_"
             items={items}
+            onArrowPress={onArrowPress}
         />
     )
 })

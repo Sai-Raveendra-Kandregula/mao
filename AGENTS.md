@@ -25,6 +25,10 @@ For **every** bug fix or feature request:
    - UI (`mao-ui/`): `pnpm exec tsc -b && vp lint --quiet && vp test`
 5. Only if user explicitly changes requirement, unlock and update test.
 
+### Self-Bug Introspection Law (NO RUSHING)
+- Never rush to patch bug you introduced.
+- First introspect why you caused it -> add/update rule in `AGENTS.md` to prevent repeat -> then fix following that rule.
+
 ---
 
 ## 3. Coding Style & Architecture
@@ -43,6 +47,7 @@ For **every** bug fix or feature request:
 - **Re-detect means fresh:** `Redetect*` endpoints must pass `skipCache = true`. Never read from cache on re-detect.
 - **Do not swallow errors silently** with `_ =` when DB/state write failure breaks behavior; log or return error.
 - **TV-ready data structures:** Design skip segments (`media_segments` keyed by `(media_file_id, segment_type)`), watchlists (`item_type`), and external lookups (optional `season`/`episode`) so TV episodes plug in cleanly.
+- **Scanner/parser changes:** Check real `data/mao.db` rows before guessing filename/folder parser regexes.
 
 ### Frontend (`mao-ui/`)
 - **Tailwind v4:** Use canonical classes (`aspect-2/3`, `bg-linear-to-*`, `shrink-0`). Never use `aspect-[2/3]` when shorthand exists.
@@ -53,11 +58,19 @@ For **every** bug fix or feature request:
   - Use `ConfirmDialog` + `isPending` disabled states on destructive Manage actions.
   - Surface real `isLoading` and `isError` states; never show false empty states (`"No items found"`) on API failure.
   - Use `PinCodeInput` (4-character field) for PIN entry, not plain `<Input maxLength={4}>`.
+- **UI parity:** Mirror existing views/sections (`TitlePreview`, `TitleHeroSection`, `MovieSection`) before writing new media views; never invent new layout or focus patterns.
 - **Cast & Crew:** Keep original TMDB order. Never sort cast/crew by popularity.
 - **MediaInfo logos:** Keep calibrated image heights in `media-info-tag.tsx`; do not resize logos arbitrarily.
 
 ### TV / Spatial Navigation / Player
 - **Focus mounting:** Never call `useFocusable` in parent while DOM node is conditionally unmounted (`node: null` breaks layout measurement). Put conditional focusables in their own child component.
+- **Focus flow & ancestors:** Check focus flow across all ancestors for any UI element introduced. Never get stuck in focus, never leave elements unreachable, never cause large layout jumps on focus change.
+- **Focus ring & scale clipping:** Keep focus/hover ring and scale effects unclipped (give scroll/parent containers enough inner padding or `overflow-visible`).
+- **Focus tests:**
+  - Call `initSpatialNavigation()`, never raw `SpatialNavigation.init()`.
+  - Mock `getBoundingClientRect` on focusables (`BUTTON` / `tabIndex === -1`) with realistic 2D rects (jsdom `{0,0,0,0}` hides geometric focus bugs).
+  - Drive full bidirectional graph (`ArrowUp`/`Down`/`Left`/`Right` across all sections + return paths) with `fireEvent.keyDown(window, ...)`, asserting `[data-focused="true"]`.
+  - Put `onArrowPress` on focused leaf nodes (`FocusingButton` / `FocusableCard`), never on parent `FocusContext` containers; set `focusable: false` + `preferredChildFocusKey` on container groups.
 - **Escape / Back (`461`) layering:**
   - `lib/spatial-navigation.ts` `getActiveDialog()` must match active popups (`[data-slot="select-content"][data-open]`, `[role="dialog"]`, `[data-slot="dialog-content"]`).
   - Pause parent `OverlayContainer` `isDialogActive` when sub-dialogs/popovers/selects are open so `Escape`/`Back` closes only topmost popup.

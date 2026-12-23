@@ -21,7 +21,10 @@ type MediaFile struct {
 	ModTime         time.Time  `json:"mod_time"`
 	ParsedTitle     string     `json:"parsed_title"`
 	ParsedYear      *int       `json:"parsed_year,omitempty"`
+	ParsedSeason    *int       `json:"parsed_season,omitempty"`
+	ParsedEpisode   *int       `json:"parsed_episode,omitempty"`
 	MovieID         *int       `json:"movie_id,omitempty"`
+	EpisodeID       *int       `json:"episode_id,omitempty"`
 	MatchStatus     string     `json:"match_status"` // 'matched', 'unmatched', 'ignored'
 	MediaInfoJSON   string     `json:"mediainfo_json,omitempty"`
 	VideoCodec      string     `json:"video_codec,omitempty"`
@@ -41,7 +44,7 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 	query := `
 	INSERT INTO media_files (
 		library_id, file_path, file_name, file_size, extension, mod_time,
-		parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		parsed_title, parsed_year, parsed_season, parsed_episode, movie_id, episode_id, match_status, mediainfo_json,
 		video_codec, resolution, resolution_label, hdr_format, audio_codec,
 		audio_channels, duration_seconds, chapters_json,
 		has_chapters, has_subs, audio_track_count, audio_formats_json,
@@ -49,7 +52,7 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		hdr_tags_json, video_codec_norm, updated_at
 	) VALUES (
 		?, ?, ?, ?, ?, ?,
-		?, ?, ?, ?, ?,
+		?, ?, ?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?,
 		?, ?, ?,
 		?, ?, ?, ?,
@@ -64,8 +67,11 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 		mod_time = excluded.mod_time,
 		parsed_title = excluded.parsed_title,
 		parsed_year = excluded.parsed_year,
+		parsed_season = excluded.parsed_season,
+		parsed_episode = excluded.parsed_episode,
 		movie_id = CASE WHEN media_files.movie_id IS NOT NULL THEN media_files.movie_id ELSE excluded.movie_id END,
-		match_status = CASE WHEN media_files.movie_id IS NOT NULL THEN 'matched' ELSE excluded.match_status END,
+		episode_id = CASE WHEN media_files.episode_id IS NOT NULL THEN media_files.episode_id ELSE excluded.episode_id END,
+		match_status = CASE WHEN media_files.movie_id IS NOT NULL OR media_files.episode_id IS NOT NULL THEN 'matched' ELSE excluded.match_status END,
 		mediainfo_json = excluded.mediainfo_json,
 		video_codec = excluded.video_codec,
 		resolution = excluded.resolution,
@@ -91,7 +97,7 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 	var id int
 	err := d.conn.QueryRowContext(ctx, query,
 		mf.LibraryID, mf.FilePath, mf.FileName, mf.FileSize, mf.Extension, mf.ModTime,
-		mf.ParsedTitle, mf.ParsedYear, mf.MovieID, mf.MatchStatus, mf.MediaInfoJSON,
+		mf.ParsedTitle, mf.ParsedYear, mf.ParsedSeason, mf.ParsedEpisode, mf.MovieID, mf.EpisodeID, mf.MatchStatus, mf.MediaInfoJSON,
 		mf.VideoCodec, mf.Resolution, mf.ResolutionLabel, mf.HDRFormat, mf.AudioCodec,
 		mf.AudioChannels, mf.DurationSeconds, mf.ChaptersJSON,
 		meta.HasChapters, meta.HasSubs, meta.AudioTrackCount, meta.AudioFormatsJSON,
@@ -108,7 +114,7 @@ func (d *DB) UpsertMediaFile(ctx context.Context, mf *MediaFile) error {
 func (d *DB) GetMediaFileByPath(ctx context.Context, path string) (*MediaFile, error) {
 	row := d.conn.QueryRowContext(ctx,
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
-		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        parsed_title, parsed_year, parsed_season, parsed_episode, movie_id, episode_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
 		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE file_path = ?`,
@@ -120,7 +126,7 @@ func (d *DB) GetMediaFileByPath(ctx context.Context, path string) (*MediaFile, e
 func (d *DB) GetMediaFileByID(ctx context.Context, id int) (*MediaFile, error) {
 	row := d.conn.QueryRowContext(ctx,
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
-		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        parsed_title, parsed_year, parsed_season, parsed_episode, movie_id, episode_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
 		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE id = ?`,
@@ -132,7 +138,7 @@ func (d *DB) GetMediaFileByID(ctx context.Context, id int) (*MediaFile, error) {
 func (d *DB) GetMediaFilesForMovie(ctx context.Context, movieID int) ([]MediaFile, error) {
 	rows, err := d.conn.QueryContext(ctx,
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
-		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        parsed_title, parsed_year, parsed_season, parsed_episode, movie_id, episode_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
 		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE movie_id = ? ORDER BY file_size DESC`,
@@ -144,6 +150,31 @@ func (d *DB) GetMediaFilesForMovie(ctx context.Context, movieID int) ([]MediaFil
 	defer rows.Close()
 
 	return scanMediaFiles(rows)
+}
+
+func (d *DB) GetMediaFilesByEpisode(ctx context.Context, episodeID int) ([]MediaFile, error) {
+	rows, err := d.conn.QueryContext(ctx,
+		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
+		        parsed_title, parsed_year, parsed_season, parsed_episode, movie_id, episode_id, match_status, mediainfo_json,
+		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
+		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
+		 FROM media_files WHERE episode_id = ? ORDER BY file_size DESC`,
+		episodeID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanMediaFiles(rows)
+}
+
+func (d *DB) LinkMediaFileToEpisode(ctx context.Context, id int, episodeID int) error {
+	_, err := d.conn.ExecContext(ctx,
+		`UPDATE media_files SET episode_id = ?, movie_id = NULL, match_status = 'matched', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		episodeID, id,
+	)
+	return err
 }
 
 func (d *DB) GetUnmatchedMediaFiles(ctx context.Context, limit, offset int) ([]MediaFile, int, error) {
@@ -164,7 +195,7 @@ func (d *DB) GetUnmatchedMediaFiles(ctx context.Context, limit, offset int) ([]M
 
 	rows, err := d.conn.QueryContext(ctx,
 		`SELECT id, library_id, file_path, file_name, file_size, extension, mod_time,
-		        parsed_title, parsed_year, movie_id, match_status, mediainfo_json,
+		        parsed_title, parsed_year, parsed_season, parsed_episode, movie_id, episode_id, match_status, mediainfo_json,
 		        video_codec, resolution, resolution_label, hdr_format, audio_codec,
 		        audio_channels, duration_seconds, chapters_json, created_at, updated_at
 		 FROM media_files WHERE match_status = 'unmatched'
@@ -232,7 +263,10 @@ func scanMediaFile(s scannable) (*MediaFile, error) {
 	var (
 		parsedTitle     sql.NullString
 		parsedYear      sql.NullInt64
+		parsedSeason    sql.NullInt64
+		parsedEpisode   sql.NullInt64
 		movieID         sql.NullInt64
+		episodeID       sql.NullInt64
 		mediainfoJSON   sql.NullString
 		videoCodec      sql.NullString
 		resolution      sql.NullString
@@ -246,7 +280,7 @@ func scanMediaFile(s scannable) (*MediaFile, error) {
 
 	err := s.Scan(
 		&mf.ID, &mf.LibraryID, &mf.FilePath, &mf.FileName, &mf.FileSize, &mf.Extension, &mf.ModTime,
-		&parsedTitle, &parsedYear, &movieID, &mf.MatchStatus, &mediainfoJSON,
+		&parsedTitle, &parsedYear, &parsedSeason, &parsedEpisode, &movieID, &episodeID, &mf.MatchStatus, &mediainfoJSON,
 		&videoCodec, &resolution, &resolutionLabel, &hdrFormat, &audioCodec,
 		&audioChannels, &durationSeconds, &chaptersJSON, &mf.CreatedAt, &mf.UpdatedAt,
 	)
@@ -264,9 +298,21 @@ func scanMediaFile(s scannable) (*MediaFile, error) {
 		y := int(parsedYear.Int64)
 		mf.ParsedYear = &y
 	}
+	if parsedSeason.Valid {
+		s := int(parsedSeason.Int64)
+		mf.ParsedSeason = &s
+	}
+	if parsedEpisode.Valid {
+		e := int(parsedEpisode.Int64)
+		mf.ParsedEpisode = &e
+	}
 	if movieID.Valid {
 		m := int(movieID.Int64)
 		mf.MovieID = &m
+	}
+	if episodeID.Valid {
+		ep := int(episodeID.Int64)
+		mf.EpisodeID = &ep
 	}
 	if mediainfoJSON.Valid {
 		mf.MediaInfoJSON = mediainfoJSON.String

@@ -6,11 +6,12 @@
 import type { CollectionSummary } from './CollectionSummary'
 import type { HomeSectionItemTypeKey } from './HomeSectionItemType'
 import type { MovieSummary } from './MovieSummary'
+import type { ShowSummary } from './ShowSummary'
 
 export type HomeSection = {
   has_more: boolean;
   item_type: HomeSectionItemTypeKey;
   order: number;
   sort_key?: string | null;
-  items: (MovieSummary | CollectionSummary | string)[];
+  items: (MovieSummary | ShowSummary | CollectionSummary | string)[];
 };

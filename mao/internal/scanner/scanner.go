@@ -49,12 +49,14 @@ type ScanStatus struct {
 }
 
 type SyncMovieFunc func(ctx context.Context, movieID int) error
+type SyncShowFunc func(ctx context.Context, showID int, seasonNumber int) error
 
 type Scanner struct {
 	db         *db.DB
 	mediaInfo  *mediainfo.Inspector
 	tmdbClient *tmdb.Client
 	syncMovie  SyncMovieFunc
+	syncShow   SyncShowFunc
 
 	mu     sync.RWMutex
 	status ScanStatus
@@ -67,6 +69,10 @@ func NewScanner(database *db.DB, mi *mediainfo.Inspector, tmdb *tmdb.Client, syn
 		tmdbClient: tmdb,
 		syncMovie:  syncMovieFn,
 	}
+}
+
+func (s *Scanner) SetSyncShowFunc(fn SyncShowFunc) {
+	s.syncShow = fn
 }
 
 func (s *Scanner) GetStatus() ScanStatus {
@@ -270,7 +276,10 @@ func (s *Scanner) ProcessFileWithOptions(ctx context.Context, libraryID int, fil
 		chaptersJSON    string
 	)
 
-	miSummary, err := s.mediaInfo.Inspect(ctx, cleanPath)
+	var miSummary *mediainfo.InfoSummary
+	if s.mediaInfo != nil {
+		miSummary, err = s.mediaInfo.Inspect(ctx, cleanPath)
+	}
 	if err == nil && miSummary != nil {
 		videoCodec = miSummary.VideoCodec
 		resolution = miSummary.Resolution
@@ -289,8 +298,16 @@ func (s *Scanner) ProcessFileWithOptions(ctx context.Context, libraryID int, fil
 		log.Printf("[Scanner] MediaInfo failed for %q: %v", cleanPath, err)
 	}
 
-	// 2. Parse candidate title and year from filename / directory
-	parsed := ParseFileName(cleanPath)
+	// 2. Parse candidate title/year (and season/episode for TV libraries)
+	lib, _ := s.db.GetLibrary(ctx, libraryID)
+	isTV := lib != nil && lib.Type == db.LibraryTypeTV
+
+	var parsed ParsedMedia
+	if isTV {
+		parsed = ParseTVFileName(cleanPath)
+	} else {
+		parsed = ParseFileName(cleanPath)
+	}
 
 	mf := &db.MediaFile{
 		LibraryID:       libraryID,
@@ -301,6 +318,8 @@ func (s *Scanner) ProcessFileWithOptions(ctx context.Context, libraryID int, fil
 		ModTime:         modTime,
 		ParsedTitle:     parsed.Title,
 		ParsedYear:      parsed.Year,
+		ParsedSeason:    parsed.Season,
+		ParsedEpisode:   parsed.Episode,
 		MediaInfoJSON:   rawMediaJSON,
 		VideoCodec:      videoCodec,
 		Resolution:      resolution,
@@ -314,7 +333,41 @@ func (s *Scanner) ProcessFileWithOptions(ctx context.Context, libraryID int, fil
 
 	// 3. Match against TMDB
 	// If already matched previously, retain existing match
-	if existing != nil && existing.MovieID != nil {
+	if isTV {
+		if existing != nil && existing.EpisodeID != nil {
+			mf.EpisodeID = existing.EpisodeID
+			mf.MatchStatus = "matched"
+		} else if parsed.Season != nil && parsed.Episode != nil {
+			match, matchErr := StrictMatchShow(ctx, s.tmdbClient, parsed)
+			if matchErr != nil {
+				log.Printf("[Scanner] TMDB TV search error for %q: %v", parsed.Title, matchErr)
+			}
+			if match != nil && s.syncShow != nil {
+				if syncErr := s.syncShow(ctx, match.ShowID, *parsed.Season); syncErr != nil {
+					log.Printf("[Scanner] Failed to sync matched show %d (%s) S%02d: %v", match.ShowID, match.Name, *parsed.Season, syncErr)
+				} else if ep, epErr := s.db.GetEpisodeByNumber(ctx, match.ShowID, *parsed.Season, *parsed.Episode); epErr == nil && ep != nil {
+					mf.EpisodeID = &ep.ID
+					mf.MatchStatus = "matched"
+					s.mu.Lock()
+					s.status.FilesMatched++
+					s.mu.Unlock()
+				}
+			}
+			if mf.MatchStatus != "matched" {
+				mf.EpisodeID = nil
+				mf.MatchStatus = "unmatched"
+				s.mu.Lock()
+				s.status.FilesUnmatched++
+				s.mu.Unlock()
+			}
+		} else {
+			mf.EpisodeID = nil
+			mf.MatchStatus = "unmatched"
+			s.mu.Lock()
+			s.status.FilesUnmatched++
+			s.mu.Unlock()
+		}
+	} else if existing != nil && existing.MovieID != nil {
 		if force && s.syncMovie != nil {
 			if err := s.syncMovie(ctx, *existing.MovieID); err != nil {
 				log.Printf("[Scanner] Failed to re-sync matched movie %d: %v", *existing.MovieID, err)

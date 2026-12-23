@@ -62,6 +62,7 @@ func main() {
 	// 5. Initialize MediaInfo inspector, scanner, and filesystem watcher
 	miInspector := mediainfo.NewInspector()
 	scannerService := scanner.NewScanner(database, miInspector, tmdbClient, server.SyncMovie)
+	scannerService.SetSyncShowFunc(server.SyncShowSeason)
 	watcherService, err := scanner.NewWatcher(scannerService, database)
 	if err != nil {
 		log.Printf("Warning: failed to initialize filesystem watcher: %v", err)

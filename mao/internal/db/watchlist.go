@@ -115,3 +115,36 @@ func (d *DB) ListWatchlistMovies(ctx context.Context, profileID int, limit, offs
 	}
 	return results, rows.Err()
 }
+
+// ListWatchlistShows returns show summaries on the profile's watchlist ordered most-recently-added first.
+func (d *DB) ListWatchlistShows(ctx context.Context, profileID int) ([]ShowSummaryRow, error) {
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT s.id, COALESCE(s.name, ''), COALESCE(s.overview, ''), COALESCE(s.first_air_date, ''), COALESCE(s.data->>'vote_average', 0), COALESCE(s.data->>'poster_path', ''), COALESCE(s.data->>'backdrop_path', ''), s.data->'images'
+		FROM profile_watchlist pw
+		JOIN shows s ON s.id = pw.item_id
+		WHERE pw.profile_id = ? AND pw.item_type = 'show'
+		ORDER BY pw.created_at DESC, pw.item_id DESC
+	`, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []ShowSummaryRow
+	for rows.Next() {
+		var r ShowSummaryRow
+		var voteAvg sql.NullFloat64
+		var imagesJSON sql.NullString
+		if err := rows.Scan(&r.ID, &r.Name, &r.Overview, &r.FirstAirDate, &voteAvg, &r.PosterPath, &r.BackdropPath, &imagesJSON); err != nil {
+			return nil, err
+		}
+		if voteAvg.Valid {
+			r.VoteAverage = voteAvg.Float64
+		}
+		if imagesJSON.Valid {
+			r.ImagesJSON = imagesJSON.String
+		}
+		results = append(results, r)
+	}
+	return results, rows.Err()
+}

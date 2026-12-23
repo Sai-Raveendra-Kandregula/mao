@@ -18,6 +18,11 @@ services:
         target: /DATA/Movies
         bind:
           create_host_path: false
+      - type: bind
+        source: /mnt/expansion/Shows
+        target: /DATA/Shows
+        bind:
+          create_host_path: false
     restart: unless-stopped
 
   frontend:

@@ -5,7 +5,10 @@ import { useDocumentTitle } from '#hooks/use-document-title'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useAuth } from '../context/auth'
 import { useUpdateWatchProgress } from '../api/generated/hooks/useUpdateWatchProgress'
+import { useUpdateEpisodeWatchProgress } from '../api/generated/hooks/useUpdateEpisodeWatchProgress'
 import { createPlaybackSession } from '../api/generated/clients/createPlaybackSession'
+import { createEpisodePlaybackSession } from '../api/generated/clients/createEpisodePlaybackSession'
+import { useGetEpisodeById } from '../api/generated/hooks/useGetEpisodeById'
 import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
 import { Loader2 } from 'lucide-react'
 import { cn } from 'cn'
@@ -28,6 +31,7 @@ import { useHlsPlayer } from '../hooks/player/use-hls-player'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
+  episode_id: z.coerce.number().optional(),
   mediaId: z.coerce.number().optional(),
   audio: z.coerce.number().optional(),
   sub: z.coerce.number().optional(),
@@ -86,10 +90,12 @@ let stopHlsTimer: ReturnType<typeof setTimeout> | null = null
 function RouteComponent() {
   const { setType } = useHeaderContext()
   const search = Route.useSearch()
+  const isEpisode = Boolean(search.episode_id)
   const movieInfo = useGetMovieById(
     { path: { id: search.title_id } },
     {
       query: {
+        enabled: !isEpisode,
         retry: (count, err: any) => {
           if (err?.status === 404) return false
           return count < 2
@@ -97,7 +103,24 @@ function RouteComponent() {
       },
     },
   )
-  useDocumentTitle(movieInfo.data?.title ? `Playing ${movieInfo.data.title}` : 'Player')
+  const episodeInfo = useGetEpisodeById(
+    { path: { id: search.episode_id ?? 0 } },
+    {
+      query: {
+        enabled: isEpisode,
+        retry: (count, err: any) => {
+          if (err?.status === 404) return false
+          return count < 2
+        },
+      },
+    },
+  )
+  const episodeDisplayTitle = episodeInfo.data
+    ? episodeInfo.data.name
+    : undefined
+  const activeTitle = isEpisode ? episodeDisplayTitle : movieInfo.data?.title
+  const activeDescription = episodeInfo.data ? `${episodeInfo.data.show_name ? episodeInfo.data?.show_name + " -" : "" } Season ${episodeInfo.data.season_number}, Episode ${episodeInfo.data.episode_number}`.trim() : undefined
+  useDocumentTitle(activeTitle ? `Playing ${activeTitle}` : 'Player')
 
   const navigate = useNavigate({ from: Route.fullPath })
 
@@ -153,11 +176,17 @@ function RouteComponent() {
       playbackAbortRef.current = controller
 
       try {
-        const session = await createPlaybackSession({
-          path: { id: search.title_id },
-          body,
-          signal: controller.signal,
-        }).unwrap()
+        const session = search.episode_id
+          ? await createEpisodePlaybackSession({
+              path: { id: search.episode_id },
+              body: body ?? {},
+              signal: controller.signal,
+            }).unwrap()
+          : await createPlaybackSession({
+              path: { id: search.title_id },
+              body,
+              signal: controller.signal,
+            }).unwrap()
         if (controller.signal.aborted) {
           return null
         }
@@ -210,10 +239,15 @@ function RouteComponent() {
         if (search.sub !== undefined) body.subtitle_track_id = Number(search.sub)
         if (search.start_at !== undefined) body.start_seconds = Number(search.start_at)
 
-        const session = await createPlaybackSession({
-          path: { id: search.title_id },
-          body,
-        }).unwrap()
+        const session = search.episode_id
+          ? await createEpisodePlaybackSession({
+              path: { id: search.episode_id },
+              body,
+            }).unwrap()
+          : await createPlaybackSession({
+              path: { id: search.title_id },
+              body,
+            }).unwrap()
         if (cancelled) return
         setPlaybackSession(session)
         setStreamStartTime(resolveStreamStartTime(session))
@@ -283,7 +317,7 @@ function RouteComponent() {
   }, [isPlaying])
 
   // Derived selection state: media file ID and track IDs
-  const mediaFiles = movieInfo.data?.media_files || []
+  const mediaFiles = (isEpisode ? episodeInfo.data?.media_files : movieInfo.data?.media_files) || []
   const activeMediaFile = (playbackSession?.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
   const selectedMediaId = activeMediaFile?.id || playbackSession?.media_file_id || search.mediaId
   const selectedMediaIdRef = useRef(selectedMediaId)
@@ -370,7 +404,7 @@ function RouteComponent() {
   )
   
   // Duration handling: prefer media_file duration_seconds, fallback to movie runtime in seconds
-  const fallbackDuration = (activeMediaFile as any)?.duration_seconds || ((movieInfo.data?.runtime || 0) * 60) || 0
+  const fallbackDuration = (activeMediaFile as any)?.duration_seconds || (((isEpisode ? episodeInfo.data?.runtime : movieInfo.data?.runtime) || 0) * 60) || 0
   const [duration, setDuration] = useState<number>(fallbackDuration)
   const effectiveDuration = fallbackDuration > 0 ? fallbackDuration : (isFinite(duration) && duration > 0 ? duration : 0)
   
@@ -439,6 +473,18 @@ function RouteComponent() {
       },
     },
   })
+  const updateEpisodeProgressMutation = useUpdateEpisodeWatchProgress({
+    mutation: {
+      onSuccess: () => {
+        queryClient.invalidateQueries({
+          predicate: (query) => {
+            const key = query.queryKey?.[0] as any
+            return typeof key?.url === 'string' && (key.url === '/api/home' || key.url.startsWith('/api/shows'))
+          },
+        })
+      },
+    },
+  })
   const lastReportedTimeRef = useRef(0)
   const currentMovieTimeRef = useRef(currentMovieTime)
   currentMovieTimeRef.current = currentMovieTime
@@ -459,6 +505,21 @@ function RouteComponent() {
       const audioToReport = audioId !== undefined ? audioId : selectedAudioTrackIdRef.current
       const subToReport = subId !== undefined ? subId : selectedSubTrackIdRef.current
 
+      if (search.episode_id) {
+        updateEpisodeProgressMutation.mutate({
+          path: { episodeId: search.episode_id },
+          body: {
+            movie_id: search.title_id,
+            media_file_id: selectedMediaId,
+            position_seconds: posInt,
+            duration_seconds: Math.floor(effectiveDuration),
+            audio_track_id: audioToReport ?? null,
+            subtitle_track_id: subToReport ?? null,
+          },
+        })
+        return
+      }
+
       updateProgressMutation.mutate({
         body: {
           movie_id: search.title_id,
@@ -470,7 +531,7 @@ function RouteComponent() {
         },
       })
     },
-    [selectedMediaId, effectiveDuration, search.title_id, updateProgressMutation]
+    [selectedMediaId, effectiveDuration, search.title_id, search.episode_id, updateProgressMutation, updateEpisodeProgressMutation]
   )
   reportProgressRef.current = reportProgress
 
@@ -626,14 +687,26 @@ function RouteComponent() {
       window.history.back()
     } else {
       const from = search.fromTrigger || ''
-      navigate({
-        to: '/',
-        replace: true,
-        search: {
-          title_id: search.title_id,
-          ...(from ? { fromTrigger: from } : {}),
-        },
-      })
+      if(search.episode_id){
+        navigate({
+          to: '/',
+          replace: true,
+          search: {
+            show_id: search.title_id,
+            ...(from ? { fromTrigger: from } : {}),
+          },
+        })
+      }
+      else{
+        navigate({
+          to: '/',
+          replace: true,
+          search: {
+            title_id: search.title_id,
+            ...(from ? { fromTrigger: from } : {}),
+          },
+        })
+      }
     }
   }, [navigate, search.title_id, search.fromTrigger])
 
@@ -1930,7 +2003,8 @@ function RouteComponent() {
         playerFocusRef={playerFocusRef}
         containerRef={containerRef}
         videoRef={videoRef}
-        title={movieInfo.data?.title}
+        title={activeTitle}
+        description={activeDescription}
         releaseDate={movieInfo.data?.release_date}
         streamTags={streamTags}
         showTopRightBuffering={showTopRightBuffering}
@@ -2023,7 +2097,7 @@ function RouteComponent() {
       <PostPlaybackOverlay
         open={showPostPlayback}
         movieId={search.title_id}
-        movieTitle={movieInfo.data?.title || ''}
+        movieTitle={activeTitle || ''}
         backdropUrl={movieInfo.data?.images?.backdrop_url}
         initialReaction={movieInfo.data?.user_reaction ?? null}
         hasMiniPlayer={showPostPlayback && !hasVideoEnded}

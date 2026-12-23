@@ -20,4 +20,10 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${SHOWS_DIR:-/mnt/expansion/Shows}
+        target: /DATA/Shows
+        read_only: true
+        bind:
+          create_host_path: false
     restart: unless-stopped

@@ -3,10 +3,18 @@
 * Do not edit manually.
 */
 
+export const libraryTypeEnum = {
+  movie: 'movie',
+  tv: 'tv',
+} as const;
+
+export type LibraryTypeEnumKey = (typeof libraryTypeEnum)[keyof typeof libraryTypeEnum];
+
 export type Library = {
   id: number;
   name: string;
   path: string;
+  type: LibraryTypeEnumKey;
   enabled: boolean;
   last_scanned_at?: string | null;
 };

@@ -10,7 +10,7 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 /**
  * `GET /api/tmdb/search`
  * @description Queries TMDB search API by title and optional year
- * @summary Search TMDB movies for manual linking
+ * @summary Search TMDB movies or TV shows for manual linking
  */
 export function searchTmdbMovies<ThrowOnError extends boolean = true>(options: Options<SearchTmdbMoviesOptions, ThrowOnError>): Unwrappable<RequestResult<SearchTmdbMoviesResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options

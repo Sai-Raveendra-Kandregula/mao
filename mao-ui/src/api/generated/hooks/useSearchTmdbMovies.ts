@@ -26,7 +26,7 @@ export function searchTmdbMoviesQueryOptions({ query }: SearchTmdbMoviesOptions,
 /**
  * `GET /api/tmdb/search`
  * @description Queries TMDB search API by title and optional year
- * @summary Search TMDB movies for manual linking
+ * @summary Search TMDB movies or TV shows for manual linking
  */
 export function useSearchTmdbMovies<TData = SearchTmdbMoviesStatus200, TQueryData = SearchTmdbMoviesStatus200, TQueryKey extends QueryKey = SearchTmdbMoviesQueryKey>({ query }: { query: SearchTmdbMoviesOptions['query'] | (() => SearchTmdbMoviesOptions['query']) }, options: {
   query?: Partial<QueryObserverOptions<SearchTmdbMoviesStatus200, ResponseErrorConfig<SearchTmdbMoviesStatus500>, TData, TQueryData, TQueryKey>> & { client?: QueryClient },

@@ -14,7 +14,7 @@ import {
 interface MaoScrollAreaContextValue {
     scrollToElement: (
         el: HTMLElement | null,
-        options?: { block?: "start" | "center" | "nearest"; instant?: boolean }
+        options?: { block?: "start" | "center" | "end" | "nearest"; instant?: boolean }
     ) => void;
     scrollToTop: (instant?: boolean) => void;
     scrollBy: (deltaY: number, instant?: boolean) => void;
@@ -84,10 +84,23 @@ export function MaoScrollArea({
         content.style.transform = `translate3d(0, ${-clamped}px, 0)`;
     }, []);
 
+    const getDesktopScroller = useCallback(() => {
+        const vp = viewportRef.current;
+        if (!vp) return null;
+        if (vp.matches("[data-slot='scroll-area-viewport'], [data-radix-scroll-area-viewport]")) {
+            return vp;
+        }
+        return (
+            vp.querySelector<HTMLElement>(
+                "[data-slot='scroll-area-viewport'], [data-radix-scroll-area-viewport]"
+            ) ?? vp
+        );
+    }, [viewportRef]);
+
     const scrollToElement = useCallback(
         (
             el: HTMLElement | null,
-            options?: { block?: "start" | "center" | "nearest"; instant?: boolean }
+            options?: { block?: "start" | "center" | "end" | "nearest"; instant?: boolean }
         ) => {
             if (!el) return;
 
@@ -96,10 +109,33 @@ export function MaoScrollArea({
             activeElementRef.current = el;
 
             if (!isTV) {
-                el.scrollIntoView({
+                const scroller = getDesktopScroller();
+                if (!scroller) return;
+
+                const scrollerRect = scroller.getBoundingClientRect();
+                const elRect = el.getBoundingClientRect();
+                const elTop = elRect.top - scrollerRect.top + scroller.scrollTop;
+                const elHeight = elRect.height;
+                const viewportH = scroller.clientHeight;
+
+                let targetTop = scroller.scrollTop;
+                if (block === "start") {
+                    targetTop = elTop;
+                } else if (block === "center") {
+                    targetTop = elTop - (viewportH - elHeight) / 2;
+                } else if (block === "end") {
+                    targetTop = elTop + elHeight - viewportH;
+                } else {
+                    if (elTop < scroller.scrollTop) {
+                        targetTop = elTop;
+                    } else if (elTop + elHeight > scroller.scrollTop + viewportH) {
+                        targetTop = elTop + elHeight - viewportH;
+                    }
+                }
+
+                scroller.scrollTo({
+                    top: Math.max(0, targetTop),
                     behavior: instant ? "instant" : "smooth",
-                    block,
-                    inline: "nearest",
                 });
                 return;
             }
@@ -130,6 +166,8 @@ export function MaoScrollArea({
                 targetOffset = elTop - (viewportHeight - elHeight) / 2;
             } else if (block === "start") {
                 targetOffset = elTop - padTop;
+            } else if (block === "end") {
+                targetOffset = elTop + elHeight - (viewportHeight - padBottom);
             } else {
                 const visibleTop = targetOffset + padTop;
                 const visibleBottom = targetOffset + viewportHeight - padBottom;
@@ -142,18 +180,14 @@ export function MaoScrollArea({
 
             applyTvOffset(targetOffset, instant);
         },
-        [applyTvOffset, isTV, measure]
+        [applyTvOffset, getDesktopScroller, isTV, measure]
     );
 
     const scrollToTop = useCallback(
         (instant = false) => {
             activeElementRef.current = null;
             if (!isTV) {
-                const scroller =
-                    viewportRef.current?.querySelector<HTMLElement>(
-                        "[data-slot='scroll-area-viewport'], [data-radix-scroll-area-viewport]"
-                    ) ?? viewportRef.current;
-                scroller?.scrollTo({
+                getDesktopScroller()?.scrollTo({
                     top: 0,
                     behavior: instant ? "instant" : "smooth",
                 });
@@ -161,17 +195,13 @@ export function MaoScrollArea({
             }
             applyTvOffset(0, instant);
         },
-        [applyTvOffset, isTV]
+        [applyTvOffset, getDesktopScroller, isTV]
     );
 
     const scrollBy = useCallback(
         (deltaY: number, instant = false) => {
             if (!isTV) {
-                const scroller =
-                    viewportRef.current?.querySelector<HTMLElement>(
-                        "[data-slot='scroll-area-viewport'], [data-radix-scroll-area-viewport]"
-                    ) ?? viewportRef.current;
-                scroller?.scrollBy({
+                getDesktopScroller()?.scrollBy({
                     top: deltaY,
                     behavior: instant ? "instant" : "smooth",
                 });
@@ -182,7 +212,7 @@ export function MaoScrollArea({
             }
             applyTvOffset(currentOffsetRef.current + deltaY, instant);
         },
-        [applyTvOffset, isTV, measure, viewportRef]
+        [applyTvOffset, getDesktopScroller, isTV, measure]
     );
 
     useEffect(() => {

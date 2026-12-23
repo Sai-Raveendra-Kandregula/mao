@@ -45,7 +45,7 @@ export function FocusingButton({
         return
       }
       if (maoScroll) {
-        maoScroll.scrollToElement(el, { block: blockScrollPosition === 'end' ? 'nearest' : blockScrollPosition })
+        maoScroll.scrollToElement(el, { block: blockScrollPosition })
       } else {
         el.scrollIntoView({
           behavior: 'smooth',

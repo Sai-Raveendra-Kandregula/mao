@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Film, RefreshCw, Search } from 'lucide-react'
+import { Film, RefreshCw, Search, Tv } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#components/ui/dialog'
@@ -8,11 +8,15 @@ import { useMatchMediaFile } from '../../../api/generated/hooks/useMatchMediaFil
 import { useSearchTmdbMovies } from '../../../api/generated/hooks/useSearchTmdbMovies'
 import type { MediaFileItem } from '../../../api/generated/types/MediaFileItem'
 import type { TmdbSearchResult } from '../../../api/generated/types/TmdbSearchResult'
+import { cn } from 'cn'
 
 export interface MatchMediaDialogProps {
   file: MediaFileItem
   initialTitle: string
   initialYear: string
+  initialMediaType?: 'movie' | 'tv'
+  initialSeason?: number
+  initialEpisode?: number
   dialogTitle?: string
   actionLabel?: string
   onClose: () => void
@@ -23,11 +27,17 @@ export function MatchMediaDialog({
   file,
   initialTitle,
   initialYear,
+  initialMediaType = 'movie',
+  initialSeason = 1,
+  initialEpisode = 1,
   dialogTitle = 'Match Video File with TMDB',
   actionLabel = 'Link Movie',
   onClose,
   onMatched,
 }: MatchMediaDialogProps) {
+  const [mediaType, setMediaType] = useState<'movie' | 'tv'>(initialMediaType)
+  const [seasonNumber, setSeasonNumber] = useState(String(initialSeason))
+  const [episodeNumber, setEpisodeNumber] = useState(String(initialEpisode))
   const [query, setQuery] = useState(initialTitle)
   const [year, setYear] = useState(initialYear)
   const [searchTerm, setSearchTerm] = useState(initialTitle)
@@ -37,13 +47,14 @@ export function MatchMediaDialog({
     query: {
       query: searchTerm,
       year: searchYearTerm,
+      type: mediaType,
     },
   })
 
   const matchMutation = useMatchMediaFile({
     mutation: {
       onSuccess: (_data, variables) => {
-        onMatched(variables.body.movie_id)
+        onMatched(variables.body.movie_id ?? variables.body.show_id ?? 0)
       },
     },
   })
@@ -55,11 +66,22 @@ export function MatchMediaDialog({
     setSearchYearTerm(year.trim() ? Number(year.trim()) : undefined)
   }
 
-  const handleLinkMovie = (movie: TmdbSearchResult) => {
+  const handleLinkItem = (item: TmdbSearchResult) => {
+    if (mediaType === 'tv') {
+      matchMutation.mutate({
+        path: { id: file.id },
+        body: {
+          show_id: item.id,
+          season_number: Math.max(0, Number(seasonNumber) || 1),
+          episode_number: Math.max(1, Number(episodeNumber) || 1),
+        },
+      })
+      return
+    }
     matchMutation.mutate({
       path: { id: file.id },
       body: {
-        movie_id: movie.id,
+        movie_id: item.id,
       },
     })
   }
@@ -77,7 +99,52 @@ export function MatchMediaDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSearch} className="my-4 flex gap-3">
+        <div className="mt-4 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMediaType('movie')}
+            className={cn(
+              'flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+              mediaType === 'movie' ? 'bg-white text-zinc-950' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700',
+            )}
+          >
+            <Film className="h-3.5 w-3.5" />
+            Movie
+          </button>
+          <button
+            type="button"
+            onClick={() => setMediaType('tv')}
+            className={cn(
+              'flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+              mediaType === 'tv' ? 'bg-white text-zinc-950' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700',
+            )}
+          >
+            <Tv className="h-3.5 w-3.5" />
+            TV Show
+          </button>
+          {mediaType === 'tv' && (
+            <div className="ml-auto flex items-center gap-2">
+              <Input
+                type="number"
+                min={0}
+                placeholder="Season"
+                value={seasonNumber}
+                onChange={(e) => setSeasonNumber(e.target.value)}
+                className="w-20 bg-zinc-950 border-zinc-800 text-xs text-white"
+              />
+              <Input
+                type="number"
+                min={1}
+                placeholder="Episode"
+                value={episodeNumber}
+                onChange={(e) => setEpisodeNumber(e.target.value)}
+                className="w-20 bg-zinc-950 border-zinc-800 text-xs text-white"
+              />
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={handleSearch} className="my-3 flex gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
             <Input
@@ -163,9 +230,9 @@ export function MatchMediaDialog({
                     size="sm"
                     className="cursor-pointer font-medium"
                     disabled={matchMutation.isPending}
-                    onClick={() => handleLinkMovie(movie)}
+                    onClick={() => handleLinkItem(movie)}
                   >
-                    {actionLabel}
+                    {mediaType === 'tv' ? 'Link Episode' : actionLabel}
                   </Button>
                 </div>
               </div>
