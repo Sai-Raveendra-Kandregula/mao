@@ -581,9 +581,9 @@ export function TitleHeroSection({
                                     </p>
                                 )}
 
-                                <div className="flex w-full *:max-w-2xl gap-6 justify-center">
+                                <div className="flex w-full *:max-w-2xl gap-10 justify-center">
                                     <div className="flex flex-col items-center justify-center gap-5">
-                                        <p className="line-clamp-2 min-h-16 max-w-full leading-8 text-foreground">
+                                        <p className="line-clamp-4 min-h-16 max-w-full leading-8 text-foreground">
                                             {movie.overview}
                                         </p>
                                     </div>
