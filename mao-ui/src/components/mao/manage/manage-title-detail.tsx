@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
+import { ConfirmDialog } from '#components/mao/confirm-dialog'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { MatchMediaDialog } from '#components/mao/manage/match-media-dialog'
 import { getCachedImageUrl } from '#lib/image-cache'
@@ -39,6 +40,7 @@ import { useRedetectMediaFileCredits } from '../../../api/generated/hooks/useRed
 import { useUpdateMediaFileCredits } from '../../../api/generated/hooks/useUpdateMediaFileCredits'
 import { useUpdateMediaFileLabel } from '../../../api/generated/hooks/useUpdateMediaFileLabel'
 import type { MediaFileItem } from '../../../api/generated/types/MediaFileItem'
+import { formatBytes } from '../../../utils/size'
 
 function parseTimestampInput(raw: string): number | null {
     const trimmed = raw.trim()
@@ -56,14 +58,6 @@ function parseTimestampInput(raw: string): number | null {
         return parts[0] * 3600 + parts[1] * 60 + parts[2]
     }
     return null
-}
-
-function formatFileSize(bytes?: number | null): string {
-    if (!bytes || bytes <= 0) return 'Unknown'
-    const gb = bytes / (1024 * 1024 * 1024)
-    if (gb >= 1) return `${gb.toFixed(2)} GB`
-    const mb = bytes / (1024 * 1024)
-    return `${mb.toFixed(1)} MB`
 }
 
 function MediaFileMetadataCard({
@@ -92,6 +86,7 @@ function MediaFileMetadataCard({
     const [creditsError, setCreditsError] = useState<string | null>(null)
     const [editingLabel, setEditingLabel] = useState(false)
     const [labelInput, setLabelInput] = useState(mf.label ?? '')
+    const [confirmUnlinkOpen, setConfirmUnlinkOpen] = useState(false)
 
     const updateLabelMutation = useUpdateMediaFileLabel({
         mutation: {
@@ -203,7 +198,7 @@ function MediaFileMetadataCard({
                         <HardDrive className="size-4 shrink-0 text-amber-400" />
                         <span className="truncate">{mf.file_name}</span>
                     </div>
-                    <p className="break-all font-mono text-xs text-zinc-400">{mf.file_path}</p>
+                    <p className="break-all text-xs text-zinc-400">{mf.file_path}</p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                         {editingLabel ? (
                             <>
@@ -254,7 +249,7 @@ function MediaFileMetadataCard({
                                         setEditingLabel(false)
                                         setLabelInput(mf.label ?? '')
                                     }}
-                                    className="h-7 px-2 text-xs"
+                                    className="h-7 px-2 text-xs hover:bg-white/10! hover:text-white"
                                 >
                                     Cancel
                                 </Button>
@@ -315,7 +310,7 @@ function MediaFileMetadataCard({
                         variant="outline"
                         size="sm"
                         disabled={unmatchMutation.isPending}
-                        onClick={() => unmatchMutation.mutate({ path: { id: mf.id } })}
+                        onClick={() => setConfirmUnlinkOpen(true)}
                         className="h-7 gap-1.5 px-2.5 text-xs text-red-300 hover:text-red-200"
                     >
                         <Unlink className="size-3" />
@@ -327,7 +322,7 @@ function MediaFileMetadataCard({
             <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                 <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-3">
                     <div className="text-zinc-500">Size</div>
-                    <div className="mt-1 font-medium text-zinc-200">{formatFileSize(mf.file_size)}</div>
+                    <div className="mt-1 font-medium text-zinc-200">{formatBytes(mf.file_size)}</div>
                 </div>
                 <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-3">
                     <div className="text-zinc-500">Duration</div>
@@ -395,16 +390,16 @@ function MediaFileMetadataCard({
                                     value={startInput}
                                     onChange={(e) => setStartInput(e.target.value)}
                                     placeholder="e.g. 2:38:05"
-                                    className="h-8 text-xs font-mono"
+                                    className="h-8 text-xs tabular-nums"
                                 />
                             </div>
                             <div className="space-y-1">
-                                <label className="text-[11px] text-zinc-400">End (optional)</label>
+                                <label className="text-xs text-zinc-400">End (optional)</label>
                                 <Input
                                     value={endInput}
                                     onChange={(e) => setEndInput(e.target.value)}
                                     placeholder="e.g. 2:44:00"
-                                    className="h-8 text-xs font-mono"
+                                    className="h-8 text-xs tabular-nums"
                                 />
                             </div>
                         </div>
@@ -509,14 +504,14 @@ function MediaFileMetadataCard({
                         <span>Chapters ({chapters.length})</span>
                     </div>
                     {chapters.length === 0 ? (
-                        <p className="text-xs text-zinc-500">None</p>
+                        <p className="text-xs text-zinc-400">None</p>
                     ) : (
                         <MaoScrollArea className="max-h-32" contentClassName="pr-2">
                             <ul className="space-y-1 text-xs text-zinc-400">
                                 {chapters.map((ch) => (
                                     <li key={ch.index} className="flex justify-between gap-2">
                                         <span className="truncate">{ch.title || `Chapter ${ch.index + 1}`}</span>
-                                        <span className="shrink-0 font-mono text-zinc-500">
+                                        <span className="shrink-0 tabular-nums text-zinc-400">
                                             {formatTime(ch.start_seconds)}
                                         </span>
                                     </li>
@@ -526,6 +521,20 @@ function MediaFileMetadataCard({
                     )}
                 </div>
             </div>
+            <ConfirmDialog
+                open={confirmUnlinkOpen}
+                onOpenChange={setConfirmUnlinkOpen}
+                title="Unlink Media File"
+                description={`Unlink "${mf.file_name}" from this TMDB title? It will return to the unmatched media queue.`}
+                confirmLabel="Unlink"
+                isPending={unmatchMutation.isPending}
+                onConfirm={() => {
+                    unmatchMutation.mutate(
+                        { path: { id: mf.id } },
+                        { onSuccess: () => setConfirmUnlinkOpen(false) }
+                    )
+                }}
+            />
         </div>
     )
 }

@@ -84,7 +84,6 @@ function mergeCreditItems(
         popularity: entry.popularity,
     }))
 
-    merged.sort((a, b) => b.popularity - a.popularity)
     return merged.slice(0, limit)
 }
 
@@ -123,7 +122,7 @@ const PersonCarousel = memo(function PersonCarousel({
     return (
         <section className="mb-12 w-full min-w-0 space-y-4">
             <div className="flex items-center justify-between px-8 lg:px-16">
-                <h2 className="text-2xl font-bold tracking-tight text-white">{title}</h2>
+                <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">{title}</h2>
             </div>
 
             <div className="relative w-full">
@@ -144,7 +143,7 @@ const PersonCarousel = memo(function PersonCarousel({
                             >
                                 <div
                                     className={cn(
-                                        'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-md',
+                                        'relative aspect-2/3 w-full overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900 shadow-md',
                                         'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',
                                         'group-hover:border-4 group-hover:border-white'
                                     )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Sliders } from 'lucide-react'
+import { cn } from 'cn'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
 import { useGetServerConfig } from '../../../api/generated/hooks/useGetServerConfig'
@@ -22,7 +23,7 @@ export function ServerConfigTab() {
   const [completionThreshold, setCompletionThreshold] = useState(90)
   const [watchAgainCooldownDays, setWatchAgainCooldownDays] = useState(7)
   const [showSingleItemCollections, setShowSingleItemCollections] = useState(false)
-  const [configStatus, setConfigStatus] = useState<string | null>(null)
+  const [configStatus, setConfigStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   useEffect(() => {
     if (serverConfig) {
@@ -51,10 +52,13 @@ export function ServerConfigTab() {
           show_single_item_collections: showSingleItemCollections,
         },
       })
-      setConfigStatus('Configuration saved successfully!')
+      setConfigStatus({ type: 'success', message: 'Configuration saved successfully!' })
       setTimeout(() => setConfigStatus(null), 3000)
     } catch (err: any) {
-      setConfigStatus(err?.data?.error || 'Failed to update configuration')
+      setConfigStatus({
+        type: 'error',
+        message: err?.data?.error || 'Failed to update configuration',
+      })
     }
   }
 
@@ -70,8 +74,15 @@ export function ServerConfigTab() {
         </p>
 
         {configStatus && (
-          <div className="mt-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-400">
-            {configStatus}
+          <div
+            className={cn(
+              'mt-4 rounded-lg border p-3 text-xs',
+              configStatus.type === 'error'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+            )}
+          >
+            {configStatus.message}
           </div>
         )}
 
@@ -94,11 +105,11 @@ export function ServerConfigTab() {
               <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
                 Watch Completion Threshold
               </label>
-              <span className="font-mono text-sm font-bold text-violet-400">
+              <span className="tabular-nums min-w-[4ch] text-right text-sm font-bold text-violet-400">
                 {completionThreshold}%
               </span>
             </div>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-zinc-400">
               When video playback passes this percentage, the title is marked as watched/completed and removed from Continue Watching.
             </p>
             <div className="mt-3 flex items-center gap-4">
@@ -119,11 +130,11 @@ export function ServerConfigTab() {
               <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
                 Watch Again Cooldown
               </label>
-              <span className="font-mono text-sm font-bold text-violet-400">
+              <span className="tabular-nums min-w-[7ch] text-right text-sm font-bold text-violet-400">
                 {watchAgainCooldownDays === 0 ? 'Off' : `${watchAgainCooldownDays} ${watchAgainCooldownDays === 1 ? 'day' : 'days'}`}
               </span>
             </div>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-zinc-400">
               Days to wait after completing a movie before it can reappear in the Watch Again section.
             </p>
             <div className="mt-3">

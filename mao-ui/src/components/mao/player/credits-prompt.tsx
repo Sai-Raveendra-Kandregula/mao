@@ -77,7 +77,7 @@ export function CreditsPrompt({
                         onPointerMove={stopTimer}
                         className={cn(
                             'fixed right-8 z-40 flex items-center gap-3 transition-[bottom] duration-200 ease-out sm:right-12',
-                            controlsVisible ? 'bottom-36 sm:bottom-40' : 'bottom-10 sm:bottom-14'
+                            controlsVisible ? 'bottom-44 sm:bottom-48' : 'bottom-24 sm:bottom-28'
                         )}
                     >
                         <FocusingButton

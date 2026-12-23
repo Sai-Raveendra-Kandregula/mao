@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useMotionValueEvent, useScroll } from 'motion/react'
+import { useScroll } from 'motion/react'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -25,15 +25,12 @@ export function TitlePreview() {
     const { scrollY } = useScroll({
         container: scrollContainerRef,
     });
-    const [isScrolled, setIsScrolled] = useState(false);
-    useMotionValueEvent(scrollY, 'change', (latest) => {
-        setIsScrolled(latest > 0)
-    })
 
     const id = title_id || 0
 
     const isFromOverlay = fromTrigger === 'home_collection' || fromTrigger === 'home_genre'
     const [infoOpen, setInfoOpen] = useState(false)
+    const [heroSubDialogOpen, setHeroSubDialogOpen] = useState(false)
     const [stage, setStage] = useState(() => (isFromOverlay ? 2 : 0))
 
     useEffect(() => {
@@ -180,8 +177,8 @@ export function TitlePreview() {
             focusKey="TITLE_PREVIEW"
             focusable={false}
             backFocusKey="TITLE_NAV_BACK"
-            showBackButton={!isScrolled}
-            isDialogActive={!infoOpen}
+            showBackButton={true}
+            isDialogActive={!infoOpen && !heroSubDialogOpen}
             nextFocusResolver={(direction, currentFocusKey, siblings) => {
                 if (direction !== 'up' && direction !== 'down') return null
                 const currentIndex = sectionKeys.indexOf(currentFocusKey)
@@ -232,20 +229,21 @@ export function TitlePreview() {
                         isFromOverlay={isFromOverlay}
                         isReady={stage >= 1}
                         scrollY={scrollY}
-                        onPlay={() => {
+                        onPlay={(mediaId) => {
                             navigate({
                                 to: '/play',
-                                search: { title_id: id, fromTrigger, from_start: false },
+                                search: { title_id: id, mediaId, fromTrigger, from_start: false },
                             })
                         }}
-                        onRestart={() => {
+                        onRestart={(mediaId) => {
                             if (Date.now() - mountTimeRef.current < 400) return
                             navigate({
                                 to: '/play',
-                                search: { title_id: id, fromTrigger, from_start: true },
+                                search: { title_id: id, mediaId, fromTrigger, from_start: true },
                             })
                         }}
                         onInfo={() => setInfoOpen(true)}
+                        onSubDialogOpenChange={setHeroSubDialogOpen}
                     />
                 )}
                 {stage >= 2 && <TitleInfoDialog open={infoOpen} onOpenChange={setInfoOpen} movie={movie} />}

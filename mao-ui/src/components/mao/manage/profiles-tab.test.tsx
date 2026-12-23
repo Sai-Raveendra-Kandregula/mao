@@ -66,8 +66,10 @@ describe('ProfilesTab', () => {
       },
     })
 
-    // Remove PIN & Delete profile
+    // Remove PIN & Delete profile (via confirmation dialog)
     fireEvent.click(screen.getByRole('button', { name: /remove pin/i }))
+    const removePinBtns = screen.getAllByRole('button', { name: /remove pin/i })
+    fireEvent.click(removePinBtns[removePinBtns.length - 1])
     expect(updateProfileMutate).toHaveBeenCalledWith({
       path: { id: 1 },
       body: { clear_pin: true },
@@ -75,6 +77,7 @@ describe('ProfilesTab', () => {
 
     const delButtons = screen.getAllByTitle('Delete profile')
     fireEvent.click(delButtons[0])
+    fireEvent.click(screen.getByRole('button', { name: /^delete$/i }))
     expect(deleteProfileMutate).toHaveBeenCalledWith({ path: { id: 1 } })
 
     // Trigger mutation callbacks

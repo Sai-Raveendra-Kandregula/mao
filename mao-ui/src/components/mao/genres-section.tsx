@@ -85,7 +85,7 @@ const GenreCard = memo(function GenreCard({ genre, index, onSelect }: GenreCardP
         >
             <div
                 className={cn(
-                    'relative aspect-video w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-linear-to-br shadow-sm',
+                    'relative aspect-video w-full overflow-hidden rounded-xl border border-zinc-800/80 bg-linear-to-br shadow-sm',
                     gradient,
                     'flex flex-col justify-end p-5',
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',

@@ -30,7 +30,10 @@ export function FocusableCard({
         focusKey,
         onEnterPress,
         onArrowPress: (direction) => {
-            return carousel ? carousel.shouldAllowArrowPress(direction) : onArrowPress?.(direction) || true;
+            if (onArrowPress && onArrowPress(direction) === false) {
+                return false
+            }
+            return carousel ? carousel.shouldAllowArrowPress(direction) : true
         },
         onFocus: () => {
             onFocus?.()

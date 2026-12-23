@@ -77,6 +77,22 @@ function useDialogListNavigation({
         e.stopPropagation()
         e.stopImmediatePropagation()
         onSelectIndex(activeIndex)
+        return
+      }
+
+      if (
+        keyCode === 37 ||
+        keyCode === 39 ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'Left' ||
+        e.key === 'Right' ||
+        e.key === 'Tab' ||
+        e.key === ' '
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
       }
     }
 
@@ -84,7 +100,7 @@ function useDialogListNavigation({
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [open, activeIndex, itemCount, onSelectIndex, onClose])
 
-  return { activeIndex, itemRefs }
+  return { activeIndex, setActiveIndex, itemRefs }
 }
 
 export function AudioTrackDialog({
@@ -104,7 +120,7 @@ export function AudioTrackDialog({
 }) {
   const tracks = audioTracks || []
   const initialIndex = Math.max(0, tracks.findIndex((t) => t.id === selectedAudioTrackId))
-  const { activeIndex, itemRefs } = useDialogListNavigation({
+  const { activeIndex, setActiveIndex, itemRefs } = useDialogListNavigation({
     open,
     itemCount: tracks.length,
     initialIndex,
@@ -122,27 +138,32 @@ export function AudioTrackDialog({
         </DialogHeader>
         <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
           <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
-            {tracks.map((a, idx) => {
-              const isSelected = selectedAudioTrackId === a.id
-              const isFocused = activeIndex === idx
-              const label = formatAudioTrackLabel(a)
-              return (
-                <Button
-                  key={a.id}
-                  ref={(el) => { itemRefs.current[idx] = el }}
-                  variant="ghost"
-                  size="list-item"
-                  onClick={() => onSelect(a.id)}
-                  className={cn(
-                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
-                    isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
-                  )}
-                >
-                  {isSelected && <Check className="mr-2 shrink-0" />}
-                  <span className="truncate">{label}</span>
-                </Button>
-              )
-            })}
+            {tracks.length === 0 ? (
+              <p className="py-4 text-center text-sm text-zinc-400">No audio tracks available.</p>
+            ) : (
+              tracks.map((a, idx) => {
+                const isSelected = selectedAudioTrackId === a.id
+                const isFocused = activeIndex === idx
+                const label = formatAudioTrackLabel(a)
+                return (
+                  <Button
+                    key={a.id}
+                    ref={(el) => { itemRefs.current[idx] = el }}
+                    variant="ghost"
+                    size="list-item"
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => onSelect(a.id)}
+                    className={cn(
+                      'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
+                      isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
+                    )}
+                  >
+                    {isSelected && <Check className="mr-2 shrink-0" />}
+                    <span className="truncate">{label}</span>
+                  </Button>
+                )
+              })
+            )}
           </div>
         </div>
       </DialogContent>
@@ -245,7 +266,7 @@ export function VersionDialog({
   onSelect: (id: number) => void
 }) {
   const initialIndex = Math.max(0, mediaFiles.findIndex((f) => f.id === selectedMediaId))
-  const { activeIndex, itemRefs } = useDialogListNavigation({
+  const { activeIndex, setActiveIndex, itemRefs } = useDialogListNavigation({
     open,
     itemCount: mediaFiles.length,
     initialIndex,
@@ -257,33 +278,37 @@ export function VersionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent container={containerRef} className="max-h-160 min-w-120">
+      <DialogContent container={containerRef} className="max-h-160 w-[min(30rem,calc(100%-2rem))] sm:max-w-[30rem]">
         <DialogHeader>
           <DialogTitle>Media File Versions</DialogTitle>
         </DialogHeader>
-        <div>
-          <div className="w-full grid grid-cols-1 gap-2 pt-3 h-min">
+        <div className="min-w-0 max-h-96 overflow-y-auto px-3 py-2">
+          <div className="w-full min-w-0 grid grid-cols-1 gap-2 h-min">
             {mediaFiles.map((f, idx) => {
               const isSelected = selectedMediaId === f.id
               const isFocused = activeIndex === idx
+              const sizeLabel =
+                typeof f.file_size === 'number' && f.file_size > 0
+                  ? `${(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB`
+                  : 'Unknown size'
+              const text = f.label
+                ? `${f.label} (${f.resolution_label || f.resolution || 'Original'} • ${sizeLabel})`
+                : `${f.resolution_label || f.resolution || 'Original'} - ${f.file_name} (${sizeLabel})`
               return (
                 <Button
                   key={f.id}
                   ref={(el) => { itemRefs.current[idx] = el }}
                   variant="ghost"
                   size="list-item"
+                  onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => onSelect(f.id)}
                   className={cn(
-                    'cursor-pointer transition-all justify-start truncate',
+                    'w-full min-w-0 overflow-hidden cursor-pointer transition-all justify-start',
                     isFocused && 'ring-2 ring-white scale-102 bg-white/20 text-white font-semibold'
                   )}
                 >
-                  <span className="max-w-full truncate inline-flex gap-1 items-center">
-                    {isSelected && <Check className="mr-2" />}
-                    {f.label
-                      ? `${f.label} (${f.resolution_label || f.resolution || 'Original'} • ${(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)`
-                      : `${f.resolution_label || f.resolution || 'Original'} - ${f.file_name} (${(f.file_size / (1024 * 1024 * 1024)).toFixed(1)} GB)`}
-                  </span>
+                  {isSelected && <Check className="mr-2 shrink-0" />}
+                  <span className="truncate">{text}</span>
                 </Button>
               )
             })}

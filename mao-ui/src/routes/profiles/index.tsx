@@ -3,6 +3,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { PawPrintIcon, Lock, LogOut, Plus, Delete } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
+import { PinCodeInput } from '#components/mao/pin-code-input'
 import {
   Dialog,
   DialogContent,
@@ -24,6 +25,7 @@ import {
   setFocus,
   doesFocusableExist,
 } from '../../lib/spatial-navigation'
+import { isWebOS } from '../../lib/platform'
 import { cn } from 'cn'
 
 export const Route = createFileRoute('/profiles/')({
@@ -172,7 +174,9 @@ function ProfilePinDialog({
                 Enter PIN for {profile?.name}
               </DialogTitle>
               <DialogDescription className="text-xs text-zinc-400">
-                Use your TV remote number keys or D-pad keypad
+                {isWebOS()
+                  ? 'Use your TV remote number keys or D-pad keypad'
+                  : 'Enter your 4-digit profile PIN'}
               </DialogDescription>
             </DialogHeader>
 
@@ -217,7 +221,7 @@ function ProfilePinDialog({
               variant="ghost"
               size="sm"
               onClick={onClose}
-              className="text-xs text-zinc-400 hover:text-white cursor-pointer mt-1"
+              className="text-xs text-zinc-400 hover:bg-white/10! hover:text-white cursor-pointer mt-1"
             >
               Cancel
             </Button>
@@ -296,6 +300,11 @@ function AddProfileDialog({
     onEnterPress: () => handleSubmit(),
   })
 
+  const { ref: cancelFocusRef, focused: cancelFocused } = useFocusable({
+    focusKey: 'ADD_PROFILE_CANCEL',
+    onEnterPress: onClose,
+  })
+
   useEffect(() => {
     if (open) {
       setName('')
@@ -314,6 +323,10 @@ function AddProfileDialog({
 
     if (!name.trim()) {
       setErrorMsg('Profile name is required')
+      return
+    }
+    if (pin.trim() && pin.trim().length !== 4) {
+      setErrorMsg('PIN must be exactly 4 digits')
       return
     }
 
@@ -377,20 +390,28 @@ function AddProfileDialog({
                   ref={pinFocusRef}
                   className={cn('rounded-lg transition-all', pinFocused && 'ring-2 ring-white')}
                 >
-                  <Input
-                    ref={pinInputRef}
-                    type="password"
-                    maxLength={4}
+                  <PinCodeInput
+                    inputRef={pinInputRef}
                     value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    placeholder="e.g. 1234"
-                    className="bg-zinc-800/60 border-white/10 tracking-widest text-center"
+                    onChange={setPin}
+                    onEnter={() => setFocus('ADD_PROFILE_SUBMIT')}
+                    className="bg-zinc-800/60 border-white/10"
                   />
                 </div>
               </div>
 
               <div className="mt-2 flex items-center justify-end gap-2">
-                <Button variant="ghost" size="sm" type="button" onClick={onClose}>
+                <Button
+                  ref={cancelFocusRef}
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={onClose}
+                  className={cn(
+                    'cursor-pointer hover:bg-white/10! hover:text-white',
+                    cancelFocused && 'ring-2 ring-white bg-white/15 text-white'
+                  )}
+                >
                   Cancel
                 </Button>
                 <Button

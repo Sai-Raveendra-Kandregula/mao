@@ -19,7 +19,7 @@ export const ContinueWatchingSection = memo(function ContinueWatchingSection({
       </div>
 
       <div className="relative w-full px-0!">
-        <MaoCarousel id="SECTION_CONTINUE_WATCHING" windowClassName="w-screen mx-0 px-8 lg:px-16">
+        <MaoCarousel id="SECTION_CONTINUE_WATCHING" windowClassName="w-full mx-0 px-8 lg:px-16">
           {movies.map((movie, idx) => (
             <MovieItem
               key={movie.id}

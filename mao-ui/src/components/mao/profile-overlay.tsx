@@ -610,7 +610,15 @@ function ProfileOverlayContent({
                                                         selected={isSelected}
                                                         onPress={() => toggleLanguage(lang.code)}
                                                         onArrowPress={(direction) => {
-                                                            if (direction === 'left' && idx % 4 === 0) {
+                                                            const cols =
+                                                                typeof window !== 'undefined'
+                                                                    ? window.innerWidth >= 1024
+                                                                        ? 4
+                                                                        : window.innerWidth >= 640
+                                                                          ? 3
+                                                                          : 2
+                                                                    : 4
+                                                            if (direction === 'left' && idx % cols === 0) {
                                                                 void setFocus('PROFILE_GROUP_subtitles')
                                                                 return false
                                                             }
@@ -652,7 +660,7 @@ function ProfileOverlayContent({
                                             placeholder="http://192.168.1.10:8088"
                                             readOnly
                                             tabIndex={-1}
-                                            className="bg-zinc-950 border-zinc-700 font-mono text-sm text-white"
+                                            className="bg-zinc-950 border-zinc-700 text-sm text-white"
                                         />
                                         <OverlayOptionButton
                                             focusKey="PROFILE_SERVER_CONNECT"
@@ -709,11 +717,11 @@ function ProfileOverlayContent({
                                                             }
                                                             return true
                                                         }}
-                                                        className="justify-between font-mono text-xs"
+                                                        className="justify-between text-xs"
                                                     >
                                                         <span className="truncate">{url}</span>
                                                         {url === currentOrigin && (
-                                                            <span className="text-[11px] font-sans text-zinc-400">
+                                                            <span className="text-xs text-zinc-400">
                                                                 Current
                                                             </span>
                                                         )}
@@ -731,7 +739,7 @@ function ProfileOverlayContent({
                                                         key={ch}
                                                         focusKey={`PROFILE_SERVER_KEY_${ch}`}
                                                         onPress={() => setServerInput((prev) => prev + ch)}
-                                                        className="h-9 justify-center px-0 py-0 font-mono text-xs"
+                                                        className="h-9 justify-center px-0 py-0 text-xs"
                                                     >
                                                         {ch}
                                                     </OverlayOptionButton>
@@ -742,7 +750,7 @@ function ProfileOverlayContent({
                                             <OverlayOptionButton
                                                 focusKey="PROFILE_SERVER_KEY_HTTP"
                                                 onPress={() => setServerInput('http://')}
-                                                className="h-9 justify-center px-2 py-0 font-mono text-xs"
+                                                className="h-9 justify-center px-2 py-0 text-xs"
                                             >
                                                 http://
                                             </OverlayOptionButton>

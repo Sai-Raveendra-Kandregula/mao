@@ -132,7 +132,7 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent showCloseButton={false} className="grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted">
+            <DialogContent showCloseButton={true} className="grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted">
                 <DialogHeader className="shrink min-h-0 p-6">
                     <DialogTitle className="text-2xl font-bold">
                         {movie?.title}
@@ -149,17 +149,8 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                     >
                         <TitleInfoScrollableContent open={open} scrollByRef={scrollByRef}>
                         <p>{movie?.overview}</p>
-                        {movie?.release_date && (
-                            <div className="mt-2 flex items-center gap-1 text-muted-foreground">
-                                {new Date(movie.release_date).toLocaleDateString('en-US', {
-                                    month: 'short',
-                                    day: '2-digit',
-                                    year: 'numeric',
-                                })}
-                            </div>
-                        )}
                         <div className="mt-4">
-                            <b className="text-lg scale-105">Information</b>
+                            <h2 className="text-lg font-bold">Information</h2>
                             <FieldGroup className="mt-3">
                                 <Field>
                                     <Label className="text-base">Release Date</Label>
@@ -176,7 +167,7 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                                 <Field>
                                     <Label className="text-base">Runtime</Label>
                                     <FieldDescription className="text-base">
-                                        {movie?.runtime} mins
+                                        {movie?.runtime ? `${movie.runtime} mins` : 'N/A'}
                                     </FieldDescription>
                                 </Field>
                             </FieldGroup>
@@ -239,11 +230,11 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                                                     <p className="truncate font-semibold text-zinc-200 text-sm">
                                                         {file.file_name}
                                                     </p>
-                                                    <p className="truncate font-mono text-xs text-zinc-500 mt-0.5">
+                                                    <p className="truncate text-xs text-zinc-400 mt-0.5">
                                                         {file.file_path}
                                                     </p>
                                                 </div>
-                                                <span className="shrink-0 font-mono text-xs text-zinc-400">
+                                                <span className="shrink-0 text-xs tabular-nums text-zinc-300">
                                                     {formatBytes(file.file_size)}
                                                 </span>
                                             </div>
@@ -256,7 +247,7 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                                                     </span>
                                                 )}
                                                 {file.resolution && (
-                                                    <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
+                                                    <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs text-zinc-300">
                                                         {file.resolution}
                                                     </span>
                                                 )}

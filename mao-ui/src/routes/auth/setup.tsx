@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from 'react'
 import { PawPrintIcon } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
+import { PinCodeInput } from '#components/mao/pin-code-input'
 import { useSetupServer } from '../../api/generated/hooks/useSetupServer'
 import { useAuth } from '../../context/auth'
 import { useHeaderContext } from '../../context/header'
@@ -90,7 +91,7 @@ function SetupPage() {
   useEffect(() => {
     if (isCheckingSetup || isSetup === true) return
     const timer = setTimeout(() => {
-      setFocus('SETUP_PASSWORD')
+      setFocus('SETUP_SERVER_NAME')
     }, 100)
     return () => clearTimeout(timer)
   }, [isCheckingSetup, isSetup])
@@ -105,6 +106,10 @@ function SetupPage() {
 
     if (!adminUsername.trim() || !adminPassword.trim() || !adminProfileName.trim()) {
       setErrorMsg('Please fill in username, password, and profile name')
+      return
+    }
+    if (adminPin.trim() && adminPin.trim().length !== 4) {
+      setErrorMsg('Profile PIN must be exactly 4 digits')
       return
     }
 
@@ -234,14 +239,12 @@ function SetupPage() {
                 ref={pinFocusRef}
                 className={cn('rounded-lg transition-all', pinFocused && 'ring-2 ring-white')}
               >
-                <Input
-                  ref={pinRef}
-                  type="password"
-                  maxLength={4}
+                <PinCodeInput
+                  inputRef={pinRef}
                   value={adminPin}
-                  onChange={(e) => setAdminPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="e.g. 1234"
-                  className="bg-zinc-800/60 border-white/10 tracking-widest text-center"
+                  onChange={setAdminPin}
+                  onEnter={() => setFocus('SETUP_SUBMIT')}
+                  className="bg-zinc-800/60 border-white/10"
                 />
               </div>
             </div>

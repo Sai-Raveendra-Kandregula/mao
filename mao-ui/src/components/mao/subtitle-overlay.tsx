@@ -273,7 +273,9 @@ function SubtitleOverlayBase({
               ? 'text-xl sm:text-2xl md:text-3xl lg:text-4xl text-amber-400 [text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.95)]'
               : cn(
                   'rounded-lg text-lg shadow-lg sm:text-xl md:text-2xl lg:text-3xl',
-                  bgAlpha > 0 && 'backdrop-blur-[2px]',
+                  bgAlpha > 0
+                    ? 'backdrop-blur-[2px]'
+                    : '[text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.95)]',
                   isYellowText ? 'text-yellow-300' : 'text-white'
                 )
           )}
@@ -311,11 +313,11 @@ function SubtitleOverlayBase({
     <div
       aria-live="off"
       className={cn(
-        'pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 px-6 transition-[bottom] duration-200 ease-out',
-        isForced
-          ? 'bottom-32 sm:bottom-40'
-          : controlsVisible
-            ? 'bottom-36 sm:bottom-40'
+        'pointer-events-none absolute inset-x-0 z-35 flex flex-col items-center gap-2 px-6 transition-[bottom] duration-200 ease-out',
+        controlsVisible
+          ? 'bottom-40 sm:bottom-44'
+          : isForced
+            ? 'bottom-24 sm:bottom-28'
             : 'bottom-10 sm:bottom-14'
       )}
     >

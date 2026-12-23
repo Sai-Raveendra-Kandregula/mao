@@ -1483,17 +1483,8 @@ function RouteComponent() {
       if (showPostPlayback) return
       const keyCode = e.keyCode
 
-      if (playbackError) {
-        if (keyCode === 461 || e.key === 'Escape' || e.key === 'Back') {
-          e.preventDefault()
-          e.stopPropagation()
-          handleBack()
-          return
-        }
-      }
-
       if (isDialogOpen) {
-        if (keyCode === 461 || e.key === 'Escape') {
+        if (keyCode === 461 || e.key === 'Escape' || e.key === 'Back') {
           e.preventDefault()
           e.stopPropagation()
           if (audioDialogOpen) setAudioDialogOpen(false)
@@ -1501,6 +1492,15 @@ function RouteComponent() {
           if (versionDialogOpen) setVersionDialogOpen(false)
         }
         return
+      }
+
+      if (playbackError) {
+        if (keyCode === 461 || e.key === 'Escape' || e.key === 'Back') {
+          e.preventDefault()
+          e.stopPropagation()
+          handleBack()
+          return
+        }
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
@@ -1516,7 +1516,7 @@ function RouteComponent() {
 
       // If overlay is hidden: show it immediately and focus Play/Pause, while still
       // executing the key's action in the same pass.
-      if (wasOverlayHidden) {
+      if (wasOverlayHidden && !inCreditsStretch) {
         setMouseMoved(true)
         setTimeout(() => {
           setFocus('PLAYER_PLAY_PAUSE')
@@ -1564,13 +1564,18 @@ function RouteComponent() {
       }
 
       // Space, 'k', MediaPlayPause (179), or Enter when overlay was hidden
+      const activeFocusKey = getCurrentFocusKey()
+      const isControlButtonFocused =
+        !!activeFocusKey &&
+        activeFocusKey.startsWith('PLAYER_') &&
+        activeFocusKey !== 'PLAYER_PLAY_PAUSE'
       if (
-        (e.key === ' ' ||
-        e.key === 'k' ||
+        (e.key === 'k' ||
         e.key === 'MediaPlayPause' ||
         keyCode === 179 ||
+        (e.key === ' ' && !isControlButtonFocused) ||
         (wasOverlayHidden && (e.key === 'Enter' || keyCode === 13))) &&
-        !getCurrentFocusKey()?.startsWith('CREDITS_PROMPT_')
+        !activeFocusKey?.startsWith('CREDITS_PROMPT_')
       ) {
         e.preventDefault()
         e.stopPropagation()
@@ -1802,27 +1807,32 @@ function RouteComponent() {
         }}
       />
 
-      <SubtitleOverlay
-        videoRef={videoRef}
-        mediaFileId={activeMediaFile?.id}
-        subtitleTrackId={activeForcedSubtitle?.id}
-        subtitleLabel={activeForcedSubtitle ? formatSubtitleTrackLabel(activeForcedSubtitle) : undefined}
-        subtitleLang={activeForcedSubtitle?.language || 'en'}
-        actualStreamStartTime={streamStartTime}
-        isDirectStream={isDirectStream}
-        isForced={true}
-      />
+      {!showPostPlayback && (
+        <>
+          <SubtitleOverlay
+            videoRef={videoRef}
+            mediaFileId={activeMediaFile?.id}
+            subtitleTrackId={activeForcedSubtitle?.id}
+            subtitleLabel={activeForcedSubtitle ? formatSubtitleTrackLabel(activeForcedSubtitle) : undefined}
+            subtitleLang={activeForcedSubtitle?.language || 'en'}
+            actualStreamStartTime={streamStartTime}
+            isDirectStream={isDirectStream}
+            controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
+            isForced={true}
+          />
 
-      <SubtitleOverlay
-        videoRef={videoRef}
-        mediaFileId={activeMediaFile?.id}
-        subtitleTrackId={selectedSubtitle?.id}
-        subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
-        subtitleLang={selectedSubtitle?.language || 'en'}
-        actualStreamStartTime={streamStartTime}
-        isDirectStream={isDirectStream}
-        controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
-      />
+          <SubtitleOverlay
+            videoRef={videoRef}
+            mediaFileId={activeMediaFile?.id}
+            subtitleTrackId={selectedSubtitle?.id}
+            subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
+            subtitleLang={selectedSubtitle?.language || 'en'}
+            actualStreamStartTime={streamStartTime}
+            isDirectStream={isDirectStream}
+            controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
+          />
+        </>
+      )}
 
       {/* Center Buffering Indicator: shown when there is no playback and waiting on data */}
       <AnimatePresence>

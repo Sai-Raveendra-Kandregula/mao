@@ -14,8 +14,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from '#components/ui/dialog'
-import { useGetScanStatus } from '../api/generated/hooks/useGetScanStatus'
-import { RefreshCw } from 'lucide-react'
 import { initPlatform, isWebOS } from '../lib/platform'
 import { ProfileOverlay } from '#components/mao/profile-overlay'
 import { useAuth } from '../context/auth'
@@ -334,13 +332,6 @@ const RootLayout = () => {
   const { user, activeProfile, isSetup, isCheckingSetup, token, logout } = useAuth()
   const showManage = !isWebOS() && Boolean(user?.is_admin)
 
-  const { data: scanStatus } = useGetScanStatus({
-    query: {
-      enabled: showManage,
-      refetchInterval: (query) => (query.state.data?.is_scanning ? 1500 : 8000),
-    },
-  })
-  const totalUnmatched = scanStatus?.unmatched_count ?? 0
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const prevProfileMenuOpenRef = useRef(false)
@@ -358,6 +349,7 @@ const RootLayout = () => {
   }, [profileMenuOpen])
 
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const searchParams = useRouterState({ select: (s) => s.location.search as Record<string, unknown> })
   const cleanPath = pathname.replace(/\/+$/, '') || '/'
 
   const preferredNavKey = cleanPath.startsWith('/search')
@@ -366,12 +358,21 @@ const RootLayout = () => {
       ? 'NAV_MANAGE'
       : 'NAV_HOME'
 
+  const hasActiveRouteOverlay = Boolean(
+    searchParams?.title_id ||
+      searchParams?.collection_id ||
+      searchParams?.genre_name ||
+      searchParams?.person_id ||
+      searchParams?.view_all_sort ||
+      searchParams?.collections_all
+  )
+
   const { ref: headerFocusRef, focusKey: headerFocusKey } = useFocusable({
     focusKey: 'NAV_HEADER',
     preferredChildFocusKey: preferredNavKey,
     saveLastFocusedChild: false,
     trackChildren: true,
-    focusable: type !== 'hidden' && !profileMenuOpen && !exitDialogOpen && !new URLSearchParams(window.location.search).has('title_id') && !new URLSearchParams(window.location.search).has('collection_id'),
+    focusable: type !== 'hidden' && !profileMenuOpen && !exitDialogOpen && !hasActiveRouteOverlay,
     onArrowPress: (direction) => {
       if (direction === 'down' && doesFocusableExist('HERO_SPOTLIGHT')) {
         setFocus('HERO_SPOTLIGHT')
@@ -501,7 +502,7 @@ const RootLayout = () => {
           'relative',
           type === 'floating' && 'absolute',
           type === 'hidden' && 'hidden',
-          'top-0 h-24 px-6 w-full z-100 transition-colors duration-200',
+          'top-0 h-24 px-6 w-full z-50 transition-colors duration-200',
           isScrolled && 'bg-linear-to-b from-popover/90 via-popover/50 via-55% to-transparent'
         )}
       >
@@ -512,7 +513,7 @@ const RootLayout = () => {
         </div>
         <FocusContext.Provider value={headerFocusKey}>
           <div
-            className="h-full pl-6 flex items-center gap-2.5 *:cursor-pointer bg-transparent transition-transform scale-90 hover:scale-100 focus-within:scale-100"
+            className="h-full flex items-center gap-2.5 *:cursor-pointer bg-transparent transition-transform scale-90 hover:scale-100 focus-within:scale-100"
           >
             <HeaderNavButton to="/" focusKey="NAV_HOME">
               Home
@@ -525,17 +526,8 @@ const RootLayout = () => {
               <HeaderNavButton
                 to="/settings"
                 focusKey="NAV_MANAGE"
-                className="relative inline-flex items-center gap-1.5"
               >
                 <span>Manage</span>
-                {scanStatus?.is_scanning && (
-                  <RefreshCw className="size-3.5 animate-spin text-amber-400" />
-                )}
-                {totalUnmatched > 0 && (
-                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-zinc-950">
-                    {totalUnmatched}
-                  </span>
-                )}
               </HeaderNavButton>
             )}
           </div>

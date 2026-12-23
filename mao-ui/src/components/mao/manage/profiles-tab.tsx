@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Lock, Plus, Trash2, Unlock, User } from 'lucide-react'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
+import { ConfirmDialog } from '#components/mao/confirm-dialog'
+import { PinCodeInput } from '#components/mao/pin-code-input'
 import { useCreateProfile } from '../../../api/generated/hooks/useCreateProfile'
 import { useDeleteProfile } from '../../../api/generated/hooks/useDeleteProfile'
 import { useGetProfiles } from '../../../api/generated/hooks/useGetProfiles'
@@ -12,6 +14,11 @@ export function ProfilesTab() {
   const [newProfileName, setNewProfileName] = useState('')
   const [newProfilePin, setNewProfilePin] = useState('')
   const [profileError, setProfileError] = useState<string | null>(null)
+  const [pendingAction, setPendingAction] = useState<
+    | { type: 'delete'; id: number; name: string }
+    | { type: 'clearPin'; id: number; name: string }
+    | null
+  >(null)
 
   const createProfileMutation = useCreateProfile({
     mutation: {
@@ -26,14 +33,40 @@ export function ProfilesTab() {
       },
     },
   })
-  const updateProfileMutation = useUpdateProfile({ mutation: { onSuccess: () => refetchProfiles() } })
-  const deleteProfileMutation = useDeleteProfile({ mutation: { onSuccess: () => refetchProfiles() } })
+  const updateProfileMutation = useUpdateProfile({
+    mutation: {
+      onSuccess: () => {
+        refetchProfiles()
+        setPendingAction(null)
+      },
+      onError: (err: any) => {
+        setProfileError(err?.data?.error || err.message || 'Failed to update profile')
+        setPendingAction(null)
+      },
+    },
+  })
+  const deleteProfileMutation = useDeleteProfile({
+    mutation: {
+      onSuccess: () => {
+        refetchProfiles()
+        setPendingAction(null)
+      },
+      onError: (err: any) => {
+        setProfileError(err?.data?.error || err.message || 'Failed to delete profile')
+        setPendingAction(null)
+      },
+    },
+  })
 
   const handleCreateProfile = (e: React.FormEvent) => {
     e.preventDefault()
     setProfileError(null)
     if (!newProfileName.trim()) {
       setProfileError('Profile name is required')
+      return
+    }
+    if (newProfilePin.trim() && newProfilePin.trim().length !== 4) {
+      setProfileError('PIN must be exactly 4 digits')
       return
     }
     createProfileMutation.mutate({
@@ -69,16 +102,16 @@ export function ProfilesTab() {
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-white">{p.name}</span>
                     {p.has_pin ? (
-                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-300 border border-amber-500/30 flex items-center gap-1">
                         <Lock className="h-3 w-3" /> PIN Protected
                       </span>
                     ) : (
-                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-medium text-zinc-400 flex items-center gap-1">
+                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-400 flex items-center gap-1">
                         <Unlock className="h-3 w-3" /> Open
                       </span>
                     )}
                   </div>
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-zinc-400">
                     Individual watch history &amp; continue watching
                   </span>
                 </div>
@@ -89,13 +122,9 @@ export function ProfilesTab() {
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={updateProfileMutation.isPending}
                     className="cursor-pointer text-xs"
-                    onClick={() =>
-                      updateProfileMutation.mutate({
-                        path: { id: p.id },
-                        body: { clear_pin: true },
-                      })
-                    }
+                    onClick={() => setPendingAction({ type: 'clearPin', id: p.id, name: p.name })}
                   >
                     Remove PIN
                   </Button>
@@ -103,8 +132,9 @@ export function ProfilesTab() {
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  className="cursor-pointer text-zinc-500 hover:text-red-400"
-                  onClick={() => deleteProfileMutation.mutate({ path: { id: p.id } })}
+                  disabled={deleteProfileMutation.isPending}
+                  className="cursor-pointer text-zinc-400 hover:text-red-400"
+                  onClick={() => setPendingAction({ type: 'delete', id: p.id, name: p.name })}
                   title="Delete profile"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -118,7 +148,7 @@ export function ProfilesTab() {
       <div>
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 shadow-md">
           <h3 className="text-sm font-semibold text-zinc-200">Create New Profile</h3>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-400">
             Each profile maintains separate watch progress and resume positions.
           </p>
 
@@ -130,7 +160,7 @@ export function ProfilesTab() {
 
           <form onSubmit={handleCreateProfile} className="mt-4 space-y-3">
             <div>
-              <label className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+              <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
                 Profile Name
               </label>
               <Input
@@ -143,16 +173,13 @@ export function ProfilesTab() {
               />
             </div>
             <div>
-              <label className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+              <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
                 Optional 4-digit PIN
               </label>
-              <Input
-                type="password"
-                maxLength={4}
-                placeholder="e.g. 1234"
+              <PinCodeInput
                 value={newProfilePin}
-                onChange={(e) => setNewProfilePin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                className="mt-1 bg-zinc-950 border-zinc-800 text-sm text-white tracking-widest text-center"
+                onChange={setNewProfilePin}
+                className="mt-1"
               />
             </div>
             <Button
@@ -166,6 +193,29 @@ export function ProfilesTab() {
           </form>
         </div>
       </div>
+      <ConfirmDialog
+        open={pendingAction !== null}
+        onOpenChange={(o) => !o && setPendingAction(null)}
+        title={pendingAction?.type === 'delete' ? 'Delete Profile' : 'Remove Profile PIN'}
+        description={
+          pendingAction?.type === 'delete'
+            ? `Delete "${pendingAction.name}" and its watch history? This cannot be undone.`
+            : `Remove the PIN lock from "${pendingAction?.name}"?`
+        }
+        confirmLabel={pendingAction?.type === 'delete' ? 'Delete' : 'Remove PIN'}
+        isPending={deleteProfileMutation.isPending || updateProfileMutation.isPending}
+        onConfirm={() => {
+          if (!pendingAction) return
+          if (pendingAction.type === 'delete') {
+            deleteProfileMutation.mutate({ path: { id: pendingAction.id } })
+          } else {
+            updateProfileMutation.mutate({
+              path: { id: pendingAction.id },
+              body: { clear_pin: true },
+            })
+          }
+        }}
+      />
     </div>
   )
 }

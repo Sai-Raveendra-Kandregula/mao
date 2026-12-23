@@ -80,9 +80,10 @@ describe('LibrariesTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /match/i }))
     expect(screen.getByTestId('match-dialog')).toBeInTheDocument()
 
-    // Remove library button
+    // Remove library button -> opens confirmation dialog
     fireEvent.click(screen.getByTitle('Remove library'))
-    expect(deleteLibraryMutate).toHaveBeenCalledWith({ path: { id: 1 } })
+    fireEvent.click(screen.getByRole('button', { name: /^remove$/i }))
+    expect(deleteLibraryMutate).toHaveBeenCalledWith({ path: { id: 1 } }, expect.any(Object))
 
     // Add watched directory form
     fireEvent.change(screen.getByPlaceholderText('e.g. Movies'), { target: { value: 'Anime' } })

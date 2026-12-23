@@ -338,7 +338,8 @@ export function LibraryTab({
     return (
         <div className="flex h-full flex-col gap-6 overflow-hidden lg:flex-row">
             {/* Persistent Left Filters Sidebar */}
-            <aside className="w-full max-h-72 shrink-0 space-y-4 overflow-y-auto rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4 lg:h-full lg:max-h-full lg:w-72 scrollbar-none">
+            <aside className="w-full max-h-72 shrink-0 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4 lg:h-full lg:max-h-full lg:w-72 flex flex-col">
+                <MaoScrollArea className="min-h-0 flex-1" contentClassName="space-y-4 pr-1">
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <Filter className="h-4 w-4 text-amber-400" />
@@ -546,10 +547,11 @@ export function LibraryTab({
                         ))}
                     </div>
                 </FilterSection>
+                </MaoScrollArea>
             </aside>
 
             {/* Main Content: Search, Sort, Active Chips, and TitleGrid */}
-            <div className="grid grid-rows-[auto_1fr] min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden">
+            <div className="grid grid-rows-[auto_1fr] min-h-0 min-w-0 flex-1 gap-4 overflow-hidden">
                 <div className='flex flex-col gap-4'>
                     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
                         <div className="relative min-w-44 flex-1 sm:max-w-xs">
@@ -568,7 +570,7 @@ export function LibraryTab({
                                         setSearchTerm('')
                                         onUpdateFilters((prev) => ({ ...prev, q: undefined }))
                                     }}
-                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-white"
                                 >
                                     <X className="h-3.5 w-3.5" />
                                 </button>
@@ -616,13 +618,6 @@ export function LibraryTab({
                                     </button>
                                 </span>
                             ))}
-                            <button
-                                type="button"
-                                onClick={resetAllFilters}
-                                className="ml-1 cursor-pointer font-medium text-amber-400 hover:underline"
-                            >
-                                Reset all
-                            </button>
                         </div>
                     )}
                 </div>

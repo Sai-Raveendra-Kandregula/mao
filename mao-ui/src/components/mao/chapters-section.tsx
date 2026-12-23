@@ -3,7 +3,7 @@ import { PlayIcon } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import type { ChapterInfo } from '../../api/generated/types/ChapterInfo'
-import { formatDuration } from '../../utils/time'
+import { formatTime } from '../../lib/player-formatting'
 import { FocusableCard } from './focusable-div'
 import { MaoCarousel } from './perf-components/CSSCarousel'
 
@@ -50,8 +50,8 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                 ) : (
-                    <div className="flex h-full w-full items-center justify-center text-xs font-mono text-zinc-600">
-                        Chapter {chapter.index}
+                    <div className="flex h-full w-full items-center justify-center text-xs text-zinc-400">
+                        No Thumbnail
                     </div>
                 )}
                 <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-transparent" />
@@ -60,12 +60,12 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
                         <PlayIcon className="size-4 fill-current translate-x-0.5" />
                     </div>
                 </div>
-                <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[12px] text-zinc-200 backdrop-blur-xs">
-                    {formatDuration(Math.floor(chapter.start_seconds))}
+                <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 text-xs tabular-nums text-zinc-200 backdrop-blur-xs">
+                    {formatTime(Math.floor(chapter.start_seconds))}
                 </span>
             </div>
             <div className="flex flex-col gap-0.5 p-3">
-                <span className="font-mono text-[12px] text-zinc-400">
+                <span className="text-xs tabular-nums text-zinc-400">
                     Chapter {chapter.index}
                 </span>
                 <span className="truncate text-sm font-semibold text-white">

@@ -48,7 +48,7 @@ describe('PlayerChaptersCarousel', () => {
     expect(screen.getByText(/Docking • 00:02:00 – 00:05:00/)).toBeInTheDocument()
     expect(screen.getByText('Current')).toBeInTheDocument()
     expect(screen.getByAltText('Opening')).toHaveAttribute('src', '/thumb/1.jpg')
-    expect(screen.getByText('Chapter 2')).toBeInTheDocument()
+    expect(screen.getByText('No Thumbnail')).toBeInTheDocument()
 
     act(() => {
       focusableHandlers.get('PLAYER_CHAPTER_1')?.onFocus?.()

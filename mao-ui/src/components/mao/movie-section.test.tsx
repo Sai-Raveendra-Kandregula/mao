@@ -67,8 +67,8 @@ describe('MovieSection', () => {
       search: expect.any(Function),
     })
 
-    // Click section header link too & trigger spatial focus/enter on View All
-    fireEvent.click(screen.getByText('Top Rated').closest('a')!)
+    // Trigger spatial focus/enter on View All
+    expect(screen.getByText('Top Rated')).toBeInTheDocument()
     act(() => {
       focusableHandlers.forEach((h, key) => {
         if (key.includes('VIEW_ALL')) {

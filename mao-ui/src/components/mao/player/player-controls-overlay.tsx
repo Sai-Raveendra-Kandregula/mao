@@ -314,9 +314,9 @@ export function PlayerControlsOverlay({
                         thumbContent={
                           isSeeking ? (
                             <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
-                              <div className="px-2.5 py-1 rounded bg-black/90 text-white font-mono text-xs tabular-nums shadow-lg border border-white/20 whitespace-nowrap flex flex-col items-center gap-0.5">
+                              <div className="px-2.5 py-1 rounded bg-black/90 text-white text-xs tabular-nums min-w-[8ch] text-center shadow-lg border border-white/20 whitespace-nowrap flex flex-col items-center gap-0.5">
                                 {seekDisplayChapter && (
-                                  <span className="font-sans text-[11px] text-white/75 max-w-48 truncate">
+                                  <span className="text-xs text-white/75 max-w-48 truncate">
                                     {seekDisplayChapter.title}
                                   </span>
                                 )}
@@ -374,28 +374,14 @@ export function PlayerControlsOverlay({
                         </div>
                       )}
                     </div>
-                    <span className="font-mono tabular-nums text-sm whitespace-nowrap min-w-32 text-right">
+                    <span className="shrink-0 tabular-nums text-sm whitespace-nowrap text-right">
                       {formatTime(isSeeking ? seekValue : currentMovieTime)} / {formatTime(effectiveDuration)}
                     </span>
                   </div>
 
-                  <div className="flex gap-3 items-center justify-center">
-                    <Button
-                      ref={(el: HTMLButtonElement | null) => {
-                        muteFocusRef.current = el
-                        muteButtonRef.current = el
-                      }}
-                      variant="ghost"
-                      size="icon"
-                      onClick={onToggleMute}
-                      title={isMuted ? 'Unmute (m)' : 'Mute (m)'}
-                      className={cn(
-                        'cursor-pointer transition-all',
-                        muteFocused && 'ring-2 ring-white scale-110 bg-white/20 text-white'
-                      )}
-                    >
-                      {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-                    </Button>
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                    <div />
+                    <div className="flex flex-wrap items-center justify-center gap-3">
 
                     {mediaFiles.length > 1 && (
                       <>
@@ -493,7 +479,6 @@ export function PlayerControlsOverlay({
 
                     {chapters.length > 0 && (
                       <Button
-                        variant="ghost"
                         ref={(el: HTMLButtonElement | null) => {
                           chaptersFocusRef.current = el
                           chaptersButtonRef.current = el
@@ -507,7 +492,7 @@ export function PlayerControlsOverlay({
                         }}
                         className={cn(
                           'cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden',
-                          chaptersCarouselOpen && 'bg-white/20 text-white',
+                          chaptersCarouselOpen && 'ring-2 ring-white/70',
                           chaptersFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
                         )}
                       >
@@ -516,23 +501,46 @@ export function PlayerControlsOverlay({
                         </span>
                       </Button>
                     )}
+                    </div>
 
-                    <Button
-                      ref={(el: HTMLButtonElement | null) => {
-                        fullscreenFocusRef.current = el
-                        fullscreenButtonRef.current = el
-                      }}
-                      variant="ghost"
-                      size="icon"
-                      onClick={onToggleFullscreen}
-                      title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
-                      className={cn(
-                        'cursor-pointer transition-all',
-                        fullscreenFocused && 'ring-2 ring-white scale-110 bg-white/20 text-white'
+                    <div className="flex items-center justify-end gap-2">
+                      {!isWebOS() && (
+                        <>
+                          <Button
+                            ref={(el: HTMLButtonElement | null) => {
+                              muteFocusRef.current = el
+                              muteButtonRef.current = el
+                            }}
+                            variant="ghost"
+                            size="icon"
+                            onClick={onToggleMute}
+                            title={isMuted ? 'Unmute (m)' : 'Mute (m)'}
+                            className={cn(
+                              'cursor-pointer transition-all',
+                              muteFocused && 'ring-2 ring-white scale-110 bg-white/20 text-white'
+                            )}
+                          >
+                            {isMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+                          </Button>
+                          <Button
+                            ref={(el: HTMLButtonElement | null) => {
+                              fullscreenFocusRef.current = el
+                              fullscreenButtonRef.current = el
+                            }}
+                            variant="ghost"
+                            size="icon"
+                            onClick={onToggleFullscreen}
+                            title={isFullscreen ? 'Exit Fullscreen (f)' : 'Fullscreen (f)'}
+                            className={cn(
+                              'cursor-pointer transition-all',
+                              fullscreenFocused && 'ring-2 ring-white scale-110 bg-white/20 text-white'
+                            )}
+                          >
+                            {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+                          </Button>
+                        </>
                       )}
-                    >
-                      {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-                    </Button>
+                    </div>
                   </div>
                 </div>
               </div>

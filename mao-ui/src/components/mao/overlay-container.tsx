@@ -37,7 +37,7 @@ export function OverlayContainer({
 }: OverlayContainerProps) {
     const { ref: containerRef, focusKey: resolvedFocusKey } = useFocusable({
         focusKey,
-        isFocusBoundary: true,
+        isFocusBoundary: isDialogActive,
         focusable,
         trackChildren: true,
         nextFocusResolver,
@@ -67,7 +67,7 @@ export function OverlayContainer({
                     className
                 )}
             >
-                <div className="pointer-events-none absolute top-0 left-0 z-20 flex w-full items-center gap-4 px-8 pt-8 lg:px-16">
+                <div className="pointer-events-none absolute top-0 left-0 z-20 flex w-full items-center gap-4 bg-linear-to-b from-popover/90 via-popover/50 to-transparent px-8 pt-8 pb-8 lg:px-16">
                     {showBackButton && (
                         <FocusingButton
                             focusKey={backFocusKey || `${focusKey}_BACK`}

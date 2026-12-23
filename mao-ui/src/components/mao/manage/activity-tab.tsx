@@ -159,7 +159,7 @@ export function ActivityTab() {
           className="cursor-pointer"
         >
           <Activity className="mr-2 h-4 w-4" />
-          User{data?.total_logs !== undefined ? ` (${data.total_logs})` : ''}
+          User
         </Button>
       </div>
 
@@ -266,16 +266,16 @@ export function ActivityTab() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-mono text-zinc-200">{st.play_count}</td>
-                    <td className="px-4 py-3 font-mono text-zinc-200">{st.completed_count}</td>
-                    <td className="px-4 py-3 font-mono text-zinc-200">
+                    <td className="px-4 py-3 tabular-nums text-zinc-200">{st.play_count}</td>
+                    <td className="px-4 py-3 tabular-nums text-zinc-200">{st.completed_count}</td>
+                    <td className="px-4 py-3 tabular-nums text-zinc-200">
                       {formatWatchDuration(st.total_watch_seconds)}
                     </td>
-                    <td className="px-4 py-3 font-mono">
+                    <td className="px-4 py-3 tabular-nums">
                       {st.error_count > 0 ? (
                         <span className="text-rose-300">{st.error_count}</span>
                       ) : (
-                        <span className="text-zinc-500">0</span>
+                        <span className="text-zinc-400">0</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs text-zinc-400">
@@ -357,10 +357,10 @@ export function ActivityTab() {
                     {log.user_agent && (
                       <p
                         title={log.user_agent}
-                        className="truncate text-xs text-zinc-500"
+                        className="truncate text-xs text-zinc-400"
                       >
                         {formatUserAgentShort(log.user_agent)}
-                        {log.ip_address ? ` • ${log.ip_address}` : ''} — {log.user_agent}
+                        {log.ip_address ? ` • ${log.ip_address}` : ''}
                       </p>
                     )}
                   </div>

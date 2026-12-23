@@ -320,8 +320,8 @@ export function PersonPreview() {
                                 <div
                                     ref={bioFocusRef}
                                     className={cn(
-                                        'mt-5 flex min-h-0 flex-1 flex-col rounded-xl border border-transparent border-t-zinc-800/70 pt-4 transition-colors',
-                                        bioFocused && 'border-white/80 bg-zinc-900/60 p-3 ring-2 ring-white/40'
+                                        'mt-5 flex min-h-0 flex-1 flex-col rounded-xl border border-transparent border-t-zinc-800/70 p-3 pt-4 transition-colors',
+                                        bioFocused && 'border-white/80 bg-zinc-900/60 ring-2 ring-white/40'
                                     )}
                                 >
                                     <div className="mb-2 flex shrink-0 items-center justify-between">

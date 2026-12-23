@@ -13,7 +13,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 })
 
 describe('CastCarousel & CrewCarousel', () => {
-  it('renders merged cast and key crew sorted by popularity and navigates on person click', () => {
+  it('renders merged cast and key crew in original order and navigates on person click', () => {
     navigateMock.mockReset()
     render(
       <>

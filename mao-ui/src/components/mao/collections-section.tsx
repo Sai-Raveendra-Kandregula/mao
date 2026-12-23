@@ -1,8 +1,7 @@
 import { memo, useEffect, useMemo } from 'react'
 import { ChevronRight, Layers } from 'lucide-react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { isWebOS } from '#lib/platform'
 import { saveCurrentHomeScroll } from '#lib/scroll-memory'
 import { getCachedImageUrl } from '#lib/image-cache'
 import { cn } from 'cn'
@@ -54,7 +53,7 @@ export const CollectionCard = memo(function CollectionCard({
         >
             <div
                 className={cn(
-                    'relative aspect-2/3 w-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
+                    'relative aspect-2/3 w-full overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900 shadow-sm',
                     selected && 'border-4 border-white',
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',
                     'group-hover:border-4 group-hover:border-white'
@@ -110,7 +109,7 @@ export const CollectionMoviesRow = memo(function CollectionMoviesRow({
         <div className="mb-12">
             <div className="mb-4 flex items-center gap-2.5 px-8 lg:px-16">
                 <Layers className="size-5 text-zinc-400" />
-                <h2 className="text-2xl font-bold tracking-tight text-white">More from the {detail.name}</h2>
+                <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">More from the {detail.name}</h2>
             </div>
             <MaoCarousel
                 id={`COLLECTION_ROW_${collectionId}`}
@@ -138,7 +137,7 @@ function ViewAllCollectionsCard({ onOpen }: { onOpen: () => void }) {
         >
             <div
                 className={cn(
-                    'relative aspect-2/3 w-full overflow-hidden rounded-2xl border-2 border-dashed border-zinc-800 bg-zinc-900/40 p-4',
+                    'relative aspect-2/3 w-full overflow-hidden rounded-xl border-2 border-dashed border-zinc-800 bg-zinc-900/40 p-4',
                     'flex flex-col items-center justify-center text-center gap-3 transition-colors duration-150',
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-solid group-data-[focused=true]:border-white',
                     'group-hover:border-4 group-hover:border-solid group-hover:border-white',
@@ -201,33 +200,10 @@ export const CollectionsSection = memo(function CollectionsSection({
     return (
             <section className="space-y-4">
                 <div className="flex items-center gap-3 px-8 lg:px-16">
-                    {!isWebOS() && hasMore ? (
-                        <Link
-                            to="."
-                            search={(prev) => ({
-                                ...prev,
-                                collections_all: true,
-                                fromTrigger: 'home_collections_all',
-                            })}
-                            onClick={() => {
-                                saveCurrentHomeScroll('VIEW_MORE_COLLECTIONS')
-                            }}
-                            className="group inline-flex items-center gap-2.5 text-white transition-colors hover:text-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg pr-2 py-0.5 cursor-pointer"
-                        >
-                            <Layers className="h-5 w-5 text-zinc-400 group-hover:text-amber-400 transition-colors" />
-                            <h2 className="text-xl font-bold tracking-tight md:text-2xl">
-                                Collections
-                            </h2>
-                            <ChevronRight className="h-5 w-5 text-zinc-400 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-amber-400" />
-                        </Link>
-                    ) : (
-                        <>
-                            <Layers className="h-5 w-5 text-zinc-400" />
-                            <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
-                                Collections
-                            </h2>
-                        </>
-                    )}
+                    <Layers className="h-5 w-5 text-zinc-400" />
+                    <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
+                        Collections
+                    </h2>
                 </div>
                 <div className="relative">
                     <MaoCarousel

@@ -34,7 +34,7 @@ describe('ChaptersSection', () => {
 
     expect(screen.getByText('Chapters')).toBeInTheDocument()
     expect(screen.getByAltText('Intro')).toHaveAttribute('src', '/c/1.jpg')
-    expect(screen.getByText('30m')).toBeInTheDocument()
+    expect(screen.getByText('00:30:00')).toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Climax'))
     expect(navigateMock).toHaveBeenCalledWith({

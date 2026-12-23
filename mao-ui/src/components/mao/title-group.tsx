@@ -47,6 +47,7 @@ export function TitleGroup({
     const [focusedMovieId, setFocusedMovieId] = useState<number | null>(null)
     const [slideDirection, setSlideDirection] = useState(1)
     const [infoOpen, setInfoOpen] = useState(false)
+    const [heroSubDialogOpen, setHeroSubDialogOpen] = useState(false)
     const [stage, setStage] = useState(0)
     const hasInitializedFocusRef = useRef(false)
     const prevIndexRef = useRef(0)
@@ -190,7 +191,7 @@ export function TitleGroup({
             backFocusKey={backFocusKey}
             title={title}
             description={description}
-            isDialogActive={!hasTitleOpen && !infoOpen}
+            isDialogActive={!hasTitleOpen && !infoOpen && !heroSubDialogOpen}
             onClose={onClose}
             className="flex flex-col justify-between"
         >
@@ -204,19 +205,20 @@ export function TitleGroup({
                     backdropSlideDirection={slideDirection}
                     showActions
                     focusPlayOnMount={false}
-                    onPlay={() => {
+                    onPlay={(mediaId) => {
                         navigate({
                             to: '/play',
-                            search: { title_id: displayMovie.id, fromTrigger: trigger, from_start: false },
+                            search: { title_id: displayMovie.id, mediaId, fromTrigger: trigger, from_start: false },
                         })
                     }}
-                    onRestart={() => {
+                    onRestart={(mediaId) => {
                         navigate({
                             to: '/play',
-                            search: { title_id: displayMovie.id, fromTrigger: trigger, from_start: true },
+                            search: { title_id: displayMovie.id, mediaId, fromTrigger: trigger, from_start: true },
                         })
                     }}
                     onInfo={() => setInfoOpen(true)}
+                    onSubDialogOpenChange={setHeroSubDialogOpen}
                     className="h-full"
                 >
                     <div className="w-full py-4">
@@ -231,7 +233,7 @@ export function TitleGroup({
                                         index={idx}
                                         from={trigger}
                                         saveScrollState={false}
-                                        cardClassName="rounded-lg"
+                                        cardClassName="rounded-xl"
                                         onHoverMovie={handleHoverMovie}
                                     />
                                 </div>

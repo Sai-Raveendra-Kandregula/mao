@@ -91,7 +91,7 @@ export function TitleGrid({
                     {Array.from({ length: 12 }).map((_, i) => (
                         <div
                             key={i}
-                            className="aspect-2/3 w-full animate-pulse rounded-2xl border border-zinc-800/80 bg-zinc-900/50"
+                            className="aspect-2/3 w-full animate-pulse rounded-xl border border-zinc-800/80 bg-zinc-900/50"
                         />
                     ))}
                 </div>

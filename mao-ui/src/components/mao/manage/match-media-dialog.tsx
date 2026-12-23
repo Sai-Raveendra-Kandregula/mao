@@ -66,13 +66,13 @@ export function MatchMediaDialog({
 
   return (
     <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-6 rounded-2xl border-zinc-800 bg-zinc-900/95 text-white shadow-2xl backdrop-blur-xl">
+      <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col p-6 rounded-2xl border-zinc-800 bg-zinc-900/95 text-white shadow-2xl backdrop-blur-xl">
         <DialogHeader className="gap-1 border-b border-zinc-800/80 pb-4">
           <DialogTitle className="text-xl font-bold flex items-center gap-2">
             <Search className="h-5 w-5 text-amber-400" />
             {dialogTitle}
           </DialogTitle>
-          <DialogDescription className="text-xs text-zinc-400 font-mono truncate" title={file.file_name}>
+          <DialogDescription className="text-xs text-zinc-400 truncate" title={file.file_name}>
             {file.file_name}
           </DialogDescription>
         </DialogHeader>
@@ -94,7 +94,7 @@ export function MatchMediaDialog({
               placeholder="Year"
               value={year}
               onChange={(e) => setYear(e.target.value)}
-              className="bg-zinc-950 border-zinc-800 text-sm text-white font-mono"
+              className="bg-zinc-950 border-zinc-800 text-sm text-white"
             />
           </div>
           <Button
@@ -115,7 +115,7 @@ export function MatchMediaDialog({
           ) : searchResults.length === 0 ? (
             <div className="flex h-48 flex-col items-center justify-center text-zinc-500">
               <Film className="h-8 w-8 text-zinc-600 mb-2" />
-              <p className="text-sm">No TMDB movies found for &quot;{query}&quot;.</p>
+              <p className="text-sm">No TMDB movies found for &quot;{searchTerm}&quot;.</p>
               <p className="text-xs text-zinc-600 mt-1">Try refining the search title or clearing the year.</p>
             </div>
           ) : (

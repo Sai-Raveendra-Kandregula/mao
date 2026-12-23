@@ -79,12 +79,6 @@ export function UsersTab({ currentUserId }: UsersTabProps) {
           Existing User Accounts
         </h2>
 
-        {userError && (
-          <div className="rounded-lg bg-red-500/10 border border-red-500/30 px-4 py-2.5 text-xs text-red-400">
-            {userError}
-          </div>
-        )}
-
         <div className="space-y-3">
           {users.map((u) => (
             <div
@@ -93,22 +87,22 @@ export function UsersTab({ currentUserId }: UsersTabProps) {
             >
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-foreground font-bold">
-                  {u.username[0].toUpperCase()}
+                  {u.username ? u.username[0].toUpperCase() : 'U'}
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-white">{u.username}</span>
                     {u.is_admin ? (
-                      <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold text-violet-300 border border-violet-500/30 flex items-center gap-1">
+                      <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-xs font-bold text-violet-300 border border-violet-500/30 flex items-center gap-1">
                         <Shield className="h-3 w-3" /> Admin
                       </span>
                     ) : (
-                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-400">
                         Member
                       </span>
                     )}
                   </div>
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-zinc-400">
                     Created {new Date(u.created_at).toLocaleDateString()}
                   </span>
                 </div>
@@ -119,7 +113,7 @@ export function UsersTab({ currentUserId }: UsersTabProps) {
                   size="sm"
                   variant="outline"
                   className="cursor-pointer text-xs"
-                  disabled={currentUserId === u.id && u.is_admin}
+                  disabled={updateUserMutation.isPending || (currentUserId === u.id && u.is_admin)}
                   title={currentUserId === u.id && u.is_admin ? 'You cannot demote your own administrator account' : undefined}
                   onClick={() =>
                     updateUserMutation.mutate({
@@ -133,8 +127,8 @@ export function UsersTab({ currentUserId }: UsersTabProps) {
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  className="cursor-pointer text-zinc-500 hover:text-red-400"
-                  disabled={currentUserId === u.id}
+                  className="cursor-pointer text-zinc-400 hover:text-red-400"
+                  disabled={deleteUserMutation.isPending || currentUserId === u.id}
                   title={currentUserId === u.id ? 'You cannot delete your own account' : 'Delete account'}
                   onClick={() => deleteUserMutation.mutate({ path: { id: u.id } })}
                 >
@@ -149,7 +143,7 @@ export function UsersTab({ currentUserId }: UsersTabProps) {
       <div>
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 shadow-md">
           <h3 className="text-sm font-semibold text-zinc-200">Create New Account</h3>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-400">
             Add family or household members with optional admin access.
           </p>
 
@@ -161,7 +155,7 @@ export function UsersTab({ currentUserId }: UsersTabProps) {
 
           <form onSubmit={handleCreateUser} className="mt-4 space-y-3">
             <div>
-              <label className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+              <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
                 Username
               </label>
               <Input

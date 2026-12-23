@@ -85,20 +85,23 @@ export function ErrorScreen({
       if (onRetry) {
         setFocus('ERROR_ACTION_RETRY')
         retryBtnRef.current?.focus()
+      } else if (onSecondary) {
+        setFocus('ERROR_ACTION_SECONDARY')
+        secondaryBtnRef.current?.focus()
       } else if (onBack) {
         setFocus('ERROR_ACTION_BACK')
         backBtnRef.current?.focus()
       }
     }, 50)
     return () => clearTimeout(timer)
-  }, [onRetry, onBack])
+  }, [onRetry, onSecondary, onBack])
 
   return (
     <FocusContext.Provider value={containerFocusKey}>
       <div
         ref={containerRef}
         className={cn(
-          'flex items-center justify-center p-6 select-none z-50',
+          'flex items-center justify-center p-6 select-none z-150',
           isFullScreen
             ? 'fixed inset-0 w-screen h-screen bg-black/90 backdrop-blur-md'
             : 'w-full h-full min-h-[300px]'
@@ -113,13 +116,13 @@ export function ErrorScreen({
             <h2 className="text-xl font-semibold text-white tracking-tight">{title}</h2>
             <p className="text-zinc-400 text-sm leading-relaxed max-w-md">{message}</p>
             {details && (
-              <p className="text-xs font-mono text-zinc-500 bg-zinc-950/80 px-3 py-1.5 rounded border border-zinc-800/80 break-all max-w-md mt-2">
+              <p className="text-xs text-zinc-400 bg-zinc-950/80 px-3 py-1.5 rounded border border-zinc-800/80 break-all max-w-md mt-2">
                 {details}
               </p>
             )}
           </div>
 
-          <div className="flex items-center gap-3 pt-2 w-full justify-center">
+          <div className="flex flex-wrap items-center gap-3 pt-2 w-full justify-center">
             {onRetry && (
               <Button
                 ref={(el) => {

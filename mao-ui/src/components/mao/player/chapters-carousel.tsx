@@ -35,7 +35,7 @@ export function PlayerChaptersCarousel({
           Chapters ({chapters.length})
         </span>
         {focusedChapterRange && (
-          <span className="truncate text-xs font-mono text-amber-300/95">
+          <span className="truncate text-xs tabular-nums text-amber-300/95">
             {focusedChapterRange.chapter.title} • {formatTime(focusedChapterRange.startSeconds)} – {formatTime(focusedChapterRange.endSeconds)}
           </span>
         )}
@@ -85,16 +85,16 @@ export function PlayerChaptersCarousel({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-xs font-mono text-zinc-500">
-                    Chapter {ch.index}
+                  <div className="flex h-full w-full items-center justify-center text-xs text-zinc-400">
+                    No Thumbnail
                   </div>
                 )}
                 <div className="absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-transparent" />
-                <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
+                <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs tabular-nums text-zinc-100">
                   {formatTime(ch.start_seconds)}
                 </span>
                 {isCurrent && (
-                  <span className="absolute top-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black">
+                  <span className="absolute top-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-black">
                     Current
                   </span>
                 )}

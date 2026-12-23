@@ -120,7 +120,7 @@ export function initNavigationTracking() {
 }
 
 function getActiveDialog(): HTMLElement | null {
-  const dialog = document.querySelector('[role="dialog"], [data-slot="dialog-content"]')
+  const dialog = document.querySelector('[data-slot="select-content"][data-open], [role="dialog"], [data-slot="dialog-content"]')
   if (dialog && dialog instanceof HTMLElement) {
     const rect = dialog.getBoundingClientRect()
     if (rect.width > 0 && rect.height > 0) {

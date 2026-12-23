@@ -2,6 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Film, Heart, InfoIcon, PlayIcon, PlusIcon, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '#components/ui/select'
 import { MediaInfoTagList } from '#components/mao/media-info-tag'
 import { MovieReactionPicker } from '#components/mao/movie-reaction-picker'
 import { FocusContext, SpatialNavigation, setFocus, useFocusable } from '#lib/spatial-navigation'
@@ -131,6 +138,137 @@ function HeroBackdropImage({
     )
 }
 
+interface VersionSelectControlProps {
+    mediaFiles: Array<{
+        id: number
+        label?: string | null
+        resolution_label?: string | null
+        resolution?: string | null
+        file_name: string
+    }>
+    selectedMediaId?: number
+    onSelectMediaId: (id: number) => void
+    onOpenChange?: (open: boolean) => void
+}
+
+function VersionSelectControl({
+    mediaFiles,
+    selectedMediaId,
+    onSelectMediaId,
+    onOpenChange,
+}: VersionSelectControlProps) {
+    const [open, setOpen] = useState(false)
+    const triggerRef = useRef<HTMLButtonElement>(null)
+
+    useEffect(() => {
+        onOpenChange?.(open)
+        return () => {
+            onOpenChange?.(false)
+        }
+    }, [open, onOpenChange])
+
+    const updateOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+        setOpen(next)
+    }
+
+    useEffect(() => {
+        if (!open) return
+        const closeAndRefocus = () => {
+            updateOpen(false)
+            setFocus('TITLE_ACTION_VERSION')
+            triggerRef.current?.focus({ preventScroll: true })
+        }
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'Back' || e.keyCode === 461) {
+                e.preventDefault()
+                e.stopPropagation()
+                closeAndRefocus()
+            }
+        }
+        window.addEventListener('keydown', handleKeyDown, true)
+        window.addEventListener('mao:close-dialog', closeAndRefocus)
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown, true)
+            window.removeEventListener('mao:close-dialog', closeAndRefocus)
+        }
+    }, [open])
+
+    const { ref, focused } = useFocusable<HTMLDivElement>({
+        focusKey: 'TITLE_ACTION_VERSION',
+        onEnterPress: () => {
+            updateOpen((prev) => !prev)
+        },
+        onFocus: () => {
+            triggerRef.current?.focus({ preventScroll: true })
+        },
+        onBlur: () => {
+            updateOpen(false)
+        },
+    })
+
+    const formatVersionLabel = (f: VersionSelectControlProps['mediaFiles'][number]) =>
+        f.label
+            ? `${f.label} (${f.resolution_label || f.resolution || 'Original'})`
+            : `${f.resolution_label || f.resolution || 'Original'} - ${f.file_name}`
+
+    const selectedMediaFile = mediaFiles.find((f) => f.id === selectedMediaId) ?? mediaFiles[0]
+    const selectedVersionLabel = selectedMediaFile ? formatVersionLabel(selectedMediaFile) : 'Select version'
+
+    return (
+        <div
+            ref={ref}
+            tabIndex={-1}
+            onBlur={(e) => {
+                const next = e.relatedTarget as Node | null
+                const popup = document.querySelector('[data-slot="select-content"]')
+                if (!e.currentTarget.contains(next) && (!popup || !popup.contains(next))) {
+                    updateOpen(false)
+                }
+            }}
+            className={cn(
+                'rounded-full transition-all',
+                focused && 'ring-2 ring-white scale-105'
+            )}
+        >
+            <Select
+                open={open}
+                onOpenChange={updateOpen}
+                value={selectedMediaId !== undefined ? String(selectedMediaId) : undefined}
+                onValueChange={(val) => {
+                    if (val) onSelectMediaId(Number(val))
+                    updateOpen(false)
+                }}
+            >
+                <SelectTrigger
+                    ref={triggerRef}
+                    aria-label="Select version"
+                    className="h-14! max-w-64 rounded-full! border border-border bg-muted/70 px-6 text-base font-semibold text-foreground hover:bg-muted dark:border-foreground/30 dark:bg-muted dark:hover:bg-muted/80"
+                >
+                    <SelectValue placeholder="Select version">
+                        {selectedVersionLabel}
+                    </SelectValue>
+                </SelectTrigger>
+                <SelectContent
+                    align="start"
+                    alignItemWithTrigger={false}
+                    sideOffset={8}
+                    className="min-w-72 rounded-2xl border border-white/15 bg-zinc-950/95 p-1.5 text-white shadow-2xl backdrop-blur-xl"
+                >
+                    {mediaFiles.map((f) => (
+                        <SelectItem
+                            key={f.id}
+                            value={String(f.id)}
+                            className="cursor-pointer rounded-xl px-3.5 py-2.5 pr-9 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/10 focus:bg-white/15 focus:text-white data-highlighted:bg-white/15 data-highlighted:text-white data-[selected]:font-semibold data-[selected]:text-white"
+                        >
+                            {formatVersionLabel(f)}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
+    )
+}
+
 export type TitleHeroMovie = GetMovieByIdStatus200 | MovieSummary
 
 export interface TitleHeroSectionProps {
@@ -144,10 +282,11 @@ export interface TitleHeroSectionProps {
     scrollY?: MotionValue<number>
     showActions?: boolean
     focusPlayOnMount?: boolean
-    onPlay?: () => void
-    onRestart?: () => void
+    onPlay?: (mediaId?: number) => void
+    onRestart?: (mediaId?: number) => void
     onPlus?: () => void
     onInfo?: () => void
+    onSubDialogOpenChange?: (open: boolean) => void
     className?: string
     children?: ReactNode
 }
@@ -167,6 +306,7 @@ export function TitleHeroSection({
     onRestart,
     onPlus,
     onInfo,
+    onSubDialogOpenChange,
     className,
     children,
 }: TitleHeroSectionProps) {
@@ -182,7 +322,12 @@ export function TitleHeroSection({
     })
 
     const [reactionOpen, setReactionOpen] = useState(false)
+    const [versionSelectOpen, setVersionSelectOpen] = useState(false)
     const reactionContainerRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        onSubDialogOpenChange?.(reactionOpen || versionSelectOpen)
+    }, [reactionOpen, versionSelectOpen, onSubDialogOpenChange])
     const { ref: reactionPopoverRef, focusKey: reactionPopoverFocusKey } = useFocusable({
         focusKey: 'TITLE_REACTION_POPOVER_CONTAINER',
         focusable: reactionOpen,
@@ -209,11 +354,17 @@ export function TitleHeroSection({
                 setFocus('TITLE_ACTION_REACTION')
             }
         }
+        const handleCloseDialog = () => {
+            setReactionOpen(false)
+            setFocus('TITLE_ACTION_REACTION')
+        }
         window.addEventListener('pointerdown', handlePointerDown)
         window.addEventListener('keydown', handleKeyDown, true)
+        window.addEventListener('mao:close-dialog', handleCloseDialog)
         return () => {
             window.removeEventListener('pointerdown', handlePointerDown)
             window.removeEventListener('keydown', handleKeyDown, true)
+            window.removeEventListener('mao:close-dialog', handleCloseDialog)
         }
     }, [reactionOpen])
 
@@ -277,6 +428,33 @@ export function TitleHeroSection({
     }, [isProgressLoading, backdropSlideDirection])
 
     const hasSavedProgress = Boolean(progress && !progress.completed && progress.position_seconds > 0)
+    const mediaFiles = hasFullDetails ? (movie.media_files ?? []) : []
+    const [selectedMediaId, setSelectedMediaId] = useState<number | undefined>(() =>
+        progress?.media_file_id && mediaFiles.some((f) => f.id === progress.media_file_id)
+            ? progress.media_file_id
+            : mediaFiles[0]?.id
+    )
+
+    useEffect(() => {
+        if (mediaFiles.length === 0) {
+            setSelectedMediaId(undefined)
+            return
+        }
+        setSelectedMediaId((prev) => {
+            if (prev !== undefined && mediaFiles.some((f) => f.id === prev)) {
+                return prev
+            }
+            if (progress?.media_file_id && mediaFiles.some((f) => f.id === progress.media_file_id)) {
+                return progress.media_file_id
+            }
+            return mediaFiles[0]?.id
+        })
+    }, [movie.id, mediaFiles, progress?.media_file_id])
+
+    useEffect(() => {
+        if (backdropSlideDirection !== undefined) return
+        void SpatialNavigation.updateAllLayouts()
+    }, [isProgressLoading, backdropSlideDirection, mediaFiles.length, hasSavedProgress])
 
     const y = useTransform(scrollY, [0, 500], [0, 200])
     const scale = useTransform(scrollY, [0, 500], [1, 1.18])
@@ -410,7 +588,7 @@ export function TitleHeroSection({
                                     <div className="flex min-h-6 items-center justify-center gap-2 text-foreground">
                                         {certification && (
                                             <>
-                                                <span className="text-sm px-2 py-px bg-muted border border-foreground text-foreground rounded-sm font-semibold">
+                                                <span className="rounded-sm border border-foreground/70 px-2 py-px text-sm font-semibold text-foreground">
                                                     {certification}
                                                 </span>
                                                 {' • '}
@@ -432,6 +610,58 @@ export function TitleHeroSection({
                                     <div className="flex min-h-6 flex-wrap items-center justify-center gap-3">
                                         <MediaInfoTagList tags={tags} />
                                     </div>
+                                    {tagline && (
+                                        <p className="max-w-full pt-1 text-center leading-8 italic text-foreground">
+                                            {tagline}
+                                        </p>
+                                    )}
+                                </div>
+                            </motion.div>
+
+                            <motion.div
+                                key={`details-${movie.id}`}
+                                layout={isFromOverlay && backdropSlideDirection === undefined ? 'y' : undefined}
+                                layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${fromTrigger}-${movie.id}-details` : undefined}
+                                initial={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 0, y: 16 } : undefined}
+                                animate={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 1, y: 0 } : undefined}
+                                transition={{ duration: 0.25, ease: 'easeOut' }}
+                                className="flex w-full flex-col items-center gap-4"
+                            >
+                                <div
+                                    className={cn(
+                                        'flex w-full gap-10',
+                                        directors.length > 0 || (cast || []).length > 0
+                                            ? 'max-w-6xl justify-between'
+                                            : 'max-w-2xl justify-center'
+                                    )}
+                                >
+                                    <div className="flex flex-1 max-w-2xl flex-col items-center justify-center gap-5">
+                                        <p className="line-clamp-4 min-h-16 max-w-full leading-8 text-foreground">
+                                            {movie.overview}
+                                        </p>
+                                    </div>
+                                    {(directors.length > 0 || (cast || []).length > 0) && (
+                                        <div className="flex max-w-xl min-h-12 flex-col justify-center gap-2 self-center">
+                                            {directors.length > 0 && (
+                                                <div>
+                                                    <span className="text-zinc-300">Directed by </span>
+                                                    {directors
+                                                        .slice(0, Math.min(3, directors.length))
+                                                        .map((d) => d.name)
+                                                        .join(' • ')}
+                                                </div>
+                                            )}
+                                            {(cast || []).length > 0 && (
+                                                <div>
+                                                    <span className="text-zinc-300">Starring </span>
+                                                    {(cast || [])
+                                                        .slice(0, Math.min(3, (cast || []).length))
+                                                        .map((d) => d.name)
+                                                        .join(', ')}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             </motion.div>
 
@@ -450,44 +680,62 @@ export function TitleHeroSection({
                                             ease: 'easeOut',
                                         }}
                                         className={cn(
-                                            'w-full flex items-center justify-center gap-4 pt-4',
-                                            '*:cursor-pointer [&>button]:hover:scale-105',
+                                            'w-full flex items-center justify-center pt-4',
                                             '*:scroll-my-4'
                                         )}
                                     >
+                                        <div
+                                            className={cn(
+                                                'flex w-full flex-wrap items-center justify-between gap-4',
+                                                directors.length > 0 || (cast || []).length > 0 ? 'max-w-6xl' : 'max-w-2xl'
+                                            )}
+                                        >
                                     {isProgressLoading ? (
                                         <>
-                                            <div className="h-14 w-36 animate-pulse rounded-md bg-white/15" />
-                                            <div className="size-14 animate-pulse rounded-md bg-white/15" />
-                                            <div className="size-14 animate-pulse rounded-md bg-white/15" />
+                                            <div className="h-14 w-36 animate-pulse rounded-full bg-white/15" />
+                                            <div className="flex items-center gap-4">
+                                                <div className="size-14 animate-pulse rounded-full bg-white/15" />
+                                                <div className="size-14 animate-pulse rounded-full bg-white/15" />
+                                            </div>
                                         </>
                                     ) : (
                                         <>
-                                            <FocusingButton
-                                                focusKey="TITLE_ACTION_PLAY"
-                                                focusOnMount={focusPlayOnMount}
-                                                onArrowPress={undefined}
-                                                onClick={onPlay}
-                                                size="lg"
-                                                blockScrollPosition="end"
-                                            >
-                                                <PlayIcon className="fill-current" />{' '}
-                                                {hasSavedProgress ? 'Continue Watching' :
-                                                    (progress?.completed ? 'Watch Again' : 'Play')}
-                                            </FocusingButton>
-                                            {
-                                                hasSavedProgress &&
+                                            <div className="flex flex-wrap items-center justify-center gap-4 *:cursor-pointer [&>button]:hover:scale-105">
                                                 <FocusingButton
-                                                    size="lg"
-                                                    variant="outline"
-                                                    focusKey="TITLE_ACTION_RESTART"
+                                                    focusKey="TITLE_ACTION_PLAY"
+                                                    focusOnMount={focusPlayOnMount}
                                                     onArrowPress={undefined}
-                                                    onClick={onRestart}
+                                                    onClick={() => onPlay?.(selectedMediaId)}
+                                                    size="lg"
                                                     blockScrollPosition="end"
                                                 >
-                                                    <RotateCcw className="h-5 w-5" /> Watch from Beginning
+                                                    <PlayIcon className="fill-current" />{' '}
+                                                    {hasSavedProgress ? 'Continue Watching' :
+                                                        (progress?.completed ? 'Watch Again' : 'Play')}
                                                 </FocusingButton>
-                                            }
+                                                {!hasSavedProgress && mediaFiles.length > 1 && (
+                                                    <VersionSelectControl
+                                                        mediaFiles={mediaFiles}
+                                                        selectedMediaId={selectedMediaId}
+                                                        onSelectMediaId={setSelectedMediaId}
+                                                        onOpenChange={setVersionSelectOpen}
+                                                    />
+                                                )}
+                                                {
+                                                    hasSavedProgress &&
+                                                    <FocusingButton
+                                                        size="lg"
+                                                        variant="outline"
+                                                        focusKey="TITLE_ACTION_RESTART"
+                                                        onArrowPress={undefined}
+                                                        onClick={() => onRestart?.(selectedMediaId)}
+                                                        blockScrollPosition="end"
+                                                    >
+                                                        <RotateCcw className="h-5 w-5" /> Watch from Beginning
+                                                    </FocusingButton>
+                                                }
+                                            </div>
+                                            <div className="flex items-center justify-center gap-4 *:cursor-pointer [&>button]:hover:scale-105">
                                             <FocusingButton
                                                 focusKey="TITLE_ACTION_PLUS"
                                                 onArrowPress={undefined}
@@ -499,16 +747,6 @@ export function TitleHeroSection({
                                                 blockScrollPosition="end"
                                             >
                                                 {inWatchlist ? <Check className="text-emerald-400" /> : <PlusIcon />}
-                                            </FocusingButton>
-                                            <FocusingButton
-                                                focusKey="TITLE_ACTION_INFO"
-                                                onArrowPress={undefined}
-                                                size="icon-lg"
-                                                variant="outline"
-                                                onClick={onInfo}
-                                                blockScrollPosition="end"
-                                            >
-                                                <InfoIcon />
                                             </FocusingButton>
                                             {hasFullDetails && (
                                                 <div ref={reactionContainerRef} className="relative">
@@ -560,55 +798,24 @@ export function TitleHeroSection({
                                                     </AnimatePresence>
                                                 </div>
                                             )}
+                                            <FocusingButton
+                                                focusKey="TITLE_ACTION_INFO"
+                                                onArrowPress={undefined}
+                                                size="icon-lg"
+                                                variant="outline"
+                                                aria-label="Title info"
+                                                onClick={onInfo}
+                                                blockScrollPosition="end"
+                                            >
+                                                <InfoIcon />
+                                            </FocusingButton>
+                                            </div>
                                         </>
                                     )}
+                                        </div>
                                     </motion.div>
                                 </FocusContext.Provider>
                             )}
-
-                            <motion.div
-                                key={`details-${movie.id}`}
-                                layout={isFromOverlay && backdropSlideDirection === undefined ? 'y' : undefined}
-                                layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${fromTrigger}-${movie.id}-details` : undefined}
-                                initial={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 0, y: 16 } : undefined}
-                                animate={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 1, y: 0 } : undefined}
-                                transition={{ duration: 0.25, ease: 'easeOut' }}
-                                className="flex w-full flex-col items-center gap-4"
-                            >
-                                {tagline && (
-                                    <p className="max-w-full leading-8 italic text-foreground">
-                                        {tagline}
-                                    </p>
-                                )}
-
-                                <div className="flex w-full *:max-w-2xl gap-10 justify-center">
-                                    <div className="flex flex-col items-center justify-center gap-5">
-                                        <p className="line-clamp-4 min-h-16 max-w-full leading-8 text-foreground">
-                                            {movie.overview}
-                                        </p>
-                                    </div>
-                                    <div className="col-start-3 flex min-h-12 flex-col justify-center gap-2 self-center">
-                                        {directors.length > 0 && (
-                                            <div>
-                                                <span className="opacity-50">Directed by </span>
-                                                {directors
-                                                    .slice(0, Math.min(3, directors.length))
-                                                    .map((d) => d.name)
-                                                    .join(' • ')}
-                                            </div>
-                                        )}
-                                        {(cast || []).length > 0 && (
-                                            <div>
-                                                <span className="opacity-50">Starring </span>
-                                                {(cast || [])
-                                                    .slice(0, Math.min(3, (cast || []).length))
-                                                    .map((d) => d.name)
-                                                    .join(', ')}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            </motion.div>
 
                             </motion.div>
                         )}

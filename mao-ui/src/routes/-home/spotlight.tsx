@@ -177,7 +177,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             <div className="flex flex-wrap items-center gap-2.5 text-base font-medium text-zinc-200">
                                 {year && <span className="text-zinc-300">{year}</span>}
                                 {activeMovie.certification && (
-                                    <span className="rounded border border-white/40 px-1.5 py-0.5 text-sm font-semibold leading-none text-white/90">
+                                    <span className="rounded-sm border border-foreground/70 px-2 py-px text-sm font-semibold text-foreground">
                                         {activeMovie.certification}
                                     </span>
                                 )}

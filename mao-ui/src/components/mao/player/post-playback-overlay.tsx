@@ -4,7 +4,7 @@ import { motion } from 'motion/react'
 import { cn } from 'cn'
 import { FocusingButton } from '#components/focus-btn'
 import { MovieReactionPicker } from '#components/mao/movie-reaction-picker'
-import { FocusContext, setFocus, useFocusable } from '#lib/spatial-navigation'
+import { FocusContext, useFocusable } from '#lib/spatial-navigation'
 import { getCachedImageUrl } from '#lib/image-cache'
 import { useGetSimilarMovies } from '../../../api/generated/hooks/useGetSimilarMovies'
 import { useGetRecommendedMovies } from '../../../api/generated/hooks/useGetRecommendedMovies'
@@ -117,7 +117,7 @@ function MiniPlayerFocusTarget({
                     focused ? 'opacity-100' : 'opacity-0'
                 )}
             >
-                Watch Credits
+                Return to Player
             </span>
         </button>
     )
@@ -146,10 +146,6 @@ export function PostPlaybackOverlay({
         if (!open) return
         setCountdown(10)
         setTimerStopped(false)
-        const raf = window.requestAnimationFrame(() => {
-            setFocus('POST_PLAY_BACK_TO_TITLE')
-        })
-        return () => window.cancelAnimationFrame(raf)
     }, [open, movieId])
 
     const stopTimer = useCallback(() => {

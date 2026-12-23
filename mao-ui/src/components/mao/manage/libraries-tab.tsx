@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AlertCircle, CheckCircle2, Film, Folder, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { Button } from '#components/ui/button'
+import { ConfirmDialog } from '#components/mao/confirm-dialog'
 import { MatchMediaDialog } from '#components/mao/manage/match-media-dialog'
 import { Input } from '#components/ui/input'
 import { useCreateLibrary } from '../../../api/generated/hooks/useCreateLibrary'
@@ -60,6 +61,7 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
   const [searchYear, setSearchYear] = useState('')
   const [newLibName, setNewLibName] = useState('')
   const [newLibPath, setNewLibPath] = useState('')
+  const [pendingDeleteLib, setPendingDeleteLib] = useState<{ id: number; name: string } | null>(null)
 
   const handleOpenMatchModal = (file: MediaFileItem) => {
     setMatchingFile(file)
@@ -160,22 +162,23 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
                   <div className="flex items-start justify-between">
                     <div>
                       <h3 className="font-semibold text-zinc-100">{lib.name}</h3>
-                      <p className="mt-1 font-mono text-xs text-zinc-400 break-all">{lib.path}</p>
+                      <p className="mt-1 text-xs text-zinc-400 break-all">{lib.path}</p>
                     </div>
                     <Button
                       size="icon-sm"
                       variant="ghost"
-                      className="cursor-pointer text-zinc-500 hover:text-rose-400"
-                      onClick={() => deleteLibraryMutation.mutate({ path: { id: lib.id } })}
+                      disabled={deleteLibraryMutation.isPending}
+                      className="cursor-pointer text-zinc-400 hover:text-rose-400"
+                      onClick={() => setPendingDeleteLib({ id: lib.id, name: lib.name })}
                       title="Remove library"
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                  <div className="flex items-center justify-between text-xs text-zinc-400">
                     <span className="flex items-center gap-1.5">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                      Live Watcher Active
+                      Watched Folder
                     </span>
                     <span>
                       {lib.last_scanned_at
@@ -195,7 +198,7 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
             </p>
             <form onSubmit={handleCreateLibrary} className="mt-4 space-y-3">
               <div>
-                <label className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+                <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
                   Library Name
                 </label>
                 <Input
@@ -208,7 +211,7 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
                 />
               </div>
               <div>
-                <label className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+                <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
                   Filesystem Path
                 </label>
                 <Input
@@ -216,7 +219,7 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
                   placeholder="/mnt/media/movies"
                   value={newLibPath}
                   onChange={(e) => setNewLibPath(e.target.value)}
-                  className="mt-1 bg-zinc-950 border-zinc-800 font-mono text-xs text-white"
+                  className="mt-1 bg-zinc-950 border-zinc-800 text-xs text-white"
                   required
                 />
               </div>
@@ -247,7 +250,7 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
             <Button
               size="sm"
               variant="ghost"
-              className="cursor-pointer text-zinc-400 hover:text-white"
+              className="cursor-pointer text-zinc-400 hover:bg-white/10! hover:text-white"
               onClick={() => refetchUnmatched()}
             >
               <RefreshCw className="h-4 w-4" />
@@ -276,17 +279,17 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
                         {file.parsed_title || file.file_name}
                       </span>
                       {file.parsed_year && (
-                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
+                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs tabular-nums text-zinc-400">
                           {file.parsed_year}
                         </span>
                       )}
                     </div>
 
-                    <p className="mt-1 font-mono text-xs text-zinc-500 truncate" title={file.file_path}>
+                    <p className="mt-1 text-xs text-zinc-400 truncate" title={file.file_path}>
                       {file.file_path}
                     </p>
 
-                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-mono text-zinc-400">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs tabular-nums text-zinc-400">
                       <span className="rounded bg-zinc-800/80 px-2 py-0.5 border border-zinc-700/50">
                         {formatBytes(file.file_size)}
                       </span>
@@ -338,6 +341,21 @@ export function LibrariesTab({ scanStatus, onScanTriggered }: LibrariesTabProps)
           }}
         />
       )}
+      <ConfirmDialog
+        open={pendingDeleteLib !== null}
+        onOpenChange={(o) => !o && setPendingDeleteLib(null)}
+        title="Remove Library"
+        description={`Remove watched library "${pendingDeleteLib?.name}"? Files on disk will not be deleted.`}
+        confirmLabel="Remove"
+        isPending={deleteLibraryMutation.isPending}
+        onConfirm={() => {
+          if (!pendingDeleteLib) return
+          deleteLibraryMutation.mutate(
+            { path: { id: pendingDeleteLib.id } },
+            { onSuccess: () => setPendingDeleteLib(null) }
+          )
+        }}
+      />
     </>
   )
 }

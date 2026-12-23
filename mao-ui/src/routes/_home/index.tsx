@@ -196,7 +196,7 @@ function RouteComponent() {
             {isReady && featuredMovies.length > 0 ? (
               <HeroSpotlight movies={featuredMovies} />
             ) : !isInitialLoading && !hasAnyMovies ? (
-              <div className="mb-10 pt-24 max-w-2xl min-h-[45vh] flex flex-col justify-end px-20">
+              <div className="mb-10 pt-24 max-w-2xl min-h-[45vh] flex flex-col justify-end px-8 lg:px-16">
                 <h1 className="text-4xl font-bold md:text-5xl">Your Library is Empty</h1>
                 <p className="mt-3 text-zinc-400">
                   Get started by adding some media folders.
@@ -208,7 +208,7 @@ function RouteComponent() {
 
             {/* Error State */}
             {isHomeError && (
-              <div className="my-4 mx-20 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
+              <div className="my-4 mx-8 lg:mx-16 rounded-xl border border-rose-900/50 bg-rose-950/20 p-4 text-center text-sm text-rose-300">
                 Failed to load movies from backend cache.{' '}
                 {(homeError as any)?.data?.error || homeError?.message}
               </div>
@@ -216,9 +216,12 @@ function RouteComponent() {
 
             {/* Curated Sections Container with Pre-allocated Space */}
             <div
-              className="relative z-10 min-w-0 min-h-[2200px]"
+              className={cn(
+                "relative z-10 min-w-0",
+                !isReady && !isHomeError && "min-h-[2200px]"
+              )}
               style={{
-                containIntrinsicSize: '1px 2200px',
+                containIntrinsicSize: !isReady && !isHomeError ? '1px 2200px' : undefined,
                 contentVisibility: isReady ? 'visible' : 'auto',
               }}
             >

@@ -222,6 +222,8 @@ function SearchPage() {
             if (direction === 'down') {
                 if (suggestions.length > 0 && doesFocusableExist('SEARCH_SUGGESTION_0')) {
                     setFocus('SEARCH_SUGGESTION_0')
+                } else if (hasResults && doesFocusableExist('SEARCH_RESULTS')) {
+                    setFocus('SEARCH_RESULTS')
                 }
                 return false
             }
@@ -421,6 +423,8 @@ function SearchPage() {
                                     if (direction === 'down') {
                                         if (suggestions.length > 0 && doesFocusableExist('SEARCH_SUGGESTION_0')) {
                                             setFocus('SEARCH_SUGGESTION_0')
+                                        } else if (hasResults && doesFocusableExist('SEARCH_RESULTS')) {
+                                            setFocus('SEARCH_RESULTS')
                                         }
                                         return false
                                     }
@@ -453,6 +457,8 @@ function SearchPage() {
                                     if (direction === 'down') {
                                         if (suggestions.length > 0 && doesFocusableExist('SEARCH_SUGGESTION_0')) {
                                             setFocus('SEARCH_SUGGESTION_0')
+                                        } else if (hasResults && doesFocusableExist('SEARCH_RESULTS')) {
+                                            setFocus('SEARCH_RESULTS')
                                         }
                                         return false
                                     }

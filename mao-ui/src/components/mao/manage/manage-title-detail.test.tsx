@@ -164,8 +164,11 @@ describe('ManageTitleDetail', () => {
     })
 
     // Unlink & Relink TMDB + mutation onSuccess callbacks
-    fireEvent.click(screen.getByRole('button', { name: /unlink/i }))
-    expect(unmatchMutate).toHaveBeenCalledWith({ path: { id: 7 } })
+    fireEvent.click(screen.getByRole('button', { name: /^unlink$/i }))
+    const unlinkButtons = screen.getAllByRole('button', { name: /^unlink$/i })
+    fireEvent.click(unlinkButtons[unlinkButtons.length - 1])
+    expect(unmatchMutate).toHaveBeenCalledWith({ path: { id: 7 } }, expect.any(Object))
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
     unmatchOpts?.mutation?.onSuccess?.()
     syncOpts?.mutation?.onSuccess?.()
     redetectOpts?.mutation?.onSuccess?.()
