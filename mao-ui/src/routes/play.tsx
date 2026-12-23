@@ -1652,7 +1652,7 @@ function RouteComponent() {
         className={cn(
           'transition-all duration-300 ease-out',
           showPostPlayback && !hasVideoEnded
-            ? 'fixed top-6 right-8 z-[60] aspect-video w-72 cursor-pointer rounded-xl border border-white/20 bg-black object-contain shadow-2xl sm:w-96'
+            ? 'fixed top-6 right-8 z-60 aspect-video w-72 cursor-pointer rounded-xl border border-white/20 bg-black object-contain shadow-2xl sm:w-96'
             : 'h-full w-full object-contain'
         )}
         autoPlay

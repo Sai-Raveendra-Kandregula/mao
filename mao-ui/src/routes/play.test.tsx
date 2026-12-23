@@ -1,0 +1,320 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vite-plus/test'
+
+const navigateMock = vi.fn()
+const createPlaybackSessionMock = vi.fn()
+
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    createFileRoute: () => (opts: any) => {
+      const r: any = {
+        ...opts,
+        options: opts,
+        useSearch: () => ({ title_id: 42 }),
+        update: () => r,
+      }
+      return r
+    },
+    useNavigate: () => navigateMock,
+  }
+})
+
+const focusableHandlers = new Map<string, any>()
+vi.mock('#lib/spatial-navigation', () => ({
+  useFocusable: (opts: any) => {
+    if (opts?.focusKey) focusableHandlers.set(opts.focusKey, opts)
+    return { ref: { current: null }, focused: false, focusKey: opts?.focusKey || 'MOCK' }
+  },
+  FocusContext: { Provider: ({ children }: any) => children },
+  setFocus: vi.fn(),
+  doesFocusableExist: () => true,
+  getCurrentFocusKey: () => null,
+  markNavigatingBack: vi.fn(),
+  canGoBackInApp: () => false,
+}))
+
+vi.mock('../context/header', () => ({
+  useHeaderContext: () => ({ setType: vi.fn() }),
+}))
+
+vi.mock('../context/auth', () => ({
+  useAuth: () => ({
+    token: 'tok',
+    activeProfile: { id: 1, subtitle_preferences: {} },
+  }),
+}))
+
+vi.mock('../api/generated/hooks/useGetMovieById', () => ({
+  useGetMovieById: () => ({
+    data: {
+      id: 42,
+      title: 'Interstellar',
+      runtime: 169,
+      media_files: [
+        {
+          id: 7,
+          duration_seconds: 10140,
+          video_codec: [{ id: 1, codec: 'HEVC', resolution: '4K' }],
+          audio_codec: [
+            { id: 2, codec: 'EAC3', channels: '5.1', language: 'en' },
+            { id: 3, codec: 'AAC', channels: '2.0', language: 'ja' },
+          ],
+          subtitle_tracks: [{ id: 3, language: 'en', format: 'srt' }],
+          chapters: [{ index: 1, title: 'Opening', start_seconds: 0, end_seconds: 300 }],
+        },
+        {
+          id: 8,
+          duration_seconds: 10140,
+          video_codec: [{ id: 1, codec: 'H264', resolution: '1080p' }],
+          audio_codec: [{ id: 2, codec: 'AAC', channels: '2.0', language: 'en' }],
+          subtitle_tracks: [],
+          chapters: [],
+        },
+      ],
+    },
+  }),
+}))
+
+vi.mock('../api/generated/hooks/useUpdateWatchProgress', () => ({
+  useUpdateWatchProgress: () => ({ mutate: vi.fn() }),
+}))
+
+vi.mock('../api/generated/hooks/useGetMediaFileCredits', () => ({
+  useGetMediaFileCredits: () => ({
+    data: {
+      credits_start_seconds: 9000,
+      credits_end_seconds: 9600,
+    },
+  }),
+}))
+
+vi.mock('../api/generated/clients/createPlaybackSession', () => ({
+  createPlaybackSession: (...args: any[]) => createPlaybackSessionMock(...args),
+}))
+
+vi.mock('../hooks/player/use-hls-player', () => ({
+  useHlsPlayer: vi.fn(),
+}))
+
+vi.mock('#components/mao/subtitle-overlay', () => ({
+  SubtitleOverlay: () => null,
+}))
+
+vi.mock('#components/mao/player/post-playback-overlay', () => ({
+  PostPlaybackOverlay: ({ open, onExpandVideo, onExitToTitle }: any) =>
+    open ? (
+      <div data-testid="post-playback">
+        <button type="button" onClick={onExpandVideo}>Expand</button>
+        <button type="button" onClick={onExitToTitle}>ExitTitle</button>
+      </div>
+    ) : null,
+}))
+
+vi.mock('#components/mao/player/credits-prompt', () => ({
+  CreditsPrompt: ({ open, onOpenRecommendations, onWatchCredits }: any) =>
+    open ? (
+      <div data-testid="credits-prompt">
+        <button type="button" onClick={onOpenRecommendations}>SkipCredits</button>
+        <button type="button" onClick={onWatchCredits}>WatchCredits</button>
+      </div>
+    ) : null,
+}))
+
+vi.mock('#components/mao/player/player-controls-overlay', () => ({
+  PlayerControlsOverlay: ({
+    title,
+    onBack,
+    onTogglePlay,
+    onToggleMute,
+    onToggleFullscreen,
+    onSeekTo,
+    onOpenChaptersCarousel,
+    onCloseChaptersCarousel,
+    onSelectAudio,
+    onSelectSubtitle,
+    onSelectMediaFile,
+  }: any) => (
+    <div data-testid="player-overlay">
+      <span>{title}</span>
+      <button type="button" onClick={onBack}>OverlayBack</button>
+      <button type="button" onClick={onTogglePlay}>OverlayPlay</button>
+      <button type="button" onClick={onToggleMute}>OverlayMute</button>
+      <button type="button" onClick={onToggleFullscreen}>OverlayFS</button>
+      <button type="button" onClick={() => onSeekTo(600)}>OverlaySeek</button>
+      <button type="button" onClick={onOpenChaptersCarousel}>OverlayChaptersOpen</button>
+      <button type="button" onClick={() => onCloseChaptersCarousel(true)}>OverlayChaptersClose</button>
+      <button type="button" onClick={() => onSelectAudio(3)}>OverlayAudio</button>
+      <button type="button" onClick={() => onSelectSubtitle(3)}>OverlaySub</button>
+      <button type="button" onClick={() => onSelectMediaFile(8)}>OverlayVersion</button>
+    </div>
+  ),
+}))
+
+import { Route } from './play'
+
+describe('PlayPage', () => {
+  it('starts playback session on mount and renders video + controls overlay', async () => {
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    expect(PlayPage).toBeTypeOf('function')
+
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 's-1',
+          stream_url: '/api/media/7/stream',
+          media_file_id: 7,
+          start_seconds: 0,
+          duration_seconds: 10140,
+        }),
+    })
+
+    const qc = new QueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => {
+      expect(createPlaybackSessionMock).toHaveBeenCalled()
+    })
+    expect(screen.getByTestId('player-overlay')).toHaveTextContent('Interstellar')
+
+    const video = document.querySelector('video')!
+    expect(video).toBeInTheDocument()
+    video.play = vi.fn().mockResolvedValue(undefined)
+    video.pause = vi.fn()
+    Object.defineProperty(video, 'duration', { value: 10140, configurable: true })
+    Object.defineProperty(video, 'currentTime', { value: 50, writable: true, configurable: true })
+    Object.defineProperty(video, 'buffered', {
+      value: { length: 1, start: () => 0, end: () => 100 },
+      configurable: true,
+    })
+
+    // Provide resolved session for subsequent seek / audio / version switches
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 's-2',
+          stream_url: '/api/hls/s-2/master.m3u8',
+          media_file_id: 7,
+          start_seconds: 600,
+          duration_seconds: 10140,
+        }),
+    })
+
+    video.dispatchEvent(new Event('loadedmetadata'))
+    video.dispatchEvent(new Event('durationchange'))
+    video.dispatchEvent(new Event('canplay'))
+    video.dispatchEvent(new Event('play'))
+    video.dispatchEvent(new Event('playing'))
+    video.dispatchEvent(new Event('timeupdate'))
+    video.dispatchEvent(new Event('seeked'))
+    video.dispatchEvent(new Event('pause'))
+    video.dispatchEvent(new Event('waiting'))
+    video.dispatchEvent(new Event('ended'))
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', keyCode: 39, bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', keyCode: 37, bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaPlayPause', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaFastForward', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaRewind', bubbles: true }))
+    document.dispatchEvent(new Event('fullscreenchange'))
+    window.dispatchEvent(new Event('beforeunload'))
+    window.dispatchEvent(new CustomEvent('mao:player-back'))
+
+    // Trigger credits prompt at 9050s and post-playback overlay
+    Object.defineProperty(video, 'currentTime', { value: 9050, writable: true, configurable: true })
+    video.dispatchEvent(new Event('timeupdate'))
+    if (screen.queryByTestId('credits-prompt')) {
+      screen.getByText('WatchCredits').click()
+      screen.queryByText('SkipCredits')?.click()
+    }
+    if (screen.queryByTestId('post-playback')) {
+      screen.getByText('Expand').click()
+      screen.getByText('ExitTitle').click()
+    }
+
+    // Trigger spatial navigation handlers for all PLAYER_* focus keys
+    for (const key of [
+      'PLAYER_PLAY_PAUSE',
+      'PLAYER_BACK',
+      'PLAYER_MUTE',
+      'PLAYER_VERSION',
+      'PLAYER_AUDIO',
+      'PLAYER_SUBTITLES',
+      'PLAYER_CHAPTERS',
+      'PLAYER_FULLSCREEN',
+    ]) {
+      const h = focusableHandlers.get(key)
+      h?.onFocus?.()
+      h?.onArrowPress?.('up')
+      h?.onArrowPress?.('down')
+      h?.onArrowPress?.('left')
+      h?.onArrowPress?.('right')
+      if (key !== 'PLAYER_BACK') {
+        h?.onEnterPress?.()
+      }
+    }
+
+    // Exercise player control callbacks
+    screen.getByText('OverlayPlay').click()
+    screen.getByText('OverlayMute').click()
+    screen.getByText('OverlayFS').click()
+    screen.getByText('OverlaySeek').click()
+    screen.getByText('OverlayChaptersOpen').click()
+    screen.getByText('OverlayChaptersClose').click()
+    screen.getByText('OverlaySub').click()
+    await screen.getByText('OverlayAudio').click()
+    await waitFor(() => {
+      expect(
+        createPlaybackSessionMock.mock.calls.some((c) => JSON.stringify(c).includes('"audio_track_id":3'))
+      ).toBe(true)
+    })
+
+    await screen.getByText('OverlayVersion').click()
+    await waitFor(() => {
+      expect(
+        createPlaybackSessionMock.mock.calls.some((c) => JSON.stringify(c).includes('"media_file_id":8'))
+      ).toBe(true)
+    })
+
+    screen.getByText('OverlayBack').click()
+    expect(navigateMock).toHaveBeenCalled()
+  })
+
+  it('shows ErrorScreen when playback session creation fails', async () => {
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    createPlaybackSessionMock.mockReturnValueOnce({
+      unwrap: () => Promise.reject(new Error('No media found')),
+    })
+
+    const qc = new QueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('No media found')).toBeInTheDocument()
+    })
+
+    // Click Retry and Go Back on ErrorScreen
+    createPlaybackSessionMock.mockReturnValueOnce({
+      unwrap: () => Promise.reject(new Error('Still failing')),
+    })
+    screen.getByRole('button', { name: /retry/i }).click()
+    screen.getByRole('button', { name: /go back/i }).click()
+  })
+})

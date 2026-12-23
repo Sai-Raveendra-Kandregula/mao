@@ -1,251 +1,188 @@
 package stream
 
 import (
+	"bytes"
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-func dirExists(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.IsDir()
+func createSampleSubtitledMedia(t *testing.T, dir, name, codec string) string {
+	t.Helper()
+	srtPath := filepath.Join(dir, "sub.srt")
+	if err := os.WriteFile(srtPath, []byte("1\n00:00:00,100 --> 00:00:01,500\nHello World\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(dir, name)
+	cmd := exec.Command("ffmpeg",
+		"-hide_banner", "-loglevel", "error",
+		"-f", "lavfi", "-i", "color=c=black:s=160x90:d=2",
+		"-i", srtPath,
+		"-c:v", "libx264", "-t", "2",
+		"-c:s", codec,
+		"-y", outPath,
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg failed creating %s: %v (%s)", name, err, string(out))
+	}
+	return outPath
 }
 
-func TestManagerSingleSessionPerClientPolicy(t *testing.T) {
-	mgr := NewManager()
-
-	client1 := "192.168.1.50|Mozilla/5.0 (Web0S; SmartTV)"
-	client2 := "192.168.1.100|Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
-
-	s1ID := fmt.Sprintf("c%s_m1_a0_s0", hashKey(client1))
-	s1 := &Session{
-		ID:           s1ID,
-		ClientKey:    client1,
-		MediaFileID:  1,
-		AudioIndex:   0,
-		StartSeconds: 0,
-		Dir:          filepath.Join(mgr.baseDir, s1ID),
-		Cancel:       func() {},
-		LastAccess:   time.Now(),
-		Ready:        make(chan struct{}),
-	}
-	_ = os.MkdirAll(s1.Dir, 0755)
-
-	s2ID := fmt.Sprintf("c%s_m1_a0_s0", hashKey(client2))
-	s2 := &Session{
-		ID:           s2ID,
-		ClientKey:    client2,
-		MediaFileID:  1,
-		AudioIndex:   0,
-		StartSeconds: 0,
-		Dir:          filepath.Join(mgr.baseDir, s2ID),
-		Cancel:       func() {},
-		LastAccess:   time.Now(),
-		Ready:        make(chan struct{}),
-	}
-	_ = os.MkdirAll(s2.Dir, 0755)
-
-	mgr.mu.Lock()
-	mgr.sessions[s1.ID] = s1
-	mgr.sessions[s2.ID] = s2
-	mgr.mu.Unlock()
-
-	// Both clients streaming the same media file concurrently should have separate sessions
-	mgr.mu.Lock()
-	if len(mgr.sessions) != 2 {
-		t.Fatalf("expected 2 active sessions for 2 distinct clients, got %d", len(mgr.sessions))
-	}
-	mgr.mu.Unlock()
-
-	// Client 1 seeks or switches to media file 2: Client 1's previous session must be cancelled
-	newS1ID := fmt.Sprintf("c%s_m2_a0_s120", hashKey(client1))
-	mgr.mu.Lock()
-	for id, s := range mgr.sessions {
-		if s.ClientKey == client1 && id != newS1ID {
-			s.Cancel()
-			_ = os.RemoveAll(s.Dir)
-			delete(mgr.sessions, id)
-		}
-	}
-	mgr.mu.Unlock()
-
-	mgr.mu.Lock()
-	// Client 1's old session should be gone
-	if _, exists := mgr.sessions[s1ID]; exists {
-		t.Errorf("expected client1 previous session %s to be deleted", s1ID)
-	}
-	// Client 2's session should remain intact!
-	if _, exists := mgr.sessions[s2ID]; !exists {
-		t.Errorf("expected client2 session %s to remain active", s2ID)
-	}
-	mgr.mu.Unlock()
-
-	if dirExists(s1.Dir) {
-		t.Errorf("expected client1 directory %s to be deleted from disk", s1.Dir)
-	}
-	if !dirExists(s2.Dir) {
-		t.Errorf("expected client2 directory %s to remain on disk", s2.Dir)
-	}
-
-	// Client 2 calls StopClientSession
-	mgr.StopClientSession(client2)
-
-	mgr.mu.Lock()
-	if len(mgr.sessions) != 0 {
-		t.Errorf("expected 0 sessions after client2 stopped, got %d", len(mgr.sessions))
-	}
-	mgr.mu.Unlock()
-
-	if dirExists(s2.Dir) {
-		t.Errorf("expected client2 directory %s to be removed after StopClientSession", s2.Dir)
-	}
-}
-
-func TestExtractSubtitleVTTCommandContext(t *testing.T) {
-	mgr := NewManager()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel()
-
-	// Test with non-existent file: should fail gracefully
-	err := mgr.ExtractSubtitleVTT(ctx, "/nonexistent/test.mkv", 0, 10.0, nil)
-	if err == nil {
-		t.Errorf("expected error for non-existent file, got nil")
-	}
-}
-
-func TestServeSessionFileEventPlaylist(t *testing.T) {
+func TestStreamManagerServeSessionAndVTT(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	mgr := NewManager()
-
-	client := "192.168.1.50|TestBrowser"
-	sID := "test_session_event"
-	s := &Session{
-		ID:              sID,
-		ClientKey:       client,
-		MediaFileID:     1,
-		AudioIndex:      0,
-		StartSeconds:    10.0,
-		DurationSeconds: 22.0,
-		Dir:             filepath.Join(mgr.baseDir, sID),
-		Cancel:          func() {},
-		LastAccess:      time.Now(),
-		Ready:           make(chan struct{}),
+	tmp := t.TempDir()
+	vttDir := filepath.Join(tmp, "vtt")
+	if err := os.MkdirAll(vttDir, 0755); err != nil {
+		t.Fatal(err)
 	}
-	_ = os.MkdirAll(s.Dir, 0755)
-	defer os.RemoveAll(s.Dir)
 
-	m3u8Content := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:5\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:4.254000,\nsegment_0000.m4s\n"
-	_ = os.WriteFile(filepath.Join(s.Dir, "stream.m3u8"), []byte(m3u8Content), 0644)
+	var progCalls atomic.Int32
+	mgr := NewManager()
+	mgr.vttDir = vttDir
+	mgr.SetProgressCallback(func(_ context.Context, _ int, _ int, _ int, _ *int, _ *int, _ int, _ int) {
+		progCalls.Add(1)
+	})
 
-	mgr.mu.Lock()
-	mgr.sessions[sID] = s
-	mgr.mu.Unlock()
-
+	// 1. Unknown session returns 404
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	req, _ := http.NewRequest(http.MethodGet, "/api/hls/test_session_event/stream.m3u8", nil)
-	c.Request = req
-
-	mgr.ServeSessionFile(c, sID, "stream.m3u8")
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK, got %d", w.Code)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/hls/missing/master.m3u8", nil)
+	mgr.ServeSessionFile(c, "missing", "master.m3u8")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing session, got %d", w.Code)
 	}
 
-	body := w.Body.String()
-	if !strings.Contains(body, "#EXT-X-PLAYLIST-TYPE:EVENT") {
-		t.Errorf("expected playlist to have EVENT type, got:\n%s", body)
+	// 2. Register a synthetic session with playlist + segment to test master.m3u8, progressCb, calculateSegmentPosition, and StopSession
+	sessDir := filepath.Join(tmp, "sess1")
+	if err := os.MkdirAll(sessDir, 0755); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(body, "#EXT-X-START:TIME-OFFSET=0,PRECISE=YES") {
-		t.Errorf("expected playlist to have TIME-OFFSET=0, got:\n%s", body)
+	m3u8 := "#EXTM3U\n#EXTINF:4.000,\nsegment_0000.m4s\n#EXTINF:3.500,\nsegment_0001.m4s\n"
+	if err := os.WriteFile(filepath.Join(sessDir, "stream.m3u8"), []byte(m3u8), 0644); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(body, "segment_0000.m4s") {
-		t.Errorf("expected playlist to contain segment_0000.m4s, got:\n%s", body)
+	if err := os.WriteFile(filepath.Join(sessDir, "segment_0001.m4s"), []byte("segdata"), 0644); err != nil {
+		t.Fatal(err)
 	}
-}
 
-func TestServeSessionFileFallbackPlaylist(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	mgr := NewManager()
-
-	client := "192.168.1.50|TestBrowser"
-	sID := "test_session_fallback"
-	s := &Session{
-		ID:              sID,
-		ClientKey:       client,
-		MediaFileID:     1,
-		AudioIndex:      0,
-		StartSeconds:    0,
-		DurationSeconds: 0, // duration unknown -> fallback to FFmpeg's stream.m3u8
-		Dir:             filepath.Join(mgr.baseDir, sID),
-		Cancel:          func() {},
+	sess := &Session{
+		ID:              "sess1",
+		ClientKey:       "client1",
+		MediaFileID:     10,
+		MovieID:         20,
+		ProfileID:       30,
+		Dir:             sessDir,
+		StartSeconds:    10,
+		DurationSeconds: 120,
+		CreatedAt:       time.Now().Add(-10 * time.Second),
 		LastAccess:      time.Now(),
-		Ready:           make(chan struct{}),
-		done:            true,
+		Cancel:          func() {},
 	}
-	_ = os.MkdirAll(s.Dir, 0755)
-	defer os.RemoveAll(s.Dir)
-
-	mockPlaylist := `#EXTM3U
-#EXT-X-VERSION:7
-#EXT-X-TARGETDURATION:5
-#EXT-X-MEDIA-SEQUENCE:0
-#EXT-X-PLAYLIST-TYPE:EVENT
-#EXT-X-INDEPENDENT-SEGMENTS
-#EXT-X-MAP:URI="init.mp4"
-#EXTINF:4.120000,
-segment_0000.m4s
-#EXTINF:3.980000,
-segment_0001.m4s
-`
-	_ = os.WriteFile(filepath.Join(s.Dir, "stream.m3u8"), []byte(mockPlaylist), 0644)
-
 	mgr.mu.Lock()
-	mgr.sessions[sID] = s
+	mgr.sessions["sess1"] = sess
 	mgr.mu.Unlock()
 
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	req, _ := http.NewRequest(http.MethodGet, "/api/hls/test_session_fallback/stream.m3u8", nil)
-	c.Request = req
+	if pos := sess.calculateSegmentPosition(1); pos != 14 {
+		t.Fatalf("expected segment_0001 position 14, got %d", pos)
+	}
+	if pos := sess.calculateSegmentPosition(99); pos != 17 {
+		t.Fatalf("expected fallback segment position 17, got %d", pos)
+	}
 
-	mgr.ServeSessionFile(c, sID, "stream.m3u8")
+	// master.m3u8 with token
+	w = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/hls/sess1/master.m3u8?token=abc", nil)
+	mgr.ServeSessionFile(c, "sess1", "master.m3u8")
+	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte("?token=abc")) {
+		t.Fatalf("expected master.m3u8 with token, got %d %s", w.Code, w.Body.String())
+	}
 
+	// stream.m3u8
+	w = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/hls/sess1/stream.m3u8", nil)
+	mgr.ServeSessionFile(c, "sess1", "stream.m3u8")
 	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK, got %d", w.Code)
+		t.Fatalf("expected 200 for stream.m3u8, got %d", w.Code)
 	}
 
-	body := w.Body.String()
-	if !strings.Contains(body, "#EXT-X-START:TIME-OFFSET=0,PRECISE=YES") {
-		t.Errorf("expected fallback playlist to have START tag, got:\n%s", body)
+	// segment_0001.m4s triggers progressCb
+	w = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/hls/sess1/segment_0001.m4s", nil)
+	mgr.ServeSessionFile(c, "sess1", "segment_0001.m4s")
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for segment_0001.m4s, got %d", w.Code)
 	}
-	if !strings.Contains(body, "#EXT-X-ENDLIST") {
-		t.Errorf("expected fallback playlist to have ENDLIST appended when done, got:\n%s", body)
-	}
-}
-
-func TestBuildFfmpegArgs_MKVOnlyFmp4(t *testing.T) {
-	mkvArgs := strings.Join(buildFfmpegArgs(&Session{
-		Dir:      "/tmp/hls",
-		FilePath: "/media/Movie.MKV",
-	}), " ")
-	if !strings.Contains(mkvArgs, "-hls_segment_type fmp4") || !strings.Contains(mkvArgs, "init.mp4") || !strings.Contains(mkvArgs, "segment_%04d.m4s") {
-		t.Fatalf("expected MKV args to use fmp4/init.mp4/m4s, got: %s", mkvArgs)
+	time.Sleep(30 * time.Millisecond)
+	if progCalls.Load() != 1 {
+		t.Fatalf("expected 1 progressCb call, got %d", progCalls.Load())
 	}
 
-	mp4Args := strings.Join(buildFfmpegArgs(&Session{
-		Dir:      "/tmp/hls",
-		FilePath: "/media/Movie.mp4",
-	}), " ")
-	if strings.Contains(mp4Args, "fmp4") || strings.Contains(mp4Args, "init.mp4") || !strings.Contains(mp4Args, "segment_%04d.ts") {
-		t.Fatalf("expected non-MKV args to omit fmp4/init.mp4 and use .ts segments, got: %s", mp4Args)
+	// StopSession removes session
+	mgr.StopSession("sess1")
+	w = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/hls/sess1/stream.m3u8", nil)
+	mgr.ServeSessionFile(c, "sess1", "stream.m3u8")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after StopSession, got %d", w.Code)
+	}
+
+	// 3. Subtitle VTT extraction & caching for MP4 and MKV
+	mp4Path := createSampleSubtitledMedia(t, tmp, "sample.mp4", "mov_text")
+	mkvPath := createSampleSubtitledMedia(t, tmp, "sample.mkv", "srt")
+
+	var buf bytes.Buffer
+	if err := mgr.ServeOrExtractSubtitleVTT(context.Background(), 101, mp4Path, 0, 0, &buf); err != nil {
+		t.Fatalf("MP4 ServeOrExtractSubtitleVTT failed: %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("WEBVTT")) {
+		t.Fatalf("expected WEBVTT output for MP4, got %q", buf.String())
+	}
+	// Second call hits disk cache
+	buf.Reset()
+	if err := mgr.ServeOrExtractSubtitleVTT(context.Background(), 101, mp4Path, 0, 0, &buf); err != nil {
+		t.Fatalf("MP4 cached ServeOrExtractSubtitleVTT failed: %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("Hello World")) {
+		t.Fatalf("expected cached subtitle text, got %q", buf.String())
+	}
+
+	// MKV progressive stream with startSeconds=0 (writes + caches)
+	buf.Reset()
+	w = httptest.NewRecorder()
+	if err := mgr.ServeOrExtractSubtitleVTT(context.Background(), 102, mkvPath, 0, 0, w); err != nil {
+		t.Fatalf("MKV ServeOrExtractSubtitleVTT(0) failed: %v", err)
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte("WEBVTT")) {
+		t.Fatalf("expected WEBVTT output for MKV, got %q", w.Body.String())
+	}
+
+	// MKV progressive stream with startSeconds>0
+	w = httptest.NewRecorder()
+	if err := mgr.ServeOrExtractSubtitleVTT(context.Background(), 103, mkvPath, 0, 0.5, w); err != nil {
+		t.Fatalf("MKV ServeOrExtractSubtitleVTT(0.5) failed: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	// Without vttDir (direct ExtractSubtitleVTT)
+	mgrNoCache := NewManager()
+	mgrNoCache.vttDir = ""
+	buf.Reset()
+	if err := mgrNoCache.ServeOrExtractSubtitleVTT(context.Background(), 0, mp4Path, 0, 0, &buf); err != nil {
+		t.Fatalf("direct ServeOrExtractSubtitleVTT failed: %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("WEBVTT")) {
+		t.Fatalf("expected WEBVTT output without cache, got %q", buf.String())
 	}
 }

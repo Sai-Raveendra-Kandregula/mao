@@ -29,6 +29,17 @@ func NewClient() (*Client, error) {
 	}, nil
 }
 
+// NewClientWithHTTPClient creates a TMDB client with a custom HTTP client (primarily for testing).
+func NewClientWithHTTPClient(token string, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 30 * time.Second}
+	}
+	return &Client{
+		token:      token,
+		httpClient: httpClient,
+	}
+}
+
 type ReleaseDateItem struct {
 	Certification string `json:"certification"`
 	ReleaseDate   string `json:"release_date"`

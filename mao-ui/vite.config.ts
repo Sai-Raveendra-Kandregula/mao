@@ -6,13 +6,14 @@ import { defineConfig, lazyPlugins, type PluginOption } from "vite-plus";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: lazyPlugins(() => [
-    tanstackRouter({
-      target: 'react',
-      autoCodeSplitting: true,
-    }) as PluginOption,
+    !process.env.VITEST &&
+      (tanstackRouter({
+        target: 'react',
+        autoCodeSplitting: true,
+      }) as PluginOption),
     tailwindcss(),
     react(),
-  ]),
+  ].filter(Boolean)),
   build: {
     rolldownOptions: {
       output: {
@@ -43,6 +44,25 @@ export default defineConfig({
     },
   },
   fmt: {},
+  test: {
+    environment: "happy-dom",
+    setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "src/api/generated/**",
+        "src/routeTree.gen.ts",
+        "src/components/ui/**",
+        "src/test/**",
+        "src/types/**",
+        "src/main.tsx",
+        "src/**/*.test.{ts,tsx}",
+        "src/**/*.d.ts",
+      ],
+    },
+  },
   lint: {
     plugins: ["react", "typescript", "oxc"],
     rules: {

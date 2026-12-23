@@ -163,3 +163,58 @@ func TestResolveTranscodePlanVideoFallbackAndArgs(t *testing.T) {
 		t.Fatalf("expected aresample=async=1 for audio transcode: %v", args2)
 	}
 }
+
+func TestTranscodeCodecHelpersAndProfileKey(t *testing.T) {
+	p := TranscodePlan{
+		VideoCopy:        false,
+		TargetVideoCodec: "h264",
+		AudioCopy:        false,
+		TargetAudioCodec: "aac",
+		TargetAudioCh:    2,
+	}
+	if key := p.ProfileKey(); key != "vh264_aaac_ch2" {
+		t.Fatalf("unexpected ProfileKey: %q", key)
+	}
+
+	for _, tc := range []struct{ in, want string }{
+		{"H.265", "hevc"},
+		{"HEVC", "hevc"},
+		{"VP9", "vp9"},
+		{"AV1", "av1"},
+		{"AVC", "h264"},
+	} {
+		if got := NormalizeVideoCodec(tc.in); got != tc.want {
+			t.Fatalf("NormalizeVideoCodec(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	for _, tc := range []struct{ in, want string }{
+		{"E-AC-3", "eac3"},
+		{"AC-3", "ac3"},
+		{"TrueHD", "truehd"},
+		{"DTS-HD MA", "dts"},
+		{"Opus", "opus"},
+		{"FLAC", "flac"},
+		{"MPEG Audio", "mp3"},
+	} {
+		if got := NormalizeAudioCodec(tc.in); got != tc.want {
+			t.Fatalf("NormalizeAudioCodec(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	caps := &Capabilities{
+		VideoCodecs:        []string{"h264", "hevc"},
+		AudioCodecs:        []string{"aac", "eac3"},
+		AudioChannelCodecs: map[string]int{"eac3": 6},
+		MaxAudioChannels:   6,
+	}
+	if got := maxChannelsForCodec(caps, "eac3"); got != 6 {
+		t.Fatalf("expected 6 channels for eac3, got %d", got)
+	}
+	if got := maxChannelsForCodec(caps, "aac"); got != 6 {
+		t.Fatalf("expected fallback MaxAudioChannels 6 for aac, got %d", got)
+	}
+	if got := maxChannelsForCodec(nil, "aac"); got != 6 {
+		t.Fatalf("expected 6 for nil caps, got %d", got)
+	}
+}
