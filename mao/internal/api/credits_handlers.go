@@ -229,7 +229,7 @@ func (s *Server) UpdateMediaFileCredits(c *gin.Context, id int) {
 		segType = string(*req.SegmentType)
 	}
 
-	if req.CreditsStartSeconds == nil {
+	if req.CreditsStartSeconds == nil && req.CreditsEndSeconds == nil {
 		source := "manual"
 		if segType == "credits" {
 			source = "none"
@@ -260,22 +260,30 @@ func (s *Server) UpdateMediaFileCredits(c *gin.Context, id int) {
 		return
 	}
 
-	start64 := float64(*req.CreditsStartSeconds)
-	if start64 < 0 {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "credits_start_seconds must be non-negative"})
-		return
+	var start64 *float64
+	if req.CreditsStartSeconds != nil {
+		v := float64(*req.CreditsStartSeconds)
+		if v < 0 {
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "credits_start_seconds must be non-negative"})
+			return
+		}
+		start64 = &v
 	}
 	var end64 *float64
 	if req.CreditsEndSeconds != nil {
 		v := float64(*req.CreditsEndSeconds)
-		if v <= start64 {
+		if v <= 0 {
+			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "credits_end_seconds must be positive"})
+			return
+		}
+		if start64 != nil && v <= *start64 {
 			c.JSON(http.StatusBadRequest, ErrorResponse{Error: "credits_end_seconds must be greater than credits_start_seconds"})
 			return
 		}
 		end64 = &v
 	}
 
-	if err := s.db.SaveMediaFileSegment(c.Request.Context(), id, segType, &start64, end64, "manual"); err != nil {
+	if err := s.db.SaveMediaFileSegment(c.Request.Context(), id, segType, start64, end64, "manual"); err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save segment timestamps", Details: ptr(err.Error())})
 		return
 	}

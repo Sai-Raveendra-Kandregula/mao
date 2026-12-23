@@ -159,18 +159,25 @@ function MediaFileMetadataCard({
 
     const handleSaveCredits = () => {
         const segType = editingSegmentType ?? 'credits'
-        const startSec = parseTimestampInput(startInput)
-        if (startSec === null) {
-            setCreditsError('Enter a valid start time (e.g. 2:38:05 or seconds)')
-            return
+        let startSec: number | null = null
+        if (startInput.trim() !== '') {
+            startSec = parseTimestampInput(startInput)
+            if (startSec === null) {
+                setCreditsError('Enter a valid start time (e.g. 0:00:30 or seconds)')
+                return
+            }
         }
         let endSec: number | null = null
         if (endInput.trim() !== '') {
             endSec = parseTimestampInput(endInput)
-            if (endSec === null || endSec <= startSec) {
+            if (endSec === null || endSec <= 0 || (startSec !== null && endSec <= startSec)) {
                 setCreditsError('End time must be greater than start time')
                 return
             }
+        }
+        if (startSec === null && endSec === null) {
+            setCreditsError('Enter a start time, end time, or both')
+            return
         }
         updateCreditsMutation.mutate({
             path: { id: mf.id },
@@ -396,7 +403,7 @@ function MediaFileMetadataCard({
                                     className="h-7 gap-1.5 px-2.5 text-xs"
                                 >
                                     <Pencil className="size-3" />
-                                    Edit
+                                    Edit Credits
                                 </Button>
                             </>
                         )}
@@ -410,20 +417,24 @@ function MediaFileMetadataCard({
                         </p>
                         <div className="grid gap-2 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <label className="text-xs text-zinc-400">Start (HH:MM:SS or sec)</label>
+                                <label className="text-xs text-zinc-400">
+                                    Start {editingSegmentType === 'intro' ? '(optional, blank = start)' : '(HH:MM:SS or sec)'}
+                                </label>
                                 <Input
                                     value={startInput}
                                     onChange={(e) => setStartInput(e.target.value)}
-                                    placeholder={editingSegmentType === 'intro' ? 'e.g. 0:00:30' : 'e.g. 2:38:05'}
+                                    placeholder={editingSegmentType === 'intro' ? 'blank or e.g. 0:00:30' : 'e.g. 2:38:05'}
                                     className="h-8 text-xs tabular-nums"
                                 />
                             </div>
                             <div className="space-y-1">
-                                <label className="text-xs text-zinc-400">End (optional)</label>
+                                <label className="text-xs text-zinc-400">
+                                    End (optional{editingSegmentType === 'credits' ? ', blank = end' : ''})
+                                </label>
                                 <Input
                                     value={endInput}
                                     onChange={(e) => setEndInput(e.target.value)}
-                                    placeholder={editingSegmentType === 'intro' ? 'e.g. 0:02:00' : 'e.g. 2:44:00'}
+                                    placeholder={editingSegmentType === 'intro' ? 'e.g. 0:01:30' : 'e.g. 2:44:00'}
                                     className="h-8 text-xs tabular-nums"
                                 />
                             </div>
