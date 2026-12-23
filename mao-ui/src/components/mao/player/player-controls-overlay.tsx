@@ -1,4 +1,4 @@
-import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from 'react'
+import type { Dispatch, MutableRefObject, ReactNode, RefObject, SetStateAction } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeft, Loader2, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '#components/ui/button'
@@ -23,6 +23,7 @@ export interface StreamTag {
 
 export interface PlayerControlsOverlayProps {
   showOverlay: boolean
+  middleContent?: ReactNode
   playerFocusKey: string
   playerFocusRef: RefObject<any>
   containerRef: RefObject<HTMLDivElement | null>
@@ -112,6 +113,7 @@ export interface PlayerControlsOverlayProps {
 
 export function PlayerControlsOverlay({
   showOverlay,
+  middleContent,
   playerFocusKey,
   playerFocusRef,
   containerRef,
@@ -193,17 +195,21 @@ export function PlayerControlsOverlay({
   onSelectMediaFile,
 }: PlayerControlsOverlayProps) {
   return (
-    <AnimatePresence>
-      {showOverlay && (
-        <motion.div
-          className="fixed inset-0 z-30 pointer-events-none"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-        >
-          <FocusContext.Provider value={playerFocusKey}>
-            <div ref={playerFocusRef} className="contents">
-              <div className="fixed w-full h-[35vh] top-0 bg-linear-to-b from-black/80 to-transparent py-10 px-16 pointer-events-auto">
+    <div className="fixed inset-0 z-30 grid grid-rows-[auto_1fr_auto] gap-8 pointer-events-none">
+      <FocusContext.Provider value={playerFocusKey}>
+        <div ref={playerFocusRef} className="contents">
+          {/* Top Row: Back button & metadata */}
+          <div
+            aria-hidden={!showOverlay}
+            className={cn(
+              'grid transition-[grid-template-rows,opacity,transform] duration-200 ease-out',
+              showOverlay
+                ? 'grid-rows-[1fr] opacity-100 translate-y-0 pointer-events-auto'
+                : 'grid-rows-[0fr] opacity-0 -translate-y-4 pointer-events-none'
+            )}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <div className="w-full bg-linear-to-b from-black/80 via-black/45 to-transparent py-10 px-16">
                 <div className="flex items-center justify-between gap-6">
                   <div className="flex items-center justify-start gap-4">
                     {!isWebOS() && (
@@ -270,14 +276,32 @@ export function PlayerControlsOverlay({
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
 
+          {/* Middle Row: Staging ground for user-selected subtitles and skip prompts */}
+          <div className="relative min-h-0 pointer-events-none">
+            {middleContent}
+          </div>
+
+          {/* Bottom Row: Player controls */}
+          <div
+            aria-hidden={!showOverlay}
+            className={cn(
+              'grid transition-[grid-template-rows,opacity,transform] duration-200 ease-out',
+              showOverlay
+                ? 'grid-rows-[1fr] opacity-100 translate-y-0 pointer-events-auto'
+                : 'grid-rows-[0fr] opacity-0 translate-y-4 pointer-events-none'
+            )}
+          >
+            <div className={cn('min-h-0', !showOverlay && 'overflow-hidden')}>
               <div
                 className={cn(
-                  'fixed w-full bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent grid grid-rows-[1fr_auto] pointer-events-auto transition-[height] duration-200',
-                  chaptersCarouselOpen ? 'h-auto max-h-[65vh]' : 'h-[35vh]'
+                  'w-full bg-linear-to-t from-black/90 via-black/60 to-transparent grid grid-rows-[1fr_auto]',
+                  chaptersCarouselOpen ? 'max-h-[65vh]' : ''
                 )}
               >
-                <div className="row-start-2 py-10 px-16 grid grid-rows-[1fr_auto] gap-6">
+                <div className="row-start-2 pt-0 pb-10 px-16 grid grid-rows-[1fr_auto] gap-6">
                   {chaptersCarouselOpen && chapters.length > 0 && (
                     <PlayerChaptersCarousel
                       chapters={chapters}
@@ -311,6 +335,11 @@ export function PlayerControlsOverlay({
                         step={10}
                         value={[isSeeking ? seekValue : currentMovieTime]}
                         max={effectiveDuration > 0 ? effectiveDuration : 100}
+                        onFocusCapture={(e) => {
+                          if (e.target instanceof HTMLElement) {
+                            e.target.blur()
+                          }
+                        }}
                         thumbContent={
                           isSeeking ? (
                             <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex flex-col items-center pointer-events-none select-none z-30">
@@ -545,9 +574,9 @@ export function PlayerControlsOverlay({
                 </div>
               </div>
             </div>
-          </FocusContext.Provider>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          </div>
+        </div>
+      </FocusContext.Provider>
+    </div>
   )
 }

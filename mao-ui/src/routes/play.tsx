@@ -377,19 +377,25 @@ function RouteComponent() {
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
 
-  const inIntroStretch = Boolean(
+  const canShowSkipPrompt = Boolean(
+    playbackSession &&
     !showPostPlayback &&
-    !introDismissed &&
     !playbackError &&
+    !isBuffering &&
+    !isSeeking
+  )
+
+  const inIntroStretch = Boolean(
+    canShowSkipPrompt &&
+    !introDismissed &&
     introSegment != null &&
     currentMovieTime >= (introSegment.start_seconds ?? 0) &&
     (introSegment.end_seconds == null || currentMovieTime < introSegment.end_seconds)
   )
 
   const inCreditsStretch = Boolean(
-    !showPostPlayback &&
+    canShowSkipPrompt &&
     !creditsDismissed &&
-    !playbackError &&
     creditsStartSeconds != null &&
     currentMovieTime >= creditsStartSeconds &&
     (creditsEndSeconds == null || currentMovieTime < creditsEndSeconds)
@@ -1850,30 +1856,17 @@ function RouteComponent() {
       />
 
       {!showPostPlayback && (
-        <>
-          <SubtitleOverlay
-            videoRef={videoRef}
-            mediaFileId={activeMediaFile?.id}
-            subtitleTrackId={activeForcedSubtitle?.id}
-            subtitleLabel={activeForcedSubtitle ? formatSubtitleTrackLabel(activeForcedSubtitle) : undefined}
-            subtitleLang={activeForcedSubtitle?.language || 'en'}
-            actualStreamStartTime={streamStartTime}
-            isDirectStream={isDirectStream}
-            controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
-            isForced={true}
-          />
-
-          <SubtitleOverlay
-            videoRef={videoRef}
-            mediaFileId={activeMediaFile?.id}
-            subtitleTrackId={selectedSubtitle?.id}
-            subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
-            subtitleLang={selectedSubtitle?.language || 'en'}
-            actualStreamStartTime={streamStartTime}
-            isDirectStream={isDirectStream}
-            controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
-          />
-        </>
+        <SubtitleOverlay
+          videoRef={videoRef}
+          mediaFileId={activeMediaFile?.id}
+          subtitleTrackId={activeForcedSubtitle?.id}
+          subtitleLabel={activeForcedSubtitle ? formatSubtitleTrackLabel(activeForcedSubtitle) : undefined}
+          subtitleLang={activeForcedSubtitle?.language || 'en'}
+          actualStreamStartTime={streamStartTime}
+          isDirectStream={isDirectStream}
+          controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
+          isForced={true}
+        />
       )}
 
       {/* Center Buffering Indicator: shown when there is no playback and waiting on data */}
@@ -1893,6 +1886,46 @@ function RouteComponent() {
 
       <PlayerControlsOverlay
         showOverlay={showOverlay}
+        middleContent={
+          <>
+            {!showPostPlayback && (
+              <SubtitleOverlay
+                videoRef={videoRef}
+                mediaFileId={activeMediaFile?.id}
+                subtitleTrackId={selectedSubtitle?.id}
+                subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
+                subtitleLang={selectedSubtitle?.language || 'en'}
+                actualStreamStartTime={streamStartTime}
+                isDirectStream={isDirectStream}
+                inStagingContainer={true}
+              />
+            )}
+            <CreditsPrompt
+              open={inSkipPrompt}
+              mode={activeSkipMode ?? 'credits'}
+              inStagingContainer={true}
+              onOpenRecommendations={() => {
+                if (activeSkipMode === 'intro') {
+                  if (introSegment?.end_seconds != null) {
+                    seekTo(introSegment.end_seconds)
+                  } else {
+                    openRecommendationsFromCredits()
+                  }
+                  setIntroDismissed(true)
+                  return
+                }
+                openRecommendationsFromCredits()
+              }}
+              onWatchCredits={() => {
+                if (activeSkipMode === 'intro') {
+                  setIntroDismissed(true)
+                  return
+                }
+                setCreditsDismissed(true)
+              }}
+            />
+          </>
+        }
         playerFocusKey={playerFocusKey}
         playerFocusRef={playerFocusRef}
         containerRef={containerRef}
@@ -1986,31 +2019,6 @@ function RouteComponent() {
           onBack={handleBack}
         />
       )}
-
-      <CreditsPrompt
-        open={inSkipPrompt}
-        mode={activeSkipMode ?? 'credits'}
-        controlsVisible={showOverlay || !isPlaying || isSeeking || chaptersCarouselOpen}
-        onOpenRecommendations={() => {
-          if (activeSkipMode === 'intro') {
-            if (introSegment?.end_seconds != null) {
-              seekTo(introSegment.end_seconds)
-            } else {
-              openRecommendationsFromCredits()
-            }
-            setIntroDismissed(true)
-            return
-          }
-          openRecommendationsFromCredits()
-        }}
-        onWatchCredits={() => {
-          if (activeSkipMode === 'intro') {
-            setIntroDismissed(true)
-            return
-          }
-          setCreditsDismissed(true)
-        }}
-      />
 
       <PostPlaybackOverlay
         open={showPostPlayback}

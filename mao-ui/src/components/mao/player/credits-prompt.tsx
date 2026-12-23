@@ -8,6 +8,7 @@ export interface CreditsPromptProps {
     open: boolean
     mode?: 'intro' | 'credits'
     controlsVisible?: boolean
+    inStagingContainer?: boolean
     onOpenRecommendations: () => void
     onWatchCredits: () => void
 }
@@ -16,6 +17,7 @@ export function CreditsPrompt({
     open,
     mode = 'credits',
     controlsVisible = false,
+    inStagingContainer = false,
     onOpenRecommendations,
     onWatchCredits,
 }: CreditsPromptProps) {
@@ -79,8 +81,13 @@ export function CreditsPrompt({
                         transition={{ duration: 0.2, ease: 'easeOut' }}
                         onPointerMove={stopTimer}
                         className={cn(
-                            'fixed right-8 z-40 flex items-center gap-3 transition-[bottom] duration-200 ease-out sm:right-12',
-                            controlsVisible ? 'bottom-44 sm:bottom-48' : 'bottom-24 sm:bottom-28'
+                            'pointer-events-auto z-40 flex items-center gap-3',
+                            inStagingContainer
+                                ? 'absolute right-8 bottom-0 sm:right-12'
+                                : cn(
+                                      'fixed right-8 transition-[bottom] duration-200 ease-out sm:right-12',
+                                      controlsVisible ? 'bottom-44 sm:bottom-48' : 'bottom-24 sm:bottom-28'
+                                  )
                         )}
                     >
                         <FocusingButton

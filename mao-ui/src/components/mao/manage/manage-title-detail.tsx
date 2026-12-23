@@ -650,7 +650,7 @@ export function ManageTitleDetail({
             ) : (
                 <div className="space-y-6 pb-8">
                     <div className="flex flex-col gap-6 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-5 sm:flex-row">
-                        <div className="aspect-[2/3] w-36 shrink-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
+                        <div className="aspect-2/3 w-36 shrink-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
                             {posterSrc ? (
                                 <img src={posterSrc} alt={movie.title} className="h-full w-full object-cover" />
                             ) : (

@@ -20,6 +20,7 @@ export interface SubtitleOverlayProps {
   subtitleOffset?: number
   controlsVisible?: boolean
   isForced?: boolean
+  inStagingContainer?: boolean
 }
 
 function SubtitleOverlayBase({
@@ -33,6 +34,7 @@ function SubtitleOverlayBase({
   subtitleOffset = 0,
   controlsVisible = false,
   isForced = false,
+  inStagingContainer = false,
 }: SubtitleOverlayProps) {
   const [streamedCues, setStreamedCues] = useState<SubtitleCue[] | null>(null)
   const [activeCues, setActiveCues] = useState<SubtitleCue[]>([])
@@ -313,12 +315,17 @@ function SubtitleOverlayBase({
     <div
       aria-live="off"
       className={cn(
-        'pointer-events-none absolute inset-x-0 z-35 flex flex-col items-center gap-2 px-6 transition-[bottom] duration-200 ease-out',
-        controlsVisible
-          ? 'bottom-40 sm:bottom-44'
-          : isForced
-            ? 'bottom-24 sm:bottom-28'
-            : 'bottom-10 sm:bottom-14'
+        'pointer-events-none absolute inset-x-0 z-35 flex flex-col items-center gap-2 px-6',
+        inStagingContainer
+          ? 'bottom-0'
+          : cn(
+              'transition-[bottom] duration-200 ease-out',
+              controlsVisible
+                ? 'bottom-40 sm:bottom-44'
+                : isForced
+                  ? 'bottom-24 sm:bottom-28'
+                  : 'bottom-10 sm:bottom-14'
+            )
       )}
     >
       {renderedCues}
