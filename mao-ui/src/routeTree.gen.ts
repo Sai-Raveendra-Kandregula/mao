@@ -9,16 +9,18 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as HomeRouteImport } from './routes/_home'
+import { Route as HomeRouteRouteImport } from './routes/_home/route'
 import { Route as PlayRouteImport } from './routes/play'
 import { Route as HomeIndexRouteImport } from './routes/_home/index'
+import { Route as HomeAllCollectionsRouteImport } from './routes/_home/all-collections'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthSetupRouteImport } from './routes/auth/setup'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
 import { Route as SearchIndexRouteImport } from './routes/search/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
+import { Route as HomeAllCollectionsCollectionIdRouteImport } from './routes/_home/all-collections/collection-$id'
 
-const HomeRoute = HomeRouteImport.update({
+const HomeRouteRoute = HomeRouteRouteImport.update({
   id: '/_home',
   getParentRoute: () => rootRouteImport,
 } as any)
@@ -30,7 +32,12 @@ const PlayRoute = PlayRouteImport.update({
 const HomeIndexRoute = HomeIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => HomeRoute,
+  getParentRoute: () => HomeRouteRoute,
+} as any)
+const HomeAllCollectionsRoute = HomeAllCollectionsRouteImport.update({
+  id: '/all-collections',
+  path: '/all-collections',
+  getParentRoute: () => HomeRouteRoute,
 } as any)
 const AuthLoginRoute = AuthLoginRouteImport.update({
   id: '/auth/login',
@@ -57,69 +64,87 @@ const SettingsIndexRoute = SettingsIndexRouteImport.update({
   path: '/settings/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HomeAllCollectionsCollectionIdRoute =
+  HomeAllCollectionsCollectionIdRouteImport.update({
+    id: '/collection-$id',
+    path: '/collection-$id',
+    getParentRoute: () => HomeAllCollectionsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof HomeIndexRoute
   '/play': typeof PlayRoute
+  '/all-collections': typeof HomeAllCollectionsRouteWithChildren
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/profiles/': typeof ProfilesIndexRoute
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/all-collections/collection-$id': typeof HomeAllCollectionsCollectionIdRoute
 }
 export interface FileRoutesByTo {
   '/play': typeof PlayRoute
+  '/all-collections': typeof HomeAllCollectionsRouteWithChildren
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/': typeof HomeIndexRoute
   '/profiles': typeof ProfilesIndexRoute
   '/search': typeof SearchIndexRoute
   '/settings': typeof SettingsIndexRoute
+  '/all-collections/collection-$id': typeof HomeAllCollectionsCollectionIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/_home': typeof HomeRouteWithChildren
+  '/_home': typeof HomeRouteRouteWithChildren
   '/play': typeof PlayRoute
+  '/_home/all-collections': typeof HomeAllCollectionsRouteWithChildren
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/_home/': typeof HomeIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/_home/all-collections/collection-$id': typeof HomeAllCollectionsCollectionIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/play'
+    | '/all-collections'
     | '/auth/login'
     | '/auth/setup'
     | '/profiles/'
     | '/search/'
     | '/settings/'
+    | '/all-collections/collection-$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/play'
+    | '/all-collections'
     | '/auth/login'
     | '/auth/setup'
     | '/'
     | '/profiles'
     | '/search'
     | '/settings'
+    | '/all-collections/collection-$id'
   id:
     | '__root__'
     | '/_home'
     | '/play'
+    | '/_home/all-collections'
     | '/auth/login'
     | '/auth/setup'
     | '/_home/'
     | '/profiles/'
     | '/search/'
     | '/settings/'
+    | '/_home/all-collections/collection-$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  HomeRoute: typeof HomeRouteWithChildren
+  HomeRouteRoute: typeof HomeRouteRouteWithChildren
   PlayRoute: typeof PlayRoute
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSetupRoute: typeof AuthSetupRoute
@@ -134,7 +159,7 @@ declare module '@tanstack/react-router' {
       id: '/_home'
       path: ''
       fullPath: '/'
-      preLoaderRoute: typeof HomeRouteImport
+      preLoaderRoute: typeof HomeRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/play': {
@@ -149,7 +174,14 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof HomeIndexRouteImport
-      parentRoute: typeof HomeRoute
+      parentRoute: typeof HomeRouteRoute
+    }
+    '/_home/all-collections': {
+      id: '/_home/all-collections'
+      path: '/all-collections'
+      fullPath: '/all-collections'
+      preLoaderRoute: typeof HomeAllCollectionsRouteImport
+      parentRoute: typeof HomeRouteRoute
     }
     '/auth/login': {
       id: '/auth/login'
@@ -186,21 +218,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_home/all-collections/collection-$id': {
+      id: '/_home/all-collections/collection-$id'
+      path: '/collection-$id'
+      fullPath: '/all-collections/collection-$id'
+      preLoaderRoute: typeof HomeAllCollectionsCollectionIdRouteImport
+      parentRoute: typeof HomeAllCollectionsRoute
+    }
   }
 }
 
-interface HomeRouteChildren {
+interface HomeAllCollectionsRouteChildren {
+  HomeAllCollectionsCollectionIdRoute: typeof HomeAllCollectionsCollectionIdRoute
+}
+
+const HomeAllCollectionsRouteChildren: HomeAllCollectionsRouteChildren = {
+  HomeAllCollectionsCollectionIdRoute: HomeAllCollectionsCollectionIdRoute,
+}
+
+const HomeAllCollectionsRouteWithChildren =
+  HomeAllCollectionsRoute._addFileChildren(HomeAllCollectionsRouteChildren)
+
+interface HomeRouteRouteChildren {
+  HomeAllCollectionsRoute: typeof HomeAllCollectionsRouteWithChildren
   HomeIndexRoute: typeof HomeIndexRoute
 }
 
-const HomeRouteChildren: HomeRouteChildren = {
+const HomeRouteRouteChildren: HomeRouteRouteChildren = {
+  HomeAllCollectionsRoute: HomeAllCollectionsRouteWithChildren,
   HomeIndexRoute: HomeIndexRoute,
 }
 
-const HomeRouteWithChildren = HomeRoute._addFileChildren(HomeRouteChildren)
+const HomeRouteRouteWithChildren = HomeRouteRoute._addFileChildren(
+  HomeRouteRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
-  HomeRoute: HomeRouteWithChildren,
+  HomeRouteRoute: HomeRouteRouteWithChildren,
   PlayRoute: PlayRoute,
   AuthLoginRoute: AuthLoginRoute,
   AuthSetupRoute: AuthSetupRoute,

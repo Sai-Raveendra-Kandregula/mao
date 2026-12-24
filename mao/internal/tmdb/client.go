@@ -56,25 +56,25 @@ type ReleaseDatesResponse struct {
 }
 
 type RawMovieDetail struct {
-	ID               int                  `json:"id"`
-	Title            string               `json:"title"`
-	OriginalTitle    string               `json:"original_title"`
-	Overview         string               `json:"overview"`
-	ReleaseDate      string               `json:"release_date"`
-	Runtime          int                  `json:"runtime"`
-	Tagline          string               `json:"tagline"`
-	Status           string               `json:"status"`
-	VoteAverage      float64              `json:"vote_average"`
-	VoteCount        int                  `json:"vote_count"`
-	PosterPath          string `json:"poster_path"`
+	ID                  int     `json:"id"`
+	Title               string  `json:"title"`
+	OriginalTitle       string  `json:"original_title"`
+	Overview            string  `json:"overview"`
+	ReleaseDate         string  `json:"release_date"`
+	Runtime             int     `json:"runtime"`
+	Tagline             string  `json:"tagline"`
+	Status              string  `json:"status"`
+	VoteAverage         float64 `json:"vote_average"`
+	VoteCount           int     `json:"vote_count"`
+	PosterPath          string  `json:"poster_path"`
 	BelongsToCollection *struct {
 		ID           int    `json:"id"`
 		Name         string `json:"name"`
 		PosterPath   string `json:"poster_path"`
 		BackdropPath string `json:"backdrop_path"`
 	} `json:"belongs_to_collection"`
-	BackdropPath     string               `json:"backdrop_path"`
-	OriginalLanguage string               `json:"original_language"`
+	BackdropPath     string `json:"backdrop_path"`
+	OriginalLanguage string `json:"original_language"`
 	Genres           []struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
@@ -115,6 +115,7 @@ type RawCreditsResponse struct {
 }
 
 type ImageItem struct {
+	AspectRatio float64 `json:"aspect_ratio"`
 	FilePath    string  `json:"file_path"`
 	Iso6391     *string `json:"iso_639_1"`
 	VoteAverage float64 `json:"vote_average"`
@@ -128,10 +129,11 @@ type RawImagesResponse struct {
 }
 
 type MovieFetchResult struct {
-	Detail   RawMovieDetail
-	Credits  RawCreditsResponse
-	Images   RawImagesResponse
-	LogoPath string
+	Detail         RawMovieDetail
+	Credits        RawCreditsResponse
+	Images         RawImagesResponse
+	LogoPath       string
+	WidePosterPath string
 }
 
 func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFetchResult, error) {
@@ -157,10 +159,11 @@ func (c *Client) FetchMovieComplete(ctx context.Context, movieID int) (*MovieFet
 	}
 
 	return &MovieFetchResult{
-		Detail:   detail,
-		Credits:  credits,
-		Images:   images,
-		LogoPath: selectBestLogo(images, detail.OriginalLanguage),
+		Detail:         detail,
+		Credits:        credits,
+		Images:         images,
+		LogoPath:       selectBestLogo(images, detail.OriginalLanguage),
+		WidePosterPath: selectWidePoster(images, detail.OriginalLanguage),
 	}, nil
 }
 
@@ -188,6 +191,32 @@ func selectBestLogo(images RawImagesResponse, originalLang string) string {
 		return path
 	}
 	return pickLogo("")
+}
+
+func selectWidePoster(images RawImagesResponse, originalLang string) string {
+	pickImg := func(lang string) string {
+		var out string
+		for _, poster := range images.Backdrops {
+			if poster.Iso6391 == nil || !strings.EqualFold(*poster.Iso6391, lang) {
+				continue
+			}
+			if poster.AspectRatio < 1 {
+				continue
+			}
+			if out == "" {
+				out = poster.FilePath
+			}
+		}
+		return out
+	}
+
+	if path := pickImg(originalLang); path != "" {
+		return path
+	}
+	if path := pickImg("en"); path != "" {
+		return path
+	}
+	return ""
 }
 
 // FetchMovieKeywordsAndLanguage fetches only the TMDB keywords and original language for a movie.
@@ -374,10 +403,11 @@ type RawShowDetail struct {
 }
 
 type ShowFetchResult struct {
-	Detail   RawShowDetail
-	Credits  RawCreditsResponse
-	Images   RawImagesResponse
-	LogoPath string
+	Detail         RawShowDetail
+	Credits        RawCreditsResponse
+	Images         RawImagesResponse
+	LogoPath       string
+	WidePosterPath string
 }
 
 type RawEpisodeItem struct {
@@ -457,10 +487,11 @@ func (c *Client) FetchShowComplete(ctx context.Context, showID int) (*ShowFetchR
 	}
 
 	return &ShowFetchResult{
-		Detail:   detail,
-		Credits:  credits,
-		Images:   images,
-		LogoPath: selectBestLogo(images, detail.OriginalLanguage),
+		Detail:         detail,
+		Credits:        credits,
+		Images:         images,
+		LogoPath:       selectBestLogo(images, detail.OriginalLanguage),
+		WidePosterPath: selectWidePoster(images, detail.OriginalLanguage),
 	}, nil
 }
 

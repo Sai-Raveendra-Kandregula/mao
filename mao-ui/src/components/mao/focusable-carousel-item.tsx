@@ -55,6 +55,7 @@ export function FocusableCarouselItem({
         <button
             ref={ref}
             type="button"
+            data-mao-role="focusable-button"
             data-focused={focused ? 'true' : undefined}
             onClick={onEnterPress}
             className={mergedInnerClassName}

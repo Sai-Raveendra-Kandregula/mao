@@ -196,7 +196,6 @@ function ShowHero({
                     size="lg"
                     onFocus={() => {
                       onHeroFocus?.()
-                      // requestAnimationFrame(() => outerScroll?.scrollToTop())
                     }}
                     onArrowPress={handleActionArrow}
                     blockScrollPosition="end"
@@ -221,7 +220,6 @@ function ShowHero({
                     variant="outline"
                     onFocus={() => {
                       onHeroFocus?.()
-                      // requestAnimationFrame(() => outerScroll?.scrollToTop())
                     }}
                     onArrowPress={handleActionArrow}
                     aria-pressed={Boolean(show.in_watchlist)}

@@ -28,6 +28,12 @@ func (s *Server) SyncShow(ctx context.Context, showID int) error {
 			posterURL = u
 		}
 	}
+	widePosterURL := ""
+	if res.WidePosterPath != "" && s.mediaStore != nil {
+		if u, err := s.mediaStore.SaveImage(ctx, "https://image.tmdb.org/t/p/w1280"+res.WidePosterPath, fmt.Sprintf("shows/%d/poster-wide.jpg", showID)); err == nil {
+			widePosterURL = u
+		}
+	}
 	backdropURL := ""
 	if res.Detail.BackdropPath != "" && s.mediaStore != nil {
 		if u, err := s.mediaStore.SaveImage(ctx, "https://image.tmdb.org/t/p/w1280"+res.Detail.BackdropPath, fmt.Sprintf("shows/%d/backdrop.jpg", showID)); err == nil {
@@ -59,9 +65,10 @@ func (s *Server) SyncShow(ctx context.Context, showID int) error {
 			"crew": res.Credits.Crew,
 		},
 		"images": map[string]interface{}{
-			"poster_url":   posterURL,
-			"backdrop_url": backdropURL,
-			"logo_url":     logoURL,
+			"poster_url":       posterURL,
+			"backdrop_url":     backdropURL,
+			"logo_url":         logoURL,
+			"wide_poster_path": widePosterURL,
 		},
 	}
 	raw, err := json.Marshal(payload)

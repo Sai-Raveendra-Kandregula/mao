@@ -2108,6 +2108,10 @@ components:
           type: string
           nullable: true
           example: "/images/550/poster.jpg"
+        wide_poster_url:
+          type: string
+          nullable: true
+          example: "/images/550/poster.jpg"
         poster_thumb_url:
           type: string
           nullable: true

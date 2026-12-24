@@ -32,6 +32,7 @@ export interface MaoCarouselProps {
     align?: "nearest" | "center";
     onArrowPress?: (direction: string) => boolean;
     children: ReactNode;
+    autoSizeChildren ?: boolean
 }
 
 export function MaoCarousel({
@@ -40,6 +41,7 @@ export function MaoCarousel({
     containerClassName,
     edgePadding = 48,
     align = "nearest",
+    autoSizeChildren = true,
     onArrowPress,
     children,
 }: MaoCarouselProps) {
@@ -283,7 +285,7 @@ export function MaoCarousel({
                         }
                     }}
                     className={cn(
-                        "group/carousel relative w-full overflow-clip -mx-10 px-10 py-4",
+                        "group/carousel relative w-full overflow-clip -mx-10 px-10 py-4 contain-layout",
                         windowClassName
                     )}
                 >
@@ -292,7 +294,8 @@ export function MaoCarousel({
                         data-carousel-role="item-container"
                         className={cn(
                             "flex min-w-full w-max flex-nowrap items-stretch gap-6 transform-gpu will-change-transform",
-                            "*:shrink-0 *:w-36 sm:*:w-44 md:*:w-48 lg:*:w-54 2xl:*:w-60",
+                            "*:shrink-0",
+                            autoSizeChildren && "*:w-36 sm:*:w-44 md:*:w-48 lg:*:w-54 2xl:*:w-60",
                             containerClassName
                         )}
                     >

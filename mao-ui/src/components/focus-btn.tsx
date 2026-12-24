@@ -1,28 +1,32 @@
-import { useFocusable, setFocus } from "@noriginmedia/norigin-spatial-navigation"
-import { useEffect, type ComponentPropsWithoutRef } from "react"
+import { useFocusable } from "@noriginmedia/norigin-spatial-navigation"
+import React, { useEffect, type ComponentPropsWithoutRef } from "react"
 import { Button } from "./ui/button"
 import { isWebOS } from "#lib/platform"
 import { useMaoScrollArea } from "./mao/perf-components/mao-scrollarea"
+import { LinkButton } from "./linkbutton"
 
-type FocusingButtonProps = {
+type FocusingButtonProps<T extends React.ElementType> = {
   focusKey: string
   focusOnMount?: boolean
   focusable?: boolean
   onArrowPress?: (direction: string) => boolean
-  blockScrollPosition ?: ScrollLogicalPosition 
-} & ComponentPropsWithoutRef<typeof Button>
+  blockScrollPosition?: ScrollLogicalPosition | "disabled"
+} & ComponentPropsWithoutRef<T> & {
+  focusedProps ?: ComponentPropsWithoutRef<T>
+}
 
 export function FocusingButton({
   focusKey,
   focusOnMount = false,
   focusable = true,
   onArrowPress,
-  blockScrollPosition = 'center',
+  blockScrollPosition = 'nearest',
   className,
+  focusedProps,
   ...buttonProps
-}: FocusingButtonProps) {
+}: FocusingButtonProps<typeof Button>) {
   const maoScroll = useMaoScrollArea()
-  const { ref, focused } = useFocusable<unknown, HTMLButtonElement>({
+  const { ref, focused, focusSelf } = useFocusable<unknown, HTMLButtonElement>({
     focusKey,
     focusable,
     onEnterPress: () => {
@@ -32,37 +36,26 @@ export function FocusingButton({
       const el = ref.current
       if (!el) return
       el.focus({ preventScroll: true })
-      const hero = el.closest<HTMLElement>('[data-hero="true"], #title-hero')
-      if (hero) {
+      if (blockScrollPosition !== "disabled") {
         if (maoScroll) {
-          maoScroll.scrollToElement(hero, { block: 'start' })
+          maoScroll.scrollToElement(el, { block: blockScrollPosition })
         } else {
-          hero.scrollIntoView({
+          el.scrollIntoView({
             behavior: 'smooth',
-            block: 'start',
+            block: blockScrollPosition,
           })
         }
-        return
-      }
-      if (maoScroll) {
-        maoScroll.scrollToElement(el, { block: blockScrollPosition })
-      } else {
-        el.scrollIntoView({
-          behavior: 'smooth',
-          block: blockScrollPosition,
-        })
       }
     },
     onArrowPress,
   })
 
   useEffect(() => {
-    if (!focusOnMount) return
-    const timer = setTimeout(() => {
-      setFocus(focusKey)
-    }, 150)
-    return () => clearTimeout(timer)
-  }, [focusOnMount, focusKey])
+    if (focusOnMount) {
+      const raf = requestAnimationFrame(() => focusSelf())
+      return () => cancelAnimationFrame(raf)
+    }
+  }, [focusOnMount, focusSelf])
 
   return (
     <Button
@@ -77,6 +70,51 @@ export function FocusingButton({
         .filter(Boolean)
         .join(' ')}
       {...buttonProps}
+      {...(focused ? focusedProps : {})}
     />
   )
+}
+
+export function FocusingLinkButton({
+  focusKey,
+  focusOnMount = false,
+  focusable = true,
+  onArrowPress,
+  blockScrollPosition = 'nearest',
+  focusedProps,
+  ...buttonProps
+}: FocusingButtonProps<typeof LinkButton>) {
+  const maoScroll = useMaoScrollArea()
+  const { ref, focused, focusSelf } = useFocusable<unknown, HTMLAnchorElement>({
+    focusKey,
+    focusable,
+    onEnterPress: () => {
+      ref.current?.click()
+    },
+    onFocus: () => {
+      const el = ref.current
+      if (!el) return
+      el.focus({ preventScroll: true })
+      if (blockScrollPosition !== "disabled") {
+        if (maoScroll) {
+          maoScroll.scrollToElement(el, { block: blockScrollPosition })
+        } else {
+          el.scrollIntoView({
+            behavior: 'smooth',
+            block: blockScrollPosition,
+          })
+        }
+      }
+    },
+    onArrowPress,
+  })
+
+  useEffect(() => {
+    if (focusOnMount) {
+      const raf = requestAnimationFrame(() => focusSelf())
+      return () => cancelAnimationFrame(raf)
+    }
+  }, [focusOnMount, focusSelf])
+
+  return <LinkButton ref={ref} data-focused={String(focused)} {...buttonProps} {...(focused ? focusedProps : {})} />
 }

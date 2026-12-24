@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
-import { Film, Play, Star } from "lucide-react"
+import { Film, Star } from "lucide-react"
 import { memo, useEffect, useRef } from "react"
 import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -10,6 +10,7 @@ import { saveCurrentHomeScroll } from "#lib/scroll-memory"
 import { getCachedImageUrl, preloadImages } from "#lib/image-cache"
 import { MotionLink } from "#components/motion-components"
 import { FocusableCard } from "./focusable-div"
+import { formatDuration } from "../../utils/time"
 
 let lastMovieClick: { id: number; from: string; time: number } | null = null
 
@@ -42,6 +43,7 @@ export const MovieItem = memo(function MovieItem({
     cardClassName,
     showProgress = false,
     playOnEnter = false,
+    orientation = "portrait",
 }: {
     movie: MovieSummary
     index?: number
@@ -54,6 +56,7 @@ export const MovieItem = memo(function MovieItem({
     cardClassName?: string
     showProgress?: boolean
     playOnEnter?: boolean
+    orientation ?: "portrait" | "landscape"
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -92,8 +95,11 @@ export const MovieItem = memo(function MovieItem({
         navigate({ to: linkTo, search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
     }
 
-
-    const posterUrl = getCachedImageUrl(movie.images?.poster_thumb_url || movie.images?.poster_url)
+    const pUrlRaw = orientation === "landscape" ? (
+        movie.images?.wide_poster_url || movie.images?.backdrop_url ||
+        movie.images?.poster_thumb_url || movie.images?.poster_url
+    ) : (movie.images?.poster_thumb_url || movie.images?.poster_url)
+    const posterUrl = getCachedImageUrl(pUrlRaw)
     const backdropUrl = movie.images?.backdrop_url || movie.images?.poster_url
     const logoUrl = movie.images?.logo_url
 
@@ -154,12 +160,15 @@ export const MovieItem = memo(function MovieItem({
                     queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
                 }}
                 preload={prefetch ? "intent" : prefetch}
+                className="min-h-0 h-full grid grid-cols-1 grid-rows-[1fr_auto] gap-1"
             >
                 {/* Poster Card Container */}
                 <div className={cn(
-                    'relative aspect-2/3 w-full rounded-xl overflow-clip',
+                    'relative rounded-xl overflow-clip',
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',
                     'group-hover:border-4 group-hover:border-white',
+                    "min-h-0 min-w-0",
+                    orientation === "landscape" ? "aspect-video h-full" : "aspect-2/3 w-full",
                     cardClassName
                 )}>
                     {posterUrl ? (
@@ -183,27 +192,32 @@ export const MovieItem = memo(function MovieItem({
                         </div>
                     )}
 
-                    {showProgress && progress && (
+                    {progress && (
                         <>
-                            <div
-                                className={cn(
-                                    'absolute inset-0 flex items-center justify-center bg-black/40 transition-opacity',
-                                    'opacity-0 group-hover:opacity-100 group-data-[focused=true]:opacity-100'
-                                )}
-                            >
-                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black shadow-lg">
-                                    <Play className="h-5 w-5 fill-black ml-0.5" />
+                            <div className="absolute bottom-0 left-0 right-0 px-4 pb-2 pt-10 bg-linear-to-t from-black to-transparent">
+                                <div className="h-2 border border-border/50 rounded-full bg-gray-700/75 overflow-hidden">
+                                    <div
+                                        className="h-full bg-white rounded-full transition-all"
+                                        style={{ width: `${progressPercent}%` }}
+                                    />
                                 </div>
-                            </div>
-                            <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/70 overflow-hidden">
-                                <div
-                                    className="h-full bg-amber-400 transition-all"
-                                    style={{ width: `${progressPercent}%` }}
-                                />
                             </div>
                         </>
                     )}
                 </div>
+
+                {
+                    progress && showProgress &&
+                    <div className="pt-2 w-0 min-w-full flex flex-col gap-0.5 opacity-80 px-2">
+                        <b className="text-lg inline-block max-w-full truncate">
+                            {movie.title}
+                        </b>
+                        <span className="text-sm opacity-75">
+                            {formatDuration(progress.duration_seconds - progress.position_seconds)} left
+                        </span>
+                    </div>
+
+                }
 
                 {/* Rating Badge Overlay */}
                 {showRating && typeof movie.vote_average === 'number' && movie.vote_average > 0 && (

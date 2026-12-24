@@ -10,28 +10,21 @@ import { useListCollections } from '../../api/generated/hooks/useListCollections
 
 export function CollectionsAllPreview() {
     useDocumentTitle('Collections')
-    const navigate = useNavigate()
-    const { collections_all, collection_id, title_id } = useSearch({
+    const navigate = useNavigate({
+        from: '/all-collections'
+    })
+    const { collection_id, title_id } = useSearch({
         from: '/_home',
     })
     const hasNestedOverlay = Boolean(collection_id) || Boolean(title_id)
 
-    const { data: collections = [], isLoading } = useListCollections({
-        query: { enabled: Boolean(collections_all) },
-    })
+    const { data: collections = [], isLoading } = useListCollections()
 
     const [focusedCollectionId, setFocusedCollectionId] = useState<number | null>(null)
     const hasInitializedFocusRef = useRef(false)
 
     useEffect(() => {
-        if (!collections_all) {
-            hasInitializedFocusRef.current = false
-            setFocusedCollectionId(null)
-        }
-    }, [collections_all])
-
-    useEffect(() => {
-        if (collections_all && !isLoading && collections.length > 0 && !hasInitializedFocusRef.current) {
+        if (!isLoading && collections.length > 0 && !hasInitializedFocusRef.current) {
             const targetId = focusedCollectionId ?? collections[0].id
             const timer = setTimeout(() => {
                 hasInitializedFocusRef.current = true
@@ -40,7 +33,7 @@ export function CollectionsAllPreview() {
             }, 60)
             return () => clearTimeout(timer)
         }
-    }, [collections_all, isLoading, collections, focusedCollectionId])
+    }, [isLoading, collections, focusedCollectionId])
 
     const prevNestedRef = useRef(hasNestedOverlay)
     useEffect(() => {
@@ -67,15 +60,10 @@ export function CollectionsAllPreview() {
             history.back()
         } else {
             void navigate({
-                to: '.',
-                search: (prev) => ({ ...prev, collections_all: undefined }),
+                to: '/',
             })
         }
     }, [navigate])
-
-    if (!collections_all) {
-        return null
-    }
 
     const handleSelect = (id: number) => {
         setFocusedCollectionId(id)

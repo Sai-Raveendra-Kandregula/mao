@@ -41,7 +41,7 @@ export const CollectionCard = memo(function CollectionCard({
                         void queryClient.query(getMovieByIdQueryOptions({ path: { id: firstMovieId } }))
                     }
                 })
-                .catch(() => {})
+                .catch(() => { })
         }, 150)
         return () => clearTimeout(timer)
     }, [queryClient, collection.id])
@@ -161,14 +161,16 @@ export const CollectionsSection = memo(function CollectionsSection({
     hasMore: externalHasMore,
     fromTrigger,
 }: CollectionsSectionProps) {
-    const navigate = useNavigate()
+    const navigate = useNavigate({
+        from: '/'
+    })
 
     const displayedCollections = useMemo(() => {
         if (!collections || collections.length === 0) return []
         const shuffled = [...collections]
         for (let i = shuffled.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1))
-            ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
+                ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
         }
         return shuffled.slice(0, MAX_HOME_COLLECTIONS)
     }, [collections])
@@ -188,39 +190,42 @@ export const CollectionsSection = memo(function CollectionsSection({
     const handleOpenAll = () => {
         saveCurrentHomeScroll('VIEW_MORE_COLLECTIONS')
         navigate({
-            to: '.',
-            search: (prev) => ({
-                ...prev,
-                collections_all: true,
-                fromTrigger: 'home_collections_all',
-            }),
+            to: "/all-collections"
         })
+        // navigate({
+        //     to: '.',
+        //     search: (prev) => ({
+        //         ...prev,
+        //         collections_all: true,
+        //         fromTrigger: 'home_collections_all',
+        //     }),
+        // })
     }
 
     return (
-            <section className="space-y-4">
-                <div className="flex items-center gap-3 px-8 lg:px-16">
-                    <Layers className="h-5 w-5 text-zinc-400" />
-                    <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
-                        Collections
-                    </h2>
-                </div>
-                <div className="relative">
-                    <MaoCarousel
-                        id={`COLLECTIONS_SECTION`}
-                        windowClassName='w-full mx-0 px-8 lg:px-16'
-                    >
-                        {displayedCollections.map((col) => (
-                            <CollectionCard
-                                key={col.id}
-                                collection={col}
-                                selected={false}
-                                onSelect={handleSelect}
-                            />
-                        ))}
-                        {hasMore && <ViewAllCollectionsCard onOpen={handleOpenAll} />}
-                    </MaoCarousel>
-                </div>
-            </section>
+        <section className="space-y-4">
+            <div className="flex items-center gap-3 px-8 lg:px-16">
+                <Layers className="h-5 w-5 text-zinc-400" />
+                <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
+                    Collections
+                </h2>
+            </div>
+            <div className="relative">
+                <MaoCarousel
+                    id={`COLLECTIONS_SECTION`}
+                    windowClassName='w-full mx-0 px-8 lg:px-16'
+                >
+                    {displayedCollections.map((col) => (
+                        <CollectionCard
+                            key={col.id}
+                            collection={col}
+                            selected={false}
+                            onSelect={handleSelect}
+                        />
+                    ))}
+                    {hasMore && <ViewAllCollectionsCard onOpen={handleOpenAll} />}
+                </MaoCarousel>
+            </div>
+        </section>
     )
 })

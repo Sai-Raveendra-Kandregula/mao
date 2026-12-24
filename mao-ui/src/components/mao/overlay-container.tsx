@@ -66,6 +66,11 @@ export function OverlayContainer({
                     'fixed top-0 left-0 z-100 h-screen w-screen overflow-hidden bg-popover',
                     className
                 )}
+                onKeyDown={(e) => {
+                    if(e.key === "Escape") {
+                        onClose?.()
+                    }
+                }}
             >
                 <div className="pointer-events-none absolute top-0 left-0 z-20 flex w-full items-center gap-4 bg-linear-to-b from-popover/90 via-popover/50 to-transparent px-8 pt-8 pb-8 lg:px-16">
                     {showBackButton && (

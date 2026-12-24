@@ -7,6 +7,28 @@ import { XIcon } from "lucide-react"
 import { isWebOS } from "#lib/platform"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
+  React.useEffect(() => {
+    const ac = new AbortController
+    window.addEventListener('mao:close-dialog', (e) => {
+      props.onOpenChange?.(false, {
+        'event': e,
+        'reason': 'imperative-action',
+        isPropagationAllowed: false,
+        isCanceled: false,
+        allowPropagation: () => { },
+        cancel: () => { },
+        trigger: undefined,
+        preventUnmountOnClose: () => { }
+      })
+    }, {
+      signal: ac.signal
+    })
+
+    return () => {
+      ac.abort()
+    }
+  }, [])
+
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 
@@ -30,7 +52,10 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-200 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-200",
+        isWebOS()
+          ? "bg-black/75"
+          : "bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -48,13 +73,15 @@ function DialogContent({
   showCloseButton?: boolean
   container?: DialogPrimitive.Portal.Props["container"]
 }) {
+
   return (
     <DialogPortal container={container}>
       <DialogOverlay />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-250 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-muted p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-1/2 left-1/2 z-250 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-muted p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm",
+          !isWebOS() && "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}

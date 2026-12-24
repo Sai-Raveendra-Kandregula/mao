@@ -805,10 +805,11 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 	}
 
 	var (
-		posterURL   string
-		backdropURL string
-		logoURL     string
-		wg          sync.WaitGroup
+		posterURL     string
+		widePosterURL string
+		backdropURL   string
+		logoURL       string
+		wg            sync.WaitGroup
 	)
 
 	// Download poster
@@ -850,6 +851,19 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 			lURL, err := s.mediaStore.SaveMovieImage(ctx, fullLogo, id, "logo"+logoExt)
 			if err == nil {
 				logoURL = lURL
+			}
+		}()
+	}
+
+	// Download wide poster
+	if fetched.WidePosterPath != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fullPoster := "https://image.tmdb.org/t/p/w780" + fetched.WidePosterPath
+			pURL, err := s.mediaStore.SaveMovieImage(ctx, fullPoster, id, "poster-wide.jpg")
+			if err == nil {
+				widePosterURL = pURL
 			}
 		}()
 	}
@@ -995,6 +1009,7 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 
 	movieImages := MovieImages{
 		PosterUrl:      ptr(posterURL),
+		WidePosterUrl:  ptr(widePosterURL),
 		PosterThumbUrl: posterThumbURL,
 		BackdropUrl:    ptr(backdropURL),
 		LogoUrl:        ptr(logoURL),

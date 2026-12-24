@@ -189,10 +189,10 @@ export function initSpatialNavigation(): () => void {
         lastBackTime = now
 
         window.dispatchEvent(new CustomEvent('mao:close-dialog'))
-        const closeBtn = activeDialog.querySelector<HTMLElement>('[data-slot="dialog-close"], button[variant="secondary"]')
-        if (closeBtn) {
-          closeBtn.click()
-        }
+        // const closeBtn = activeDialog.querySelector<HTMLElement>('[data-slot="dialog-close"], button[variant="secondary"]')
+        // if (closeBtn) {
+        //   closeBtn.click()
+        // }
         return
       }
 
@@ -327,15 +327,15 @@ export function initSpatialNavigation(): () => void {
       e.key === 'Down' ||
       e.key === 'Enter'
 
-    if (isNavigationKey && !getActiveDialog() && !getCurrentFocusKey()) {
-      if (doesFocusableExist('HERO_SPOTLIGHT')) {
-        setFocus('HERO_SPOTLIGHT')
-      } else if (doesFocusableExist('NAV_HOME')) {
-        setFocus('NAV_HOME')
-      } else {
-        setFocus(ROOT_FOCUS_KEY)
-      }
-    }
+    // if (isNavigationKey && !getActiveDialog() && !getCurrentFocusKey()) {
+    //   if (doesFocusableExist('HERO_SPOTLIGHT')) {
+    //     setFocus('HERO_SPOTLIGHT')
+    //   } else if (doesFocusableExist('NAV_HOME')) {
+    //     setFocus('NAV_HOME')
+    //   } else {
+    //     setFocus(ROOT_FOCUS_KEY)
+    //   }
+    // }
   }
 
   let lastPointerDownAt = 0
@@ -368,6 +368,12 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
+    if("data-mao-role" in target.dataset) {
+      if(target.dataset["data-mao-role"] === "focusable-button"){ // they handle scroll by themselves
+        return
+      }
+    }
+
     if (target.closest('header')) {
       const scrollContainer = document.querySelector('[data-slot="scroll-area-viewport"]') || document.querySelector('main')?.parentElement
       if (scrollContainer && typeof scrollContainer.scrollTo === 'function') {
@@ -378,22 +384,8 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
-    // Hero section (title details or home spotlight): keep at top, don't center-scroll individual buttons
-    const hero = target.closest('[data-hero="true"], #title-hero')
-    if (hero) {
-      const scrollContainer = hero.closest('[data-slot="scroll-area-viewport"]') || hero.parentElement
-      if (scrollContainer && scrollContainer.scrollTop > 50) {
-        hero.scrollIntoView({ behavior: scrollBehavior, block: 'start' })
-      }
-      return
-    }
-
     const carouselWindow = target.closest<HTMLElement>('[data-carousel-role="window"]')
     if (carouselWindow) {
-      carouselWindow.scrollIntoView({
-        behavior: scrollBehavior,
-        block: 'center',
-      })
       return
     }
 
@@ -406,12 +398,12 @@ export function initSpatialNavigation(): () => void {
 
   window.addEventListener('pointerdown', handlePointerDown, true)
   window.addEventListener('keydown', handleKeyDown, true)
-  window.addEventListener('focusin', handleFocusIn, true)
+  // window.addEventListener('focusin', handleFocusIn, true)
 
   return () => {
     window.removeEventListener('pointerdown', handlePointerDown, true)
     window.removeEventListener('keydown', handleKeyDown, true)
-    window.removeEventListener('focusin', handleFocusIn, true)
+    // window.removeEventListener('focusin', handleFocusIn, true)
     // Do NOT destroy Norigin engine here; it is a singleton across the SPA lifecycle.
   }
 }

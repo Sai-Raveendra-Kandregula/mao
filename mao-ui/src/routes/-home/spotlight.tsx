@@ -149,7 +149,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
 
             <section
                 data-hero="true"
-                className="relative z-10 flex h-[72vh] min-h-[460px] w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
+                className="relative z-10 flex h-[62.5vh] min-h-[460px] w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
             >
                 {/* Left-aligned Movie Info & Only Focusable Button */}
                 <div className="max-w-2xl">
@@ -185,7 +185,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             </div>
 
                             {subtitleSummary && (
-                                <p className="line-clamp-4 max-w-xl text-base leading-snug text-zinc-200/90 drop-shadow-sm">
+                                <p className="line-clamp-2 max-w-xl text-base leading-snug text-zinc-200/90 drop-shadow-sm">
                                     {subtitleSummary}
                                 </p>
                             )}

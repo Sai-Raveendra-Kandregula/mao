@@ -119,7 +119,7 @@ function RouteComponent() {
     ? episodeInfo.data.name
     : undefined
   const activeTitle = isEpisode ? episodeDisplayTitle : movieInfo.data?.title
-  const activeDescription = episodeInfo.data ? `${episodeInfo.data.show_name ? episodeInfo.data?.show_name + " -" : "" } Season ${episodeInfo.data.season_number}, Episode ${episodeInfo.data.episode_number}`.trim() : undefined
+  const activeDescription = isEpisode && episodeInfo.data ? `${episodeInfo.data.show_name ? episodeInfo.data?.show_name + " -" : "" } Season ${episodeInfo.data.season_number}, Episode ${episodeInfo.data.episode_number}`.trim() : undefined
   useDocumentTitle(activeTitle ? `Playing ${activeTitle}` : 'Player')
 
   const navigate = useNavigate({ from: Route.fullPath })
@@ -1438,14 +1438,15 @@ function RouteComponent() {
   // Dismiss open dialogs or chapters carousel on mao:close-dialog (e.g. TV remote Back button)
   useEffect(() => {
     const handleClose = () => {
-      if (audioDialogOpen) setAudioDialogOpen(false)
-      if (subtitleDialogOpen) setSubtitleDialogOpen(false)
-      if (versionDialogOpen) setVersionDialogOpen(false)
+      // if (audioDialogOpen) setAudioDialogOpen(false)
+      // if (subtitleDialogOpen) setSubtitleDialogOpen(false)
+      // if (versionDialogOpen) setVersionDialogOpen(false)
       if (chaptersCarouselOpen) closeChaptersCarousel(true)
     }
     window.addEventListener('mao:close-dialog', handleClose)
     return () => window.removeEventListener('mao:close-dialog', handleClose)
-  }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen, chaptersCarouselOpen, closeChaptersCarousel])
+  }, [chaptersCarouselOpen, closeChaptersCarousel])
+  // }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen, chaptersCarouselOpen, closeChaptersCarousel])
 
   useEffect(() => {
     return () => {

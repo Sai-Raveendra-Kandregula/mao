@@ -34,7 +34,7 @@ vi.mock('#lib/spatial-navigation', () => ({
   setFocus: vi.fn(),
 }))
 
-import { Route } from './_home'
+import { Route } from './route'
 
 describe('HomeLayoutRoute', () => {
   it('renders Outlet and conditional overlay previews based on search params', () => {

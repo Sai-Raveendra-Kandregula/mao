@@ -10,6 +10,11 @@ export type MovieImages = {
    */
   poster_url: string | null;
   /**
+   * @example /images/550/poster.jpg
+   * @type string | undefined
+   */
+  wide_poster_url?: string | null;
+  /**
    * @example /images/550/poster_thumb.jpg
    * @type string | undefined
    */

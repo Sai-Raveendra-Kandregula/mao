@@ -34,6 +34,19 @@ export interface MaoScrollAreaProps {
     children: ReactNode;
 }
 
+function getOffsetTopRelativeTo(el: HTMLElement, ancestor: HTMLElement): number {
+    let top = 0;
+    let node: HTMLElement | null = el;
+    while (node && node !== ancestor) {
+        top += node.offsetTop;
+        const parent = node.offsetParent as HTMLElement | null;
+        // Bail out if offsetParent escaped past ancestor
+        if (!parent || !ancestor.contains(parent)) break;
+        node = parent;
+    }
+    return top;
+}
+
 export function MaoScrollArea({
     id,
     viewportRef: externalViewportRef,
@@ -76,12 +89,20 @@ export function MaoScrollArea({
 
         const { maxScroll } = metricsRef.current;
         const clamped = Math.max(0, Math.min(nextOffset, maxScroll));
+
+        // Skip no-op writes (e.g., horizontal focus moves on the same row)
+        if (Math.abs(clamped - currentOffsetRef.current) < 1 && !instant) return;
         currentOffsetRef.current = clamped;
 
-        content.style.transition = instant
+        const targetTransform = `translate3d(0, ${-clamped}px, 0)`;
+        const targetTransition = instant
             ? "none"
-            : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
-        content.style.transform = `translate3d(0, ${-clamped}px, 0)`;
+            : "transform 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94)";
+
+        if (content.style.transition !== targetTransition) {
+            content.style.transition = targetTransition;
+        }
+        content.style.transform = targetTransform;
     }, []);
 
     const getDesktopScroller = useCallback(() => {
@@ -155,10 +176,12 @@ export function MaoScrollArea({
             const { viewportHeight, padTop, padBottom } = metricsRef.current;
             if (viewportHeight <= 0) return;
 
-            const contentRect = content.getBoundingClientRect();
-            const elRect = el.getBoundingClientRect();
-            const elTop = elRect.top - contentRect.top;
-            const elHeight = elRect.height;
+            // const contentRect = content.getBoundingClientRect();
+            // const elRect = el.getBoundingClientRect();
+            // const elTop = elRect.top - contentRect.top;
+            // const elHeight = elRect.height;
+            const elTop = getOffsetTopRelativeTo(el, content);
+            const elHeight = el.offsetHeight;
 
             let targetOffset = currentOffsetRef.current;
 
@@ -260,9 +283,9 @@ export function MaoScrollArea({
                 <ScrollArea
                     viewportRef={viewportRef}
                     id={id}
-                    className={cn("h-full w-full", className)}
+                    className={cn("relative h-full w-full", className)}
                 >
-                    <div className={cn("w-full", contentClassName)}>{children}</div>
+                    <div className={cn("relative w-full", contentClassName)}>{children}</div>
                 </ScrollArea>
             </MaoScrollAreaContext.Provider>
         );
@@ -279,11 +302,11 @@ export function MaoScrollArea({
                         e.currentTarget.scrollTop = 0;
                     }
                 }}
-                className={cn("relative h-full w-full overflow-clip", className)}
+                className={cn("relative h-full w-full overflow-clip contain-strict", className)}
             >
                 <div
                     ref={contentRef}
-                    className={cn("w-full transform-gpu will-change-transform", contentClassName)}
+                    className={cn("relative w-full transform-gpu will-change-transform", contentClassName)}
                 >
                     {children}
                 </div>
