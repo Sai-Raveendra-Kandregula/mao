@@ -1,10 +1,11 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
-import { FocusContext, useFocusable } from '#lib/spatial-navigation'
-import type { NextFocusResolver } from '@noriginmedia/norigin-spatial-navigation'
+import { FocusContext } from '#lib/spatial-navigation'
+import { type NextFocusResolver, useFocusable } from '@noriginmedia/norigin-spatial-navigation'
 import { cn } from 'cn'
+import { useHeaderContext } from '../../context/header'
 
 export interface OverlayContainerProps {
     focusKey: string
@@ -35,7 +36,10 @@ export function OverlayContainer({
     className,
     children,
 }: OverlayContainerProps) {
-    const { ref: containerRef, focusKey: resolvedFocusKey } = useFocusable({
+    const { type, setType } = useHeaderContext()
+    const initialHeaderType = useRef(type)
+
+    const { ref: containerRef, focusKey: resolvedFocusKey } = useFocusable<unknown, HTMLDivElement>({
         focusKey,
         isFocusBoundary: isDialogActive,
         focusable,
@@ -44,30 +48,25 @@ export function OverlayContainer({
     })
 
     useEffect(() => {
-        if (!onClose) return
-        const handleCloseDialog = () => {
-            if (isDialogActive) {
-                onClose()
-            }
-        }
-        window.addEventListener('mao:close-dialog', handleCloseDialog)
+        setType('hidden')
         return () => {
-            window.removeEventListener('mao:close-dialog', handleCloseDialog)
+            setType(initialHeaderType.current)
         }
-    }, [isDialogActive, onClose])
+    }, [])
 
     return (
         <FocusContext.Provider value={resolvedFocusKey}>
             <div
                 ref={containerRef}
-                role={isDialogActive ? 'dialog' : undefined}
+                // role={isDialogActive ? 'dialog' : undefined}
                 aria-modal={isDialogActive ? 'true' : undefined}
                 className={cn(
                     'fixed top-0 left-0 z-100 h-screen w-screen overflow-hidden bg-popover',
                     className
                 )}
                 onKeyDown={(e) => {
-                    if(e.key === "Escape") {
+                    if (e.key === "Escape") {
+                        e.stopPropagation()
                         onClose?.()
                     }
                 }}

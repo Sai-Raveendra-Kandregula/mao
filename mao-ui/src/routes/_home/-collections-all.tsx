@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { Layers } from 'lucide-react'
 import { CollectionCard } from '#components/mao/collections-section'
 import { OverlayContainer } from '#components/mao/overlay-container'
@@ -13,10 +13,6 @@ export function CollectionsAllPreview() {
     const navigate = useNavigate({
         from: '/all-collections'
     })
-    const { collection_id, title_id } = useSearch({
-        from: '/_home',
-    })
-    const hasNestedOverlay = Boolean(collection_id) || Boolean(title_id)
 
     const { data: collections = [], isLoading } = useListCollections()
 
@@ -35,43 +31,36 @@ export function CollectionsAllPreview() {
         }
     }, [isLoading, collections, focusedCollectionId])
 
-    const prevNestedRef = useRef(hasNestedOverlay)
     useEffect(() => {
-        const wasNested = prevNestedRef.current
-        prevNestedRef.current = hasNestedOverlay
         const targetId = focusedCollectionId ?? collections[0]?.id
-        if (wasNested && !hasNestedOverlay && targetId) {
-            const t1 = setTimeout(() => {
-                SpatialNavigation.updateAllLayouts()
-                void setFocus(`ALL_COLLECTION_CARD_${targetId}`)
-            }, 50)
-            const t2 = setTimeout(() => {
-                SpatialNavigation.updateAllLayouts()
-            }, 450)
-            return () => {
-                clearTimeout(t1)
-                clearTimeout(t2)
-            }
+        const t1 = setTimeout(() => {
+            SpatialNavigation.updateAllLayouts()
+            void setFocus(`ALL_COLLECTION_CARD_${targetId}`)
+        }, 50)
+        const t2 = setTimeout(() => {
+            SpatialNavigation.updateAllLayouts()
+        }, 450)
+        return () => {
+            clearTimeout(t1)
+            clearTimeout(t2)
         }
-    }, [hasNestedOverlay, focusedCollectionId, collections])
+    }, [focusedCollectionId, collections])
 
     const handleClose = useCallback(() => {
         if (history.length > 1) {
             history.back()
-        } else {
-            void navigate({
-                to: '/',
-            })
         }
     }, [navigate])
 
     const handleSelect = (id: number) => {
         setFocusedCollectionId(id)
         void navigate({
-            to: '.',
+            to: './collection-{$id}',
+            params: {
+                id: `${id}`,
+            },
             search: (prev) => ({
                 ...prev,
-                collection_id: id,
                 fromTrigger: 'home_collections_all',
             }),
         })
@@ -83,7 +72,7 @@ export function CollectionsAllPreview() {
             backFocusKey="COLLECTIONS_ALL_DIALOG_BACK"
             title="Collections"
             description={!isLoading ? `${collections.length} ${collections.length === 1 ? 'collection' : 'collections'}` : undefined}
-            isDialogActive={!hasNestedOverlay}
+            // isDialogActive={!hasNestedOverlay}
             onClose={handleClose}
             className="flex flex-col animate-in fade-in duration-200"
         >

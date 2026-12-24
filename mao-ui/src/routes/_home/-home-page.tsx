@@ -7,13 +7,9 @@ import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 import type { ShowSummary } from '../../api/generated/types/ShowSummary'
 import { useHeaderContext } from '../../context/header'
 import { cn } from 'cn'
-import { getSavedHomeScroll, clearSavedHomeScroll } from '#lib/scroll-memory'
 import {
   useFocusable,
   FocusContext,
-  setFocus,
-  doesFocusableExist,
-  getCurrentFocusKey,
 } from '#lib/spatial-navigation'
 import { HeroSpotlight } from '../-home/spotlight'
 import { MovieSection } from '#components/mao/movie-section'
@@ -42,8 +38,6 @@ export function HomePage() {
     featuredMovies.length > 0 ||
     Object.values(homeSections ?? {}).some((sec) => sec.items.length > 0)
 
-  const { focusKey: savedFocus } = getSavedHomeScroll()
-
   // Offload heavy curated sections from the first paint
   const [isReady, setIsReady] = useState(false)
 
@@ -56,7 +50,7 @@ export function HomePage() {
   }, [])
 
   // Once rendered, focusable takes charge and restores card focus (only when overlays are closed)
-  const { title_id: openTitleId, collection_id: openCollectionId, genre_name: openGenre, view_all_sort: openViewAllSort, } = useSearch({ from: '/_home' })
+  const { title_id: openTitleId, } = useSearch({ from: '/_home' })
 
 
   // const isDialogOpen = () =>

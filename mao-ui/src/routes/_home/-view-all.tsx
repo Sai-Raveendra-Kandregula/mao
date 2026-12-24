@@ -13,16 +13,16 @@ const SORT_TITLES: Record<GetMoviesSortKey, string> = {
     recently_added: 'Recently Added',
     recently_released: 'Recently Released',
     rating: 'Top Rated',
-    title_asc: 'Title (A–Z)',
-    title_desc: 'Title (Z–A)',
+    title_asc: 'Title (A-Z)',
+    title_desc: 'Title (Z-A)',
 }
 
 export function ViewAllPreview() {
     const navigate = useNavigate()
-    const { view_all_sort, fromTrigger, title_id } = useSearch({
+    const { view_all_sort, fromTrigger } = useSearch({
         from: '/_home',
     })
-    const hasTitleOpen = Boolean(title_id)
+
     const trigger = fromTrigger || `view_all_${view_all_sort || 'all'}`
     const sectionTitle = view_all_sort ? SORT_TITLES[view_all_sort] : 'All Titles'
     useDocumentTitle(sectionTitle)
@@ -69,25 +69,21 @@ export function ViewAllPreview() {
         }
     }, [allMovies, trigger])
 
-    const prevTitleOpenRef = useRef(hasTitleOpen)
     useEffect(() => {
-        const wasTitleOpen = prevTitleOpenRef.current
-        prevTitleOpenRef.current = hasTitleOpen
         const targetId = focusedMovieId ?? allMovies[0]?.id
-        if (wasTitleOpen && !hasTitleOpen && targetId) {
-            const focusTimer = setTimeout(() => {
-                SpatialNavigation.updateAllLayouts()
-                setFocus(`MOVIE_${trigger.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${targetId}`)
-            }, 50)
-            const layoutTimer = setTimeout(() => {
-                SpatialNavigation.updateAllLayouts()
-            }, 450)
-            return () => {
-                clearTimeout(focusTimer)
-                clearTimeout(layoutTimer)
-            }
+
+        const focusTimer = setTimeout(() => {
+            SpatialNavigation.updateAllLayouts()
+            setFocus(`MOVIE_${trigger.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${targetId}`)
+        }, 50)
+        const layoutTimer = setTimeout(() => {
+            SpatialNavigation.updateAllLayouts()
+        }, 450)
+        return () => {
+            clearTimeout(focusTimer)
+            clearTimeout(layoutTimer)
         }
-    }, [hasTitleOpen, focusedMovieId, allMovies, trigger])
+    }, [focusedMovieId, allMovies, trigger])
 
     const handleClose = useCallback(() => {
         if (history.length > 1) {
@@ -110,7 +106,6 @@ export function ViewAllPreview() {
             backFocusKey="VIEW_ALL_DIALOG_BACK"
             title={sectionTitle}
             description={!isLoading ? `${allMovies.length}${hasNextPage ? '+' : ''} ${allMovies.length === 1 ? 'title' : 'titles'}` : undefined}
-            isDialogActive={!hasTitleOpen}
             onClose={handleClose}
             className="flex flex-col animate-in fade-in duration-200"
         >

@@ -47,8 +47,11 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
         saveCurrentHomeScroll('HERO_SPOTLIGHT')
         markMovieItemClick(activeMovie.id, 'spotlight')
         navigate({
-            to: '.',
-            search: { title_id: activeMovie.id, fromTrigger: 'spotlight' },
+            to: '/title-{$id}',
+            params: {
+                id: `${activeMovie.id}`
+            },
+            search: { fromTrigger: 'spotlight' },
         })
     }
 
@@ -226,8 +229,11 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             nativeButton={false}
                             render={
                                 <Link
-                                    to="."
-                                    search={{ title_id: activeMovie.id, fromTrigger: 'spotlight' }}
+                                    to="/title-{$id}"
+                                    params={{
+                                        id : `${activeMovie.id}`
+                                    }}
+                                    search={{ fromTrigger: 'spotlight' }}
                                 >
                                     Go to Movie <ArrowRight />
                                 </Link>

@@ -13,9 +13,11 @@ import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
 import { TitleInfoDialog } from '#components/mao/title-info-dialog'
 
-export function TitlePreview() {
+export function TitlePreview({id} : {
+    id : number
+}) {
     const navigate = useNavigate();
-    const { fromTrigger, title_id } = useSearch({
+    const { fromTrigger } = useSearch({
         from: '/_home'
     })
 
@@ -26,11 +28,8 @@ export function TitlePreview() {
         container: scrollContainerRef,
     });
 
-    const id = title_id || 0
-
     const isFromOverlay = fromTrigger === 'home_collection' || fromTrigger === 'home_genre'
     const [infoOpen, setInfoOpen] = useState(false)
-    const [heroSubDialogOpen, setHeroSubDialogOpen] = useState(false)
     const [stage, setStage] = useState(() => (isFromOverlay ? 2 : 0))
 
     useEffect(() => {
@@ -88,10 +87,6 @@ export function TitlePreview() {
     const handleClose = useCallback(() => {
         if (history.length > 0) {
             history.back()
-        } else {
-            navigate({
-                to: '/',
-            })
         }
     }, [navigate])
 
@@ -178,7 +173,7 @@ export function TitlePreview() {
             focusable={false}
             backFocusKey="TITLE_NAV_BACK"
             showBackButton={true}
-            isDialogActive={!infoOpen && !heroSubDialogOpen}
+            isDialogActive={false}
             nextFocusResolver={(direction, currentFocusKey, siblings) => {
                 if (direction !== 'up' && direction !== 'down') return null
                 const currentIndex = sectionKeys.indexOf(currentFocusKey)
@@ -243,7 +238,6 @@ export function TitlePreview() {
                             })
                         }}
                         onInfo={() => setInfoOpen(true)}
-                        onSubDialogOpenChange={setHeroSubDialogOpen}
                     />
                 )}
                 {stage >= 2 && <TitleInfoDialog open={infoOpen} onOpenChange={setInfoOpen} movie={movie} />}

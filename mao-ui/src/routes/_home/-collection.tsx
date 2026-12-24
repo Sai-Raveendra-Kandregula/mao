@@ -3,13 +3,20 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { TitleGroup } from '#components/mao/title-group'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
+import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 
-export function CollectionPreview() {
+export function CollectionPreview({
+    id,
+    onTitleSelect
+} : {
+    id : number
+    onTitleSelect ?: (m : MovieSummary) => void
+}) {
     const navigate = useNavigate()
-    const { collection_id, fromTrigger, title_id } = useSearch({
+    const { fromTrigger, title_id } = useSearch({
         from: '/_home',
     })
-    const id = collection_id || 0
+    
     const trigger = fromTrigger || 'home_collection'
     const hasTitleOpen = Boolean(title_id)
 
@@ -24,11 +31,6 @@ export function CollectionPreview() {
     const handleClose = useCallback(() => {
         if (history.length > 1) {
             history.back()
-        } else {
-            navigate({
-                to: '.',
-                search: (prev) => ({ ...prev, collection_id: undefined }),
-            })
         }
     }, [navigate])
 
@@ -48,6 +50,7 @@ export function CollectionPreview() {
             hasTitleOpen={hasTitleOpen}
             fallbackBackdropUrl={detail?.backdrop_url || detail?.poster_url || undefined}
             onClose={handleClose}
+            onTitleSelect={onTitleSelect}
         />
     )
 }

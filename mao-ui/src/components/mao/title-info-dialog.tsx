@@ -93,13 +93,6 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
         const handleDialogKeyDown = (e: KeyboardEvent) => {
             const keyCode = e.keyCode
 
-            if (keyCode === 461 || keyCode === 27 || e.key === 'Escape' || e.key === 'Back') {
-                e.preventDefault()
-                e.stopPropagation()
-                onOpenChange(false)
-                return
-            }
-
             if (keyCode === 40 || e.key === 'ArrowDown' || e.key === 'Down') {
                 e.preventDefault()
                 scrollByRef.current?.(160)
@@ -119,16 +112,6 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
         }
         prevOpenRef.current = open
     }, [open])
-
-    useEffect(() => {
-        const handleClose = () => {
-            if (open) {
-                onOpenChange(false)
-            }
-        }
-        window.addEventListener('mao:close-dialog', handleClose)
-        return () => window.removeEventListener('mao:close-dialog', handleClose)
-    }, [open, onOpenChange])
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>

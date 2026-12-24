@@ -10,6 +10,8 @@ function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   React.useEffect(() => {
     const ac = new AbortController
     window.addEventListener('mao:close-dialog', (e) => {
+      console.log(e)
+      e.stopImmediatePropagation();
       props.onOpenChange?.(false, {
         'event': e,
         'reason': 'imperative-action',
@@ -21,7 +23,8 @@ function Dialog({ ...props }: DialogPrimitive.Root.Props) {
         preventUnmountOnClose: () => { }
       })
     }, {
-      signal: ac.signal
+      signal: ac.signal,
+      capture: true
     })
 
     return () => {

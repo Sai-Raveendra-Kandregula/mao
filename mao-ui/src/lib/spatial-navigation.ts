@@ -119,7 +119,7 @@ export function initNavigationTracking() {
   })
 }
 
-function getActiveDialog(): HTMLElement | null {
+export function getActiveDialog(): HTMLElement | null {
   const dialog = document.querySelector('[data-slot="select-content"][data-open], [role="dialog"], [data-slot="dialog-content"]')
   if (dialog && dialog instanceof HTMLElement) {
     const rect = dialog.getBoundingClientRect()
@@ -181,6 +181,8 @@ export function initSpatialNavigation(): () => void {
         return
       }
 
+      console.log("hereee")
+
       const activeDialog = getActiveDialog()
       if (activeDialog) {
         e.preventDefault()
@@ -188,11 +190,10 @@ export function initSpatialNavigation(): () => void {
         e.stopImmediatePropagation()
         lastBackTime = now
 
+        // activeDialog.dispatchEvent(new CustomEvent('mao:close-dialog'))
         window.dispatchEvent(new CustomEvent('mao:close-dialog'))
-        // const closeBtn = activeDialog.querySelector<HTMLElement>('[data-slot="dialog-close"], button[variant="secondary"]')
-        // if (closeBtn) {
-        //   closeBtn.click()
-        // }
+        // console.log("hereee 1")
+        // console.log(activeDialog)
         return
       }
 
@@ -211,26 +212,39 @@ export function initSpatialNavigation(): () => void {
           return
         }
         if (document.fullscreenElement) {
-          document.exitFullscreen().catch(() => {})
+          document.exitFullscreen().catch(() => { })
           return
         }
         isNavigatingBack = true
         if (canGoBackInApp()) {
           window.history.back()
-        } else {
-          const prevSearch = (router.state.location?.search || {}) as any
-          const from = prevSearch?.fromTrigger || ''
-          router.navigate({
-            to: '/',
-            replace: true,
-            search: {
-              ...(prevSearch?.title_id ? { title_id: prevSearch.title_id } : {}),
-              ...(from ? { fromTrigger: from } : {}),
-            },
-          } as any)
         }
+        // if (canGoBackInApp()) {
+        //   window.history.back()
+        // } else {
+        //   const prevSearch = (router.state.location?.search || {}) as any
+        //   const from = prevSearch?.fromTrigger || ''
+        //   router.navigate({
+        //     to: '/',
+        //     replace: true,
+        //     search: {
+        //       ...(prevSearch?.title_id ? { title_id: prevSearch.title_id } : {}),
+        //       ...(from ? { fromTrigger: from } : {}),
+        //     },
+        //   } as any)
+        // }
         return
       }
+
+      if (currentPath === '/') {
+        return
+      }
+
+      isNavigatingBack = true
+      if (canGoBackInApp()) {
+        window.history.back()
+      }
+      return
 
       // If TitlePreview modal is open (?title_id=...), close it instead of exiting
       const currentSearch = (router.state.location?.search || {}) as any
@@ -263,7 +277,7 @@ export function initSpatialNavigation(): () => void {
       while (
         navStack.length > 0 &&
         (navStack[navStack.length - 1].pathname === currentPath ||
-         navStack[navStack.length - 1].pathname.endsWith('/play'))
+          navStack[navStack.length - 1].pathname.endsWith('/play'))
       ) {
         navStack.pop()
       }
@@ -287,12 +301,12 @@ export function initSpatialNavigation(): () => void {
     const target = e.target as HTMLElement | null
     const isTextInput = Boolean(
       target &&
-        (target instanceof HTMLTextAreaElement ||
-          target.isContentEditable ||
-          (target instanceof HTMLInputElement &&
-            !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(
-              (target.type || 'text').toLowerCase()
-            )))
+      (target instanceof HTMLTextAreaElement ||
+        target.isContentEditable ||
+        (target instanceof HTMLInputElement &&
+          !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(
+            (target.type || 'text').toLowerCase()
+          )))
     )
 
     if (
@@ -368,8 +382,8 @@ export function initSpatialNavigation(): () => void {
       return
     }
 
-    if("data-mao-role" in target.dataset) {
-      if(target.dataset["data-mao-role"] === "focusable-button"){ // they handle scroll by themselves
+    if ("data-mao-role" in target.dataset) {
+      if (target.dataset["data-mao-role"] === "focusable-button") { // they handle scroll by themselves
         return
       }
     }

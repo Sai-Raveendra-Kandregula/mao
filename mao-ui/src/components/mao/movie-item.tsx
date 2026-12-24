@@ -11,6 +11,7 @@ import { getCachedImageUrl, preloadImages } from "#lib/image-cache"
 import { MotionLink } from "#components/motion-components"
 import { FocusableCard } from "./focusable-div"
 import { formatDuration } from "../../utils/time"
+import { useFocusDrilldownContext } from "#components/focus-drill-down-context"
 
 let lastMovieClick: { id: number; from: string; time: number } | null = null
 
@@ -39,6 +40,7 @@ export const MovieItem = memo(function MovieItem({
     prefetch = false,
     from,
     linkTo = '.',
+    onSelect,
     saveScrollState = true,
     cardClassName,
     showProgress = false,
@@ -52,6 +54,7 @@ export const MovieItem = memo(function MovieItem({
     prefetch?: boolean
     from: string
     linkTo?: '.' | '/'
+    onSelect ?: (movie : MovieSummary) => void
     saveScrollState?: boolean
     cardClassName?: string
     showProgress?: boolean
@@ -60,9 +63,10 @@ export const MovieItem = memo(function MovieItem({
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
+    const itemFocusKey = `MOVIE_${from.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${movie.id}`
+    const focusDDCtx = useFocusDrilldownContext()
     const lastNavRef = useRef(0)
 
-    const itemFocusKey = `MOVIE_${from.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${movie.id}`
 
     const progress = movie.watch_progress
     const progressPercent = progress
@@ -89,10 +93,16 @@ export const MovieItem = memo(function MovieItem({
             })
             return
         }
+        focusDDCtx?.setPreNavigationFocusKey(itemFocusKey)
         preloadImages([backdropUrl, logoUrl], { priority: 'high' })
         queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
         markMovieItemClick(movie.id, from)
-        navigate({ to: linkTo, search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
+        if(onSelect){
+            onSelect(movie)
+        }
+        else{
+            navigate({ to: linkTo, search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
+        }
     }
 
     const pUrlRaw = orientation === "landscape" ? (

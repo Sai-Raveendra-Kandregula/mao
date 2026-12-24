@@ -25,6 +25,7 @@ export interface TitleGroupProps {
     isFetchingNextPage?: boolean
     onLoadMore?: () => void
     onClose: () => void
+    onTitleSelect ?: (m : MovieSummary) => void
 }
 
 export function TitleGroup({
@@ -41,6 +42,7 @@ export function TitleGroup({
     isFetchingNextPage = false,
     onLoadMore,
     onClose,
+    onTitleSelect
 }: TitleGroupProps) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -235,6 +237,7 @@ export function TitleGroup({
                                         saveScrollState={false}
                                         cardClassName="rounded-xl"
                                         onHoverMovie={handleHoverMovie}
+                                        onSelect={onTitleSelect}
                                     />
                                 </div>
                             ))}

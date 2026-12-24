@@ -178,17 +178,8 @@ function VersionSelectControl({
             setFocus('TITLE_ACTION_VERSION')
             triggerRef.current?.focus({ preventScroll: true })
         }
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'Back' || e.keyCode === 461) {
-                e.preventDefault()
-                e.stopPropagation()
-                closeAndRefocus()
-            }
-        }
-        window.addEventListener('keydown', handleKeyDown, true)
         window.addEventListener('mao:close-dialog', closeAndRefocus)
         return () => {
-            window.removeEventListener('keydown', handleKeyDown, true)
             window.removeEventListener('mao:close-dialog', closeAndRefocus)
         }
     }, [open])

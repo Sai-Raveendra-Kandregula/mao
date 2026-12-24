@@ -11,6 +11,7 @@ import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieB
 import { MovieItem } from './movie-item'
 import { MaoCarousel } from './perf-components/CSSCarousel'
 import { FocusableCard } from './focusable-div'
+import { useFocusDrilldownContext } from '#components/focus-drill-down-context'
 
 const MAX_HOME_COLLECTIONS = 25
 
@@ -30,6 +31,9 @@ export const CollectionCard = memo(function CollectionCard({
     const queryClient = useQueryClient()
     const imgUrl = getCachedImageUrl(collection.poster_url || collection.backdrop_url)
 
+    const fk = `${focusKeyPrefix}${collection.id}`
+    const focusDDCtx = useFocusDrilldownContext()
+
     useEffect(() => {
         // Defer collection detail prefetch slightly so poster <img> requests get priority on mount
         const timer = setTimeout(() => {
@@ -48,8 +52,11 @@ export const CollectionCard = memo(function CollectionCard({
 
     return (
         <FocusableCard
-            focusKey={`${focusKeyPrefix}${collection.id}`}
-            onEnterPress={() => onSelect(collection.id)}
+            focusKey={fk}
+            onEnterPress={() => {
+                focusDDCtx?.setPreNavigationFocusKey(fk)
+                onSelect(collection.id)
+            }}
         >
             <div
                 className={cn(
@@ -182,8 +189,11 @@ export const CollectionsSection = memo(function CollectionsSection({
     const handleSelect = (id: number) => {
         saveCurrentHomeScroll(`COLLECTION_CARD_${id}`)
         navigate({
-            to: '.',
-            search: (prev) => ({ ...prev, collection_id: id, fromTrigger }),
+            to: "/collection-{$id}",
+            params: {
+                id: `${id}`
+            },
+            search: (prev) => ({ ...prev, fromTrigger }),
         })
     }
 
@@ -192,14 +202,6 @@ export const CollectionsSection = memo(function CollectionsSection({
         navigate({
             to: "/all-collections"
         })
-        // navigate({
-        //     to: '.',
-        //     search: (prev) => ({
-        //         ...prev,
-        //         collections_all: true,
-        //         fromTrigger: 'home_collections_all',
-        //     }),
-        // })
     }
 
     return (

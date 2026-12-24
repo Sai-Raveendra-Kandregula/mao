@@ -148,7 +148,7 @@ export function HeaderBar({
         <FocusContext.Provider value={headerFocusKey}>
             <div
                 ref={headerFocusRef}
-                className="flex items-center justify-stretch gap-1 *:cursor-pointer border bg-muted p-2 rounded-full transition-transform scale-90 hover:scale-100 focus-within:scale-100"
+                className="flex items-center justify-stretch gap-1 *:cursor-pointer border bg-muted p-1 rounded-full transition-transform scale-90 hover:scale-100 focus-within:scale-100"
             >
                 <Button variant={'ghost'} inert title="Mao" size={'header'} className={'aspect-square p-0'}>
                     <PawPrintIcon />
