@@ -90,19 +90,21 @@ export function MaoScrollArea({
         const { maxScroll } = metricsRef.current;
         const clamped = Math.max(0, Math.min(nextOffset, maxScroll));
 
-        // Skip no-op writes (e.g., horizontal focus moves on the same row)
         if (Math.abs(clamped - currentOffsetRef.current) < 1 && !instant) return;
         currentOffsetRef.current = clamped;
 
-        const targetTransform = `translate3d(0, ${-clamped}px, 0)`;
         const targetTransition = instant
             ? "none"
             : "transform 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94)";
 
         if (content.style.transition !== targetTransition) {
             content.style.transition = targetTransition;
+            if (!instant) {
+                // Force style flush so the transition actually applies on this frame
+                void content.offsetHeight;
+            }
         }
-        content.style.transform = targetTransform;
+        content.style.transform = `translate3d(0, ${-clamped}px, 0)`;
     }, []);
 
     const getDesktopScroller = useCallback(() => {
@@ -240,6 +242,15 @@ export function MaoScrollArea({
 
     useEffect(() => {
         if (!isTV) return;
+        const content = contentRef.current;
+        if (!content) return;
+
+        content.style.transition = "transform 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94)";
+        content.style.transform = "translate3d(0, 0, 0)";
+    }, [isTV]);
+
+    useEffect(() => {
+        if (!isTV) return;
         measure();
         const viewport = viewportRef.current;
         const content = contentRef.current;
@@ -256,7 +267,7 @@ export function MaoScrollArea({
         observer.observe(content);
 
         return () => observer.disconnect();
-    }, [isTV, measure, scrollToElement]);
+    }, [isTV, measure, applyTvOffset]);
 
     useEffect(() => {
         if (!isTV) return;
@@ -270,7 +281,17 @@ export function MaoScrollArea({
             if (target === viewport || target.hasAttribute("data-mao-no-focus-scroll")) return;
 
             const carouselWindow = target.closest<HTMLElement>("[data-carousel-role='window']");
-            scrollToElement(carouselWindow ?? target, { block: "center" });
+
+            const blockPreference = target.getAttribute("data-mao-scroll-preference-block") as ScrollLogicalPosition || "center"
+            // const inlinePreference = target.getAttribute("data-mao-scroll-preference-inline") as ScrollLogicalPosition || "nearest"
+
+            if (carouselWindow) {
+                scrollToElement(carouselWindow, { block: "center" });
+            }
+            else {
+                scrollToElement(target, { block: blockPreference });
+            }
+
         };
 
         viewport.addEventListener("focusin", handleFocusIn);
@@ -302,7 +323,7 @@ export function MaoScrollArea({
                         e.currentTarget.scrollTop = 0;
                     }
                 }}
-                className={cn("relative h-full w-full overflow-clip contain-strict", className)}
+                className={cn("relative h-full w-full overflow-clip contain-[layout_style]", className)}
             >
                 <div
                     ref={contentRef}
