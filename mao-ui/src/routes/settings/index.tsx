@@ -114,7 +114,7 @@ function ManagePage() {
   })
 
   return (
-    <div className="flex h-[calc(100vh-6rem)] flex-col overflow-hidden px-6 pt-4 text-white md:px-16 lg:px-24">
+    <div className="flex h-[calc(100vh-6rem)] flex-col overflow-hidden px-6 pt-8 text-white md:px-16">
       {/* Tabs */}
       <div className="mb-6 flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800/80 pb-3">
         <Button

@@ -1,6 +1,6 @@
 import { clearSavedHomeScroll } from "#lib/scroll-memory";
 import { doesFocusableExist, FocusContext, setFocus, useFocusable } from "#lib/spatial-navigation";
-import { useRouterState, type LinkComponentProps } from "@tanstack/react-router";
+import { useNavigate, useRouterState, type LinkComponentProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Button } from "./ui/button";
 import { useHeaderContext } from "../context/header";
@@ -41,6 +41,7 @@ function HeaderNavButton({
     return (
         <FocusingLinkButton
             focusKey={focusKey}
+            data-role="header-button"
             // variant={focused || !!active ? 'secondary' : 'header'}
             variant={'header'}
             size="header"
@@ -108,10 +109,12 @@ function HeaderProfileButton({
 }
 
 export function HeaderBar({
-    openProfileMenu
+    isScrolled = false,
 }: {
     openProfileMenu: () => void
+    isScrolled ?: boolean
 }) {
+    const navigate = useNavigate();
     const { type } = useHeaderContext()
     const pathname = useRouterState({ select: (s) => s.location.pathname })
     const searchParams = useRouterState({ select: (s) => s.location.search as Record<string, unknown> })
@@ -148,7 +151,11 @@ export function HeaderBar({
         <FocusContext.Provider value={headerFocusKey}>
             <div
                 ref={headerFocusRef}
-                className="flex items-center justify-stretch gap-1 *:cursor-pointer border bg-muted p-1 rounded-full transition-transform scale-90 hover:scale-100 focus-within:scale-100"
+                className={cn(
+                    "h-14 w-full flex items-center justify-stretch gap-1 *:cursor-pointer border bg-muted/80 backdrop-blur-sm p-1 rounded-full",
+                    "transition-[transform,width] duration-300 shadow-xl/50 scale-100 hover:scale-100 focus-within:scale-100",
+                    isScrolled && "w-14 hover:w-full contain-content"
+                )}
             >
                 <Button variant={'ghost'} inert title="Mao" size={'header'} className={'aspect-square p-0'}>
                     <PawPrintIcon />
@@ -171,7 +178,10 @@ export function HeaderBar({
                 {activeProfile && (
                     <HeaderProfileButton
                         focusKey="NAV_PROFILE"
-                        onClick={() => openProfileMenu()}
+                        onClick={() => {
+                            navigate({ to: '/profile' })
+                            // openProfileMenu()
+                        }}
                         className="aspect-square p-0 gap-2 rounded-full bg-muted/80 border border-white/10"
                     >
                         <span className="flex size-full items-center justify-center rounded-full bg-muted text-foreground text-base font-bold border border-white/10">

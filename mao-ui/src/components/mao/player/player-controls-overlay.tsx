@@ -197,7 +197,7 @@ export function PlayerControlsOverlay({
   onSelectMediaFile,
 }: PlayerControlsOverlayProps) {
 
-  const appliedDescription = (description || releaseDate) ? `${description} ${releaseDate ? new Date(releaseDate).getFullYear() : ""}`.trim() : undefined
+  const appliedDescription = (description || releaseDate) ? `${description || ""} ${releaseDate ? new Date(releaseDate).getFullYear() : ""}`.trim() : undefined
   return (
     <div className="fixed inset-0 z-30 grid grid-rows-[auto_1fr_auto] gap-8 pointer-events-none">
       <FocusContext.Provider value={playerFocusKey}>
@@ -416,124 +416,124 @@ export function PlayerControlsOverlay({
                     <div />
                     <div className="flex flex-wrap items-center justify-center gap-3">
 
-                    {mediaFiles.length > 1 && (
-                      <>
-                        <Button
-                          ref={(el: HTMLButtonElement | null) => {
-                            versionFocusRef.current = el
-                            versionButtonRef.current = el
-                          }}
-                          variant="outline"
-                          onClick={() => setVersionDialogOpen(true)}
-                          className={cn(
-                            'cursor-pointer transition-all',
-                            versionFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
-                          )}
-                        >
-                          Version:{' '}
-                          {activeMediaFile?.label ||
-                            activeMediaFile?.resolution_label ||
-                            activeMediaFile?.resolution ||
-                            `File #${activeMediaFile?.id}`}
-                        </Button>
-                        <VersionDialog
-                          open={versionDialogOpen}
-                          onOpenChange={setVersionDialogOpen}
-                          containerRef={containerRef}
-                          mediaFiles={mediaFiles}
-                          selectedMediaId={selectedMediaId}
-                          onSelect={onSelectMediaFile}
-                        />
-                      </>
-                    )}
-
-                    <Button
-                      ref={(el: HTMLButtonElement | null) => {
-                        audioFocusRef.current = el
-                        audioButtonRef.current = el
-                      }}
-                      onClick={() => setAudioDialogOpen(true)}
-                      className={cn(
-                        'cursor-pointer transition-all',
-                        audioFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
+                      {mediaFiles.length > 1 && (
+                        <>
+                          <Button
+                            ref={(el: HTMLButtonElement | null) => {
+                              versionFocusRef.current = el
+                              versionButtonRef.current = el
+                            }}
+                            variant="outline"
+                            onClick={() => setVersionDialogOpen(true)}
+                            className={cn(
+                              'cursor-pointer transition-all',
+                              versionFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
+                            )}
+                          >
+                            Version:{' '}
+                            {activeMediaFile?.label ||
+                              activeMediaFile?.resolution_label ||
+                              activeMediaFile?.resolution ||
+                              `File #${activeMediaFile?.id}`}
+                          </Button>
+                          <VersionDialog
+                            open={versionDialogOpen}
+                            onOpenChange={setVersionDialogOpen}
+                            containerRef={containerRef}
+                            mediaFiles={mediaFiles}
+                            selectedMediaId={selectedMediaId}
+                            onSelect={onSelectMediaFile}
+                          />
+                        </>
                       )}
-                    >
-                      {(() => {
-                        const baseLabel = selectedAudio
-                          ? formatAudioTrackLabel(selectedAudio)
-                          : 'No Audio Available'
-                        if (!isAudioTranscoding || !transcodedAudioLabel) {
-                          return <>Audio: {baseLabel}</>
-                        }
-                        return (
-                          <>
-                            <span>Audio:</span>{' '}
-                            <span className="opacity-50">{baseLabel}</span>
-                            <span className="ml-1.5 text-amber-300 font-medium">→ {transcodedAudioLabel}</span>
-                          </>
-                        )
-                      })()}
-                    </Button>
-                    <AudioTrackDialog
-                      open={audioDialogOpen}
-                      onOpenChange={setAudioDialogOpen}
-                      containerRef={containerRef}
-                      audioTracks={activeMediaFile?.audio_codec}
-                      selectedAudioTrackId={selectedAudioTrackId}
-                      onSelect={onSelectAudio}
-                    />
 
-                    <Button
-                      ref={(el: HTMLButtonElement | null) => {
-                        subFocusRef.current = el
-                        subButtonRef.current = el
-                      }}
-                      onClick={() => setSubtitleDialogOpen(true)}
-                      className={cn(
-                        'cursor-pointer transition-all',
-                        subFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
-                      )}
-                    >
-                      Subtitles:{' '}
-                      {selectedSubtitle
-                        ? formatSubtitleTrackLabel(selectedSubtitle)
-                        : activeForcedSubtitle
-                          ? 'Off (Forced)'
-                          : 'Off'}
-                    </Button>
-                    <SubtitleTrackDialog
-                      open={subtitleDialogOpen}
-                      onOpenChange={setSubtitleDialogOpen}
-                      containerRef={containerRef}
-                      subtitleTracks={activeMediaFile?.subtitle_tracks}
-                      selectedSubTrackId={selectedSubTrackId}
-                      onSelect={onSelectSubtitle}
-                    />
-
-                    {chapters.length > 0 && (
                       <Button
                         ref={(el: HTMLButtonElement | null) => {
-                          chaptersFocusRef.current = el
-                          chaptersButtonRef.current = el
+                          audioFocusRef.current = el
+                          audioButtonRef.current = el
                         }}
-                        onClick={() => {
-                          if (chaptersCarouselOpen) {
-                            onCloseChaptersCarousel(true)
-                          } else {
-                            onOpenChaptersCarousel()
-                          }
-                        }}
+                        onClick={() => setAudioDialogOpen(true)}
                         className={cn(
-                          'cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden',
-                          chaptersCarouselOpen && 'ring-2 ring-white/70',
-                          chaptersFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
+                          'cursor-pointer transition-all',
+                          audioFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
                         )}
                       >
-                        <span className="truncate">
-                          {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
-                        </span>
+                        {(() => {
+                          const baseLabel = selectedAudio
+                            ? formatAudioTrackLabel(selectedAudio)
+                            : 'No Audio Available'
+                          if (!isAudioTranscoding || !transcodedAudioLabel) {
+                            return <>Audio: {baseLabel}</>
+                          }
+                          return (
+                            <>
+                              <span>Audio:</span>{' '}
+                              <span className="opacity-50">{baseLabel}</span>
+                              <span className="ml-1.5 text-amber-300 font-medium">→ {transcodedAudioLabel}</span>
+                            </>
+                          )
+                        })()}
                       </Button>
-                    )}
+                      <AudioTrackDialog
+                        open={audioDialogOpen}
+                        onOpenChange={setAudioDialogOpen}
+                        containerRef={containerRef}
+                        audioTracks={activeMediaFile?.audio_codec}
+                        selectedAudioTrackId={selectedAudioTrackId}
+                        onSelect={onSelectAudio}
+                      />
+
+                      <Button
+                        ref={(el: HTMLButtonElement | null) => {
+                          subFocusRef.current = el
+                          subButtonRef.current = el
+                        }}
+                        onClick={() => setSubtitleDialogOpen(true)}
+                        className={cn(
+                          'cursor-pointer transition-all',
+                          subFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
+                        )}
+                      >
+                        Subtitles:{' '}
+                        {selectedSubtitle
+                          ? formatSubtitleTrackLabel(selectedSubtitle)
+                          : activeForcedSubtitle
+                            ? 'Off (Forced)'
+                            : 'Off'}
+                      </Button>
+                      <SubtitleTrackDialog
+                        open={subtitleDialogOpen}
+                        onOpenChange={setSubtitleDialogOpen}
+                        containerRef={containerRef}
+                        subtitleTracks={activeMediaFile?.subtitle_tracks}
+                        selectedSubTrackId={selectedSubTrackId}
+                        onSelect={onSelectSubtitle}
+                      />
+
+                      {chapters.length > 0 && (
+                        <Button
+                          ref={(el: HTMLButtonElement | null) => {
+                            chaptersFocusRef.current = el
+                            chaptersButtonRef.current = el
+                          }}
+                          onClick={() => {
+                            if (chaptersCarouselOpen) {
+                              onCloseChaptersCarousel(true)
+                            } else {
+                              onOpenChaptersCarousel()
+                            }
+                          }}
+                          className={cn(
+                            'cursor-pointer transition-all max-w-56 min-w-0 overflow-hidden',
+                            chaptersCarouselOpen && 'ring-2 ring-white/70',
+                            chaptersFocused && 'ring-2 ring-white scale-105 bg-white/20 text-white'
+                          )}
+                        >
+                          <span className="truncate">
+                            {currentChapter ? `Chapter: ${currentChapter.title}` : `Chapters (${chapters.length})`}
+                          </span>
+                        </Button>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-end gap-2">

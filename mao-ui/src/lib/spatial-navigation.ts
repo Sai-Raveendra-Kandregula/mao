@@ -192,7 +192,7 @@ export function initSpatialNavigation(): () => void {
 
         // activeDialog.dispatchEvent(new CustomEvent('mao:close-dialog'))
         window.dispatchEvent(new CustomEvent('mao:close-dialog'))
-        // console.log("hereee 1")
+        console.log("hereee 1")
         // console.log(activeDialog)
         return
       }

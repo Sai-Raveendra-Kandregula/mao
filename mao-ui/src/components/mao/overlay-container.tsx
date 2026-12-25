@@ -65,7 +65,7 @@ export function OverlayContainer({
                     className
                 )}
                 onKeyDown={(e) => {
-                    if (e.key === "Escape") {
+                    if (e.key === "Escape" || e.key === "Back") {
                         e.stopPropagation()
                         onClose?.()
                     }

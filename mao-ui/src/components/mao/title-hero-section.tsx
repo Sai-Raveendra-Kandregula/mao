@@ -24,6 +24,7 @@ import { useAddMovieToWatchlist } from '../../api/generated/hooks/useAddMovieToW
 import { useRemoveMovieFromWatchlist } from '../../api/generated/hooks/useRemoveMovieFromWatchlist'
 import type { GetMovieByIdStatus200 } from '../../api/generated/types/GetMovieById'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
+import { usePlayTitle } from '../../utils/playback-helpers'
 
 const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 1080
 const hideHeight = viewportHeight / 1.5
@@ -249,7 +250,7 @@ function VersionSelectControl({
                         <SelectItem
                             key={f.id}
                             value={String(f.id)}
-                            className="cursor-pointer rounded-xl px-3.5 py-2.5 pr-9 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/10 focus:bg-white/15 focus:text-white data-highlighted:bg-white/15 data-highlighted:text-white data-[selected]:font-semibold data-[selected]:text-white"
+                            className="cursor-pointer rounded-xl px-3.5 py-2.5 pr-9 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/10 focus:bg-white/15 focus:text-white data-highlighted:bg-white/15 data-highlighted:text-white data-selected:font-semibold data-selected:text-white"
                         >
                             {formatVersionLabel(f)}
                         </SelectItem>
@@ -273,8 +274,6 @@ export interface TitleHeroSectionProps {
     scrollY?: MotionValue<number>
     showActions?: boolean
     focusPlayOnMount?: boolean
-    onPlay?: (mediaId?: number) => void
-    onRestart?: (mediaId?: number) => void
     onPlus?: () => void
     onInfo?: () => void
     onSubDialogOpenChange?: (open: boolean) => void
@@ -293,8 +292,6 @@ export function TitleHeroSection({
     scrollY: externalScrollY,
     showActions = true,
     focusPlayOnMount = true,
-    onPlay,
-    onRestart,
     onPlus,
     onInfo,
     onSubDialogOpenChange,
@@ -470,6 +467,8 @@ export function TitleHeroSection({
     const runtime = 'runtime' in movie ? movie.runtime : undefined
     const tagline = 'tagline' in movie ? movie.tagline : undefined
     const directors = (crew || []).filter((c) => c.job.toLowerCase() === 'director')
+
+    const {play} = usePlayTitle(movie.id)
 
     return (
         <motion.div
@@ -649,7 +648,9 @@ export function TitleHeroSection({
                                                                 focusKey="TITLE_ACTION_PLAY"
                                                                 focusOnMount={focusPlayOnMount}
                                                                 onArrowPress={undefined}
-                                                                onClick={() => onPlay?.(selectedMediaId)}
+                                                                onClick={() => {
+                                                                    play({ media_id: selectedMediaId, from_start: !hasSavedProgress, fromTrigger})
+                                                                }}
                                                                 size="lg"
                                                                 blockScrollPosition="end"
                                                             >
@@ -672,7 +673,9 @@ export function TitleHeroSection({
                                                                     variant="outline"
                                                                     focusKey="TITLE_ACTION_RESTART"
                                                                     onArrowPress={undefined}
-                                                                    onClick={() => onRestart?.(selectedMediaId)}
+                                                                    onClick={() => {
+                                                                        play({ media_id: selectedMediaId, from_start: true, fromTrigger})
+                                                                    }}
                                                                     blockScrollPosition="end"
                                                                 >
                                                                     <RotateCcw className="h-5 w-5" /> Watch from Beginning

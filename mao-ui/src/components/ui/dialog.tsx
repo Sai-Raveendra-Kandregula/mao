@@ -7,30 +7,32 @@ import { XIcon } from "lucide-react"
 import { isWebOS } from "#lib/platform"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
+  const onOpenChangeRef = React.useRef(props.onOpenChange)
+  onOpenChangeRef.current = props.onOpenChange
+
   React.useEffect(() => {
-    const ac = new AbortController
-    window.addEventListener('mao:close-dialog', (e) => {
-      console.log(e)
-      e.stopImmediatePropagation();
-      props.onOpenChange?.(false, {
-        'event': e,
-        'reason': 'imperative-action',
+    if (!props.open) return
+
+    const handleClose = (e: Event) => {
+      e.stopImmediatePropagation()
+      onOpenChangeRef.current?.(false, {
+        event: e,
+        reason: 'imperative-action',
         isPropagationAllowed: false,
         isCanceled: false,
         allowPropagation: () => { },
         cancel: () => { },
         trigger: undefined,
-        preventUnmountOnClose: () => { }
+        preventUnmountOnClose: () => { },
       })
-    }, {
-      signal: ac.signal,
-      capture: true
-    })
+    }
+
+    window.addEventListener('mao:close-dialog', handleClose, { capture: true })
 
     return () => {
-      ac.abort()
+      window.removeEventListener('mao:close-dialog', handleClose, { capture: true })
     }
-  }, [])
+  }, [props.open])
 
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }

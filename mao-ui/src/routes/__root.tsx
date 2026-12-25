@@ -185,6 +185,10 @@ const RootLayout = () => {
 
   useEffect(() => {
     setIsScrolled(false)
+    if(pathname.startsWith("/search")){
+      return;
+    }
+    
     const handleScroll = (e: Event) => {
       const target = e.target as HTMLElement | Document | null
       const top =
@@ -207,19 +211,20 @@ const RootLayout = () => {
     <>
       <header
         className={cn(
-          'grid grid-cols-[1fr_auto_1fr] gap-3',
+          'grid grid-cols-[auto_1fr] gap-3',
           'relative',
           type === 'floating' && 'absolute',
           type === 'hidden' && 'hidden',
-          'top-0 h-24 px-6 w-full z-50 transition-[top] duration-500',
-          isScrolled && '-top-full',
+          'top-0 p-10 pb-0 w-full z-50 transition-[top,padding] duration-500',
+          isScrolled && 'pt-8',
+          // isScrolled && '-top-full',
         )}
       >
-        <div className='col-start-2 my-auto'>
+        <div className='col-start-1 my-auto'>
           <SpatialFocusGroupContext.Provider value={{
             focusable: !profileMenuOpen && !exitDialogOpen
           }}>
-            <HeaderBar openProfileMenu={() => {
+            <HeaderBar isScrolled={isScrolled} openProfileMenu={() => {
               setProfileMenuOpen(true)
             }
             } />
@@ -229,16 +234,16 @@ const RootLayout = () => {
       <div
         className={cn(
           'fixed h-screen w-screen top-0',
-          'bg-linear-to-b from-violet-800/20 to-transparent -z-2'
+          'bg-linear-to-b from-gray-800/40 to-transparent -z-2'
         )}
       />
       <Outlet />
-      <ProfileOverlay
+      {/* <ProfileOverlay
         open={profileMenuOpen}
         onOpenChange={setProfileMenuOpen}
         onSwitchProfile={() => void navigate({ to: '/profiles' })}
         onSignOut={() => void logout()}
-      />
+      /> */}
       {isWebOS() && <AppExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />}
     </>
   )

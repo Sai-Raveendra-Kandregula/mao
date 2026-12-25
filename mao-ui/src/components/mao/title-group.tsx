@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { MovieItem } from '#components/mao/movie-item'
 import { OverlayContainer } from '#components/mao/overlay-container'
@@ -44,7 +43,6 @@ export function TitleGroup({
     onClose,
     onTitleSelect
 }: TitleGroupProps) {
-    const navigate = useNavigate()
     const queryClient = useQueryClient()
     const [focusedMovieId, setFocusedMovieId] = useState<number | null>(null)
     const [slideDirection, setSlideDirection] = useState(1)
@@ -207,18 +205,6 @@ export function TitleGroup({
                     backdropSlideDirection={slideDirection}
                     showActions
                     focusPlayOnMount={false}
-                    onPlay={(mediaId) => {
-                        navigate({
-                            to: '/play',
-                            search: { title_id: displayMovie.id, mediaId, fromTrigger: trigger, from_start: false },
-                        })
-                    }}
-                    onRestart={(mediaId) => {
-                        navigate({
-                            to: '/play',
-                            search: { title_id: displayMovie.id, mediaId, fromTrigger: trigger, from_start: true },
-                        })
-                    }}
                     onInfo={() => setInfoOpen(true)}
                     onSubDialogOpenChange={setHeroSubDialogOpen}
                     className="h-full"

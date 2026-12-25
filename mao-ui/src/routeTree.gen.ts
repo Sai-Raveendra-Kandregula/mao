@@ -20,6 +20,7 @@ import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
 import { Route as SearchIndexRouteImport } from './routes/search/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as HomeAllCollectionsCollectionChar123idChar125RouteImport } from './routes/_home/all-collections/collection-{$id}'
+import { Route as HomeProfileIndexRouteImport } from './routes/_home/profile/index'
 import { Route as HomeTitleChar123idChar125IndexRouteImport } from './routes/_home/title-{$id}/index'
 import { Route as HomeCollectionChar123idChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/collection-{$id}/title-{$id}/index'
 import { Route as HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/all-collections/collection-{$id}/title-{$id}/index'
@@ -80,6 +81,11 @@ const HomeAllCollectionsCollectionChar123idChar125Route =
     path: '/collection-{$id}',
     getParentRoute: () => HomeAllCollectionsRoute,
   } as any)
+const HomeProfileIndexRoute = HomeProfileIndexRouteImport.update({
+  id: '/profile/',
+  path: '/profile/',
+  getParentRoute: () => HomeRouteRoute,
+} as any)
 const HomeTitleChar123idChar125IndexRoute =
   HomeTitleChar123idChar125IndexRouteImport.update({
     id: '/title-{$id}/',
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
+  '/profile/': typeof HomeProfileIndexRoute
   '/title-{$id}/': typeof HomeTitleChar123idChar125IndexRoute
   '/collection-{$id}/title-{$id}/': typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute
   '/all-collections/collection-{$id}/title-{$id}/': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
@@ -127,6 +134,7 @@ export interface FileRoutesByTo {
   '/search': typeof SearchIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
+  '/profile': typeof HomeProfileIndexRoute
   '/title-{$id}': typeof HomeTitleChar123idChar125IndexRoute
   '/collection-{$id}/title-{$id}': typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute
   '/all-collections/collection-{$id}/title-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
@@ -144,6 +152,7 @@ export interface FileRoutesById {
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/_home/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
+  '/_home/profile/': typeof HomeProfileIndexRoute
   '/_home/title-{$id}/': typeof HomeTitleChar123idChar125IndexRoute
   '/_home/collection-{$id}/title-{$id}/': typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute
   '/_home/all-collections/collection-{$id}/title-{$id}/': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
@@ -161,6 +170,7 @@ export interface FileRouteTypes {
     | '/search/'
     | '/settings/'
     | '/all-collections/collection-{$id}'
+    | '/profile/'
     | '/title-{$id}/'
     | '/collection-{$id}/title-{$id}/'
     | '/all-collections/collection-{$id}/title-{$id}/'
@@ -176,6 +186,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/all-collections/collection-{$id}'
+    | '/profile'
     | '/title-{$id}'
     | '/collection-{$id}/title-{$id}'
     | '/all-collections/collection-{$id}/title-{$id}'
@@ -192,6 +203,7 @@ export interface FileRouteTypes {
     | '/search/'
     | '/settings/'
     | '/_home/all-collections/collection-{$id}'
+    | '/_home/profile/'
     | '/_home/title-{$id}/'
     | '/_home/collection-{$id}/title-{$id}/'
     | '/_home/all-collections/collection-{$id}/title-{$id}/'
@@ -286,6 +298,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HomeAllCollectionsCollectionChar123idChar125RouteImport
       parentRoute: typeof HomeAllCollectionsRoute
     }
+    '/_home/profile/': {
+      id: '/_home/profile/'
+      path: '/profile'
+      fullPath: '/profile/'
+      preLoaderRoute: typeof HomeProfileIndexRouteImport
+      parentRoute: typeof HomeRouteRoute
+    }
     '/_home/title-{$id}/': {
       id: '/_home/title-{$id}/'
       path: '/title-{$id}'
@@ -356,6 +375,7 @@ interface HomeRouteRouteChildren {
   HomeCollectionChar123idChar125RouteRoute: typeof HomeCollectionChar123idChar125RouteRouteWithChildren
   HomeAllCollectionsRoute: typeof HomeAllCollectionsRouteWithChildren
   HomeIndexRoute: typeof HomeIndexRoute
+  HomeProfileIndexRoute: typeof HomeProfileIndexRoute
   HomeTitleChar123idChar125IndexRoute: typeof HomeTitleChar123idChar125IndexRoute
 }
 
@@ -364,6 +384,7 @@ const HomeRouteRouteChildren: HomeRouteRouteChildren = {
     HomeCollectionChar123idChar125RouteRouteWithChildren,
   HomeAllCollectionsRoute: HomeAllCollectionsRouteWithChildren,
   HomeIndexRoute: HomeIndexRoute,
+  HomeProfileIndexRoute: HomeProfileIndexRoute,
   HomeTitleChar123idChar125IndexRoute: HomeTitleChar123idChar125IndexRoute,
 }
 

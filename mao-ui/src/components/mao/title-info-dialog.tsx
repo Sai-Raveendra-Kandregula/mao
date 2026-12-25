@@ -8,6 +8,7 @@ import { setFocus, useFocusable } from '#lib/spatial-navigation'
 import { formatDuration } from '../../utils/time'
 import { formatBytes } from '../../utils/size'
 import type { GetMovieByIdStatus200 } from '../../api/generated/types/GetMovieById'
+import { isWebOS } from '#lib/platform'
 
 export interface TitleInfoDialogProps {
     open: boolean
@@ -115,7 +116,7 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent showCloseButton={true} className="grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted">
+            <DialogContent showCloseButton={!isWebOS()} className="grid-rows-[auto_1fr] h-[85vh] w-full min-w-[50vw] bg-muted">
                 <DialogHeader className="shrink min-h-0 p-6">
                     <DialogTitle className="text-2xl font-bold">
                         {movie?.title}

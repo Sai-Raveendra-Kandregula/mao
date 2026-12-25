@@ -317,7 +317,7 @@ function SearchPage() {
         <FocusContext.Provider value={pageFocusKey}>
             <div
                 ref={pageRef}
-                className="flex h-[calc(100vh-6rem)] w-full flex-col gap-6 px-8 pb-6 lg:flex-row lg:px-14 overflow-hidden"
+                className="flex h-[calc(100vh-6rem)] w-full flex-col gap-6 p-8 lg:flex-row lg:px-14 overflow-hidden"
             >
                 {/* Left Sidebar: Input Box, TV On-Screen Keyboard, and Suggestions/Recommendations */}
                 <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-88 xl:w-96 min-h-0">

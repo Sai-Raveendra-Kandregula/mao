@@ -274,10 +274,10 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 
 	// 5. Resolve Starting Position
 	var startSeconds float64 = 0
-	if req.StartSeconds != nil && *req.StartSeconds >= 0 {
-		startSeconds = float64(*req.StartSeconds)
-	} else if req.FromStart != nil && *req.FromStart {
+	if req.FromStart != nil && *req.FromStart {
 		startSeconds = 0
+	} else if req.StartSeconds != nil && *req.StartSeconds >= 0 {
+		startSeconds = float64(*req.StartSeconds)
 	} else if savedProgress != nil && !savedProgress.Completed && savedProgress.PositionSeconds > 0 {
 		startSeconds = float64(savedProgress.PositionSeconds)
 	}

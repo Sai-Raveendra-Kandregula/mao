@@ -65,8 +65,6 @@ export function TitlePreview({id} : {
 
     useDocumentTitle(movie?.title || `Title ${id}`)
 
-    const mountTimeRef = useRef(Date.now())
-
     useEffect(() => {
         const timer = setTimeout(() => {
             setFocus('TITLE_ACTION_PLAY')
@@ -224,19 +222,6 @@ export function TitlePreview({id} : {
                         isFromOverlay={isFromOverlay}
                         isReady={stage >= 1}
                         scrollY={scrollY}
-                        onPlay={(mediaId) => {
-                            navigate({
-                                to: '/play',
-                                search: { title_id: id, mediaId, fromTrigger, from_start: false },
-                            })
-                        }}
-                        onRestart={(mediaId) => {
-                            if (Date.now() - mountTimeRef.current < 400) return
-                            navigate({
-                                to: '/play',
-                                search: { title_id: id, mediaId, fromTrigger, from_start: true },
-                            })
-                        }}
                         onInfo={() => setInfoOpen(true)}
                     />
                 )}

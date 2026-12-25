@@ -88,7 +88,6 @@ export const MovieItem = memo(function MovieItem({
                     mediaId: progress.media_file_id ?? undefined,
                     audio: progress.audio_track_id ?? undefined,
                     sub: progress.subtitle_track_id ?? undefined,
-                    from_start: false,
                 },
             })
             return
@@ -174,11 +173,11 @@ export const MovieItem = memo(function MovieItem({
             >
                 {/* Poster Card Container */}
                 <div className={cn(
-                    'relative rounded-xl overflow-clip',
+                    'relative rounded-3xl overflow-clip',
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',
                     'group-hover:border-4 group-hover:border-white',
                     "min-h-0 min-w-0",
-                    orientation === "landscape" ? "aspect-video h-full" : "aspect-2/3 w-full",
+                    orientation === "landscape" ? "aspect-video h-full rounded-2xl" : "aspect-2/3 w-full",
                     cardClassName
                 )}>
                     {posterUrl ? (
@@ -204,7 +203,7 @@ export const MovieItem = memo(function MovieItem({
 
                     {progress && (
                         <>
-                            <div className="absolute bottom-0 left-0 right-0 px-4 pb-2 pt-10 bg-linear-to-t from-black to-transparent">
+                            <div className="absolute bottom-0 left-0 right-0 px-4 pb-4 pt-10 bg-linear-to-t from-black to-transparent">
                                 <div className="h-2 border border-border/50 rounded-full bg-gray-700/75 overflow-hidden">
                                     <div
                                         className="h-full bg-white rounded-full transition-all"
