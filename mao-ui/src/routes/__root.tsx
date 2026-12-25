@@ -3,7 +3,6 @@ import { useEffect, useState, useRef } from 'react'
 import { useHeaderContext } from '../context/header'
 import { cn } from 'cn'
 import { initPlatform, isWebOS } from '../lib/platform'
-import { ProfileOverlay } from '#components/mao/profile-overlay'
 import { useAuth } from '../context/auth'
 import { getSavedHomeScroll } from '#lib/scroll-memory'
 import {
@@ -22,7 +21,7 @@ import { useDebouncedState } from '@tanstack/react-pacer'
 const RootLayout = () => {
   const navigate = useNavigate()
   const { type } = useHeaderContext()
-  const { activeProfile, isSetup, isCheckingSetup, token, logout } = useAuth()
+  const { activeProfile, isSetup, isCheckingSetup, token } = useAuth()
 
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)

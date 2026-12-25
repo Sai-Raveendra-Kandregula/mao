@@ -237,6 +237,9 @@ export function initSpatialNavigation(): () => void {
       }
 
       if (currentPath === '/') {
+        if (isWebOS()) {
+          window.dispatchEvent(new CustomEvent('mao:request-exit'))
+        }
         return
       }
 
