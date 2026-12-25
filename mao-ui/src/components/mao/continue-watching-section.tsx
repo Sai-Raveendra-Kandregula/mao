@@ -11,7 +11,7 @@ export const ContinueWatchingSection = memo(function ContinueWatchingSection({
   if (!movies || movies.length === 0) return null
 
   return (
-    <section className="pt-2 min-w-0 overflow-x-visible *:px-8 lg:*:px-16 h-[35vh] grid grid-cols-1 grid-rows-[auto_1fr]">
+    <section className="pt-2 min-w-0 overflow-x-visible *:px-8 lg:*:px-16 h-[37.5vh] grid grid-cols-1 grid-rows-[auto_1fr]">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4 px-8 lg:px-16">
         <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
           Continue Watching

@@ -152,7 +152,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
 
             <section
                 data-hero="true"
-                className="relative z-10 flex h-[62.5vh] min-h-[460px] w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
+                className="relative z-10 flex h-[60vh] min-h-[460px] w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
             >
                 {/* Left-aligned Movie Info & Only Focusable Button */}
                 <div className="max-w-2xl">
