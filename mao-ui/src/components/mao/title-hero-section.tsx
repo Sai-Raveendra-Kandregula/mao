@@ -218,8 +218,8 @@ function VersionSelectControl({
                 }
             }}
             className={cn(
-                'rounded-full transition-all',
-                focused && 'ring-2 ring-white scale-105'
+                'rounded-full',
+                focused && 'ring-2 ring-white'
             )}
         >
             <Select
@@ -234,6 +234,7 @@ function VersionSelectControl({
                 <SelectTrigger
                     ref={triggerRef}
                     aria-label="Select version"
+                    data-mao-scroll-preference-block="end"
                     className="h-14! max-w-64 rounded-full! border border-border bg-muted/70 px-6 text-base font-semibold text-foreground hover:bg-muted dark:border-foreground/30 dark:bg-muted dark:hover:bg-muted/80"
                 >
                     <SelectValue placeholder="Select version">
@@ -468,7 +469,7 @@ export function TitleHeroSection({
     const tagline = 'tagline' in movie ? movie.tagline : undefined
     const directors = (crew || []).filter((c) => c.job.toLowerCase() === 'director')
 
-    const {play} = usePlayTitle(movie.id)
+    const { play } = usePlayTitle(movie.id)
 
     return (
         <motion.div
@@ -597,14 +598,20 @@ export function TitleHeroSection({
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="flex min-h-6 flex-wrap items-center justify-center gap-3">
-                                            <MediaInfoTagList tags={tags} />
-                                        </div>
-                                        {tagline && (
-                                            <p className="max-w-full pt-1 text-center leading-8 italic text-foreground">
-                                                {tagline}
-                                            </p>
-                                        )}
+                                        {
+                                            !!!children &&
+                                            <>
+                                                <div className="flex min-h-6 flex-wrap items-center justify-center gap-3">
+                                                    <MediaInfoTagList tags={tags} />
+                                                </div>
+                                                {tagline && (
+                                                    <p className="max-w-full pt-1 text-center leading-8 italic text-foreground">
+                                                        {tagline}
+                                                    </p>
+                                                )}
+                                            </>
+                                        }
+
                                     </div>
                                 </motion.div>
 
@@ -649,7 +656,7 @@ export function TitleHeroSection({
                                                                 focusOnMount={focusPlayOnMount}
                                                                 onArrowPress={undefined}
                                                                 onClick={() => {
-                                                                    play({ media_id: selectedMediaId, from_start: !hasSavedProgress, fromTrigger})
+                                                                    play({ media_id: selectedMediaId, from_start: !hasSavedProgress, fromTrigger })
                                                                 }}
                                                                 size="lg"
                                                                 blockScrollPosition="end"
@@ -674,7 +681,7 @@ export function TitleHeroSection({
                                                                     focusKey="TITLE_ACTION_RESTART"
                                                                     onArrowPress={undefined}
                                                                     onClick={() => {
-                                                                        play({ media_id: selectedMediaId, from_start: true, fromTrigger})
+                                                                        play({ media_id: selectedMediaId, from_start: true, fromTrigger })
                                                                     }}
                                                                     blockScrollPosition="end"
                                                                 >
@@ -782,7 +789,7 @@ export function TitleHeroSection({
                                         )}
                                     >
                                         <div className="flex flex-1 max-w-2xl flex-col items-center justify-center gap-5">
-                                            <p className="line-clamp-4 min-h-16 max-w-full leading-8 text-foreground">
+                                            <p className="line-clamp-3 min-h-16 max-w-full leading-8 text-foreground">
                                                 {movie.overview}
                                             </p>
                                         </div>
