@@ -1,3 +1,5 @@
+import { dispatchMaoEvent } from "./events"
+
 export async function customFetch<TData, TVariables = unknown>(
   config: {
     url: string
@@ -51,7 +53,7 @@ export async function customFetch<TData, TVariables = unknown>(
 
     if (response.status === 401 && !url.includes('/api/auth/login') && !url.includes('/verify-pin')) {
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('mao:unauthorized'))
+        dispatchMaoEvent('mao:unauthorized', undefined)
       }
     }
 

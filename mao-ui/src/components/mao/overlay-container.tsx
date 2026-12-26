@@ -61,7 +61,7 @@ export function OverlayContainer({
                 // role={isDialogActive ? 'dialog' : undefined}
                 aria-modal={isDialogActive ? 'true' : undefined}
                 className={cn(
-                    'fixed top-0 left-0 z-100 h-screen w-screen overflow-hidden bg-popover',
+                    'fixed top-0 left-0 z-100 h-screen w-screen overflow-hidden bg-popover animate-home-fade-in',
                     className
                 )}
                 onKeyDown={(e) => {

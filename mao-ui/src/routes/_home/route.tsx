@@ -87,7 +87,6 @@ function Index() {
     topChild,
     savedFocus
   ])
-  // const isNonIndexMatch = childRoutes.length > 0 && (childRoutes.at(0).)
 
   return <>
     <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: (childRoutes.length === 0) && !show_id && !genre_name && !person_id && !view_all_sort }}>

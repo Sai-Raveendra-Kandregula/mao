@@ -1,4 +1,5 @@
 import { ScrollArea } from "#components/ui/scroll-area";
+import { dispatchMaoEvent } from "#lib/events";
 import { useIsWebOS } from "#lib/platform";
 import { cn } from "cn";
 import {
@@ -32,6 +33,7 @@ export interface MaoScrollAreaProps {
     className?: string;
     contentClassName?: string;
     children: ReactNode;
+    rootScroller?: boolean
 }
 
 function getOffsetTopRelativeTo(el: HTMLElement, ancestor: HTMLElement): number {
@@ -53,6 +55,7 @@ export function MaoScrollArea({
     className,
     contentClassName,
     children,
+    rootScroller = false,
 }: MaoScrollAreaProps) {
     const isTV = useIsWebOS();
     const internalViewportRef = useRef<HTMLDivElement>(null);
@@ -105,7 +108,11 @@ export function MaoScrollArea({
             }
         }
         content.style.transform = `translate3d(0, ${-clamped}px, 0)`;
-    }, []);
+
+        dispatchMaoEvent("mao:root-scroll", {
+            scrollTop: clamped
+        })
+    }, [rootScroller]);
 
     const getDesktopScroller = useCallback(() => {
         const vp = viewportRef.current;

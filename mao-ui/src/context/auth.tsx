@@ -6,6 +6,7 @@ import { getAuthMe } from '../api/generated/clients/getAuthMe'
 import { logout as apiLogout } from '../api/generated/clients/logout'
 import { client } from '../api/generated/.kubb/client'
 import { queryClient } from '../router'
+import { dispatchMaoEvent, onMaoEvent } from '#lib/events'
 
 interface AuthContextType {
   isSetup: boolean | undefined
@@ -40,7 +41,7 @@ client.interceptors.request.use(async (req) => {
 
 client.interceptors.error.use(async (err: any) => {
   if (err?.status === 401 && typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('mao:unauthorized'))
+    dispatchMaoEvent('mao:unauthorized', undefined)
   }
   return err
 })
@@ -129,8 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(PROFILE_KEY)
     }
 
-    window.addEventListener('mao:unauthorized', handleUnauthorized)
-    return () => window.removeEventListener('mao:unauthorized', handleUnauthorized)
+    return onMaoEvent('mao:unauthorized', handleUnauthorized)
   }, [])
 
   const login = useCallback(async (newToken: string, newUser: UserItem) => {

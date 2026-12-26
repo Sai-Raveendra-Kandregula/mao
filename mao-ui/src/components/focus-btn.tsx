@@ -60,6 +60,7 @@ export function FocusingButton({
   return (
     <Button
       ref={ref}
+      data-mao-scroll-preference-block={blockScrollPosition}
       className={[
         isWebOS()
           ? 'transition-none!'

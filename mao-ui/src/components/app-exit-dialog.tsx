@@ -23,17 +23,6 @@ export function AppExitConfirmDialog({
         window.close()
     }
 
-    // Listen for mao:close-dialog event (e.g. Back button pressed while dialog open)
-    // useEffect(() => {
-    //     const handleClose = () => {
-    //         if (open) {
-    //             onOpenChange(false)
-    //         }
-    //     }
-    //     window.addEventListener('mao:close-dialog', handleClose)
-    //     return () => window.removeEventListener('mao:close-dialog', handleClose)
-    // }, [open, onOpenChange])
-
     if (!isWebOS()) {
         return null
     }

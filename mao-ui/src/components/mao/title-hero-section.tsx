@@ -25,6 +25,7 @@ import { useRemoveMovieFromWatchlist } from '../../api/generated/hooks/useRemove
 import type { GetMovieByIdStatus200 } from '../../api/generated/types/GetMovieById'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 import { usePlayTitle } from '../../utils/playback-helpers'
+import { onMaoEvent } from '#lib/events'
 
 const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 1080
 const hideHeight = viewportHeight / 1.5
@@ -179,10 +180,7 @@ function VersionSelectControl({
             setFocus('TITLE_ACTION_VERSION')
             triggerRef.current?.focus({ preventScroll: true })
         }
-        window.addEventListener('mao:close-dialog', closeAndRefocus)
-        return () => {
-            window.removeEventListener('mao:close-dialog', closeAndRefocus)
-        }
+        return onMaoEvent('mao:close-dialog', closeAndRefocus)
     }, [open])
 
     const { ref, focused } = useFocusable<HTMLDivElement>({
@@ -349,11 +347,11 @@ export function TitleHeroSection({
         }
         window.addEventListener('pointerdown', handlePointerDown)
         window.addEventListener('keydown', handleKeyDown, true)
-        window.addEventListener('mao:close-dialog', handleCloseDialog)
+        const diag_cleanup = onMaoEvent('mao:close-dialog', handleCloseDialog)
         return () => {
             window.removeEventListener('pointerdown', handlePointerDown)
             window.removeEventListener('keydown', handleKeyDown, true)
-            window.removeEventListener('mao:close-dialog', handleCloseDialog)
+            diag_cleanup();
         }
     }, [reactionOpen])
 
@@ -789,7 +787,9 @@ export function TitleHeroSection({
                                         )}
                                     >
                                         <div className="flex flex-1 max-w-2xl flex-col items-center justify-center gap-5">
-                                            <p className="line-clamp-3 min-h-16 max-w-full leading-8 text-foreground">
+                                            <p className={cn(
+                                                !!children ? "line-clamp-3" : "line-clamp-5",
+                                                "min-h-16 max-w-full leading-8 text-foreground")}>
                                                 {movie.overview}
                                             </p>
                                         </div>

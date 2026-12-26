@@ -126,7 +126,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
     return (
         <>
             {/* Full-bleed Backdrop spanning ~90% of window height (underlaps header, spotlight info, and first row) */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[88vh] min-h-[600px] overflow-hidden select-none">
+            <div className="animate-home-fade-in pointer-events-none absolute inset-x-0 top-0 z-0 h-[88vh] min-h-150 overflow-hidden select-none">
                 <AnimatePresence initial={false} custom={slideDirection} mode="popLayout">
                     {backdropUrl && (
                         <motion.img
@@ -139,6 +139,9 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
                             src={backdropUrl}
                             alt={activeMovie.title}
+                            loading='eager'
+                            decoding='async'
+                            fetchPriority='high'
                             className="h-full w-full object-cover object-center"
                         />
                     )}
@@ -152,7 +155,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
 
             <section
                 data-hero="true"
-                className="relative z-10 flex h-[60vh] min-h-[460px] w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
+                className="relative z-10 animate-home-fade-in flex h-[60vh] min-h-115 w-full flex-col justify-end px-8 pb-8 lg:px-16 select-none"
             >
                 {/* Left-aligned Movie Info & Only Focusable Button */}
                 <div className="max-w-2xl">
@@ -231,7 +234,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                                 <Link
                                     to="/title-{$id}"
                                     params={{
-                                        id : `${activeMovie.id}`
+                                        id: `${activeMovie.id}`
                                     }}
                                     search={{ fromTrigger: 'spotlight' }}
                                 >

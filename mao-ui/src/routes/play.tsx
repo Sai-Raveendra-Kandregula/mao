@@ -30,6 +30,7 @@ import { usePlaybackActivity } from '../hooks/player/use-playback-activity'
 import { useHlsPlayer } from '../hooks/player/use-hls-player'
 import { getPlaybackFromStartOptionAtomic } from '../utils/playback-helpers'
 import type { CreatePlaybackSessionRequest } from '../api/generated/types/CreatePlaybackSessionRequest'
+import { onMaoEvent } from '#lib/events'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
@@ -1441,15 +1442,10 @@ function RouteComponent() {
   // Dismiss open dialogs or chapters carousel on mao:close-dialog (e.g. TV remote Back button)
   useEffect(() => {
     const handleClose = () => {
-      // if (audioDialogOpen) setAudioDialogOpen(false)
-      // if (subtitleDialogOpen) setSubtitleDialogOpen(false)
-      // if (versionDialogOpen) setVersionDialogOpen(false)
       if (chaptersCarouselOpen) closeChaptersCarousel(true)
     }
-    window.addEventListener('mao:close-dialog', handleClose)
-    return () => window.removeEventListener('mao:close-dialog', handleClose)
+    return onMaoEvent('mao:close-dialog', handleClose)
   }, [chaptersCarouselOpen, closeChaptersCarousel])
-  // }, [audioDialogOpen, subtitleDialogOpen, versionDialogOpen, chaptersCarouselOpen, closeChaptersCarousel])
 
   useEffect(() => {
     return () => {
@@ -1756,10 +1752,10 @@ function RouteComponent() {
       }
     }
 
-    window.addEventListener('mao:player-back', handlePlayerBack)
+    const pb_ev_cleanup = onMaoEvent('mao:player-back', handlePlayerBack)
     window.addEventListener('keydown', handleKeyDown, true)
     return () => {
-      window.removeEventListener('mao:player-back', handlePlayerBack)
+      pb_ev_cleanup();
       window.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, inSkipPrompt, inIntroStretch, inCreditsStretch, chaptersCarouselOpen, closeChaptersCarousel])

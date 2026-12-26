@@ -17,6 +17,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { AppExitConfirmDialog } from '#components/app-exit-dialog'
 import { HeaderBar } from '#components/header'
 import { useDebouncedState } from '@tanstack/react-pacer'
+import { onMaoEvent } from '#lib/events'
 
 const RootLayout = () => {
   const navigate = useNavigate()
@@ -101,8 +102,7 @@ const RootLayout = () => {
         setExitDialogOpen(true)
       }
     }
-    window.addEventListener('mao:request-exit', handleRequestExit)
-    return () => window.removeEventListener('mao:request-exit', handleRequestExit)
+    return onMaoEvent("mao:request-exit", handleRequestExit)
   }, [])
 
   const prevFocusRef = useRef<string | null>(null)
@@ -197,7 +197,17 @@ const RootLayout = () => {
       setIsScrolled(top > (window.visualViewport?.height || 80) / 4)
     }
     window.addEventListener('scroll', handleScroll, true)
-    return () => window.removeEventListener('scroll', handleScroll, true)
+    
+    const clrMaoEv = onMaoEvent("mao:root-scroll", (e) => {
+      setIsScrolled(e.detail.scrollTop > (window.visualViewport?.height || 80) / 4)
+    })
+
+    return () => {
+      clrMaoEv()
+      window.removeEventListener('scroll', handleScroll, true)
+    }
+
+
   }, [pathname])
 
   useEffect(() => {
@@ -237,12 +247,6 @@ const RootLayout = () => {
         )}
       />
       <Outlet />
-      {/* <ProfileOverlay
-        open={profileMenuOpen}
-        onOpenChange={setProfileMenuOpen}
-        onSwitchProfile={() => void navigate({ to: '/profiles' })}
-        onSignOut={() => void logout()}
-      /> */}
       {isWebOS() && <AppExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />}
     </>
   )

@@ -1,4 +1,4 @@
-import { useSearch } from '@tanstack/react-router'
+import { useChildMatches } from '@tanstack/react-router'
 import { useState, useEffect, useMemo, Fragment, type ReactNode } from 'react'
 import { useGetHome } from '../../api/generated/hooks/useGetHome'
 import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
@@ -28,7 +28,7 @@ export function HomePage() {
     isError: isHomeError,
     error: homeError,
   } = useGetHome({
-    query: { refetchOnMount: 'always' },
+    query: { refetchOnMount: true },
   })
 
   const featuredMovies = homeData?.featured ?? []
@@ -40,79 +40,27 @@ export function HomePage() {
 
   // Offload heavy curated sections from the first paint
   const [isReady, setIsReady] = useState(false)
+  const [showSections, setShowSections] = useState(false)
 
   // Mount below-the-fold content right after the first paint
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
-      setIsReady(true)
+      setTimeout(() => {
+        setIsReady(true)
+        setTimeout(() => {
+          setShowSections(true)
+        }, 5)
+      }, 5)
     })
     return () => cancelAnimationFrame(raf)
   }, [])
 
   // Once rendered, focusable takes charge and restores card focus (only when overlays are closed)
-  const { title_id: openTitleId, } = useSearch({ from: '/_home' })
-
-
-  // const isDialogOpen = () =>
-  //   Boolean(
-  //     document.querySelector(
-  //       '[role="dialog"], [data-slot="dialog-content"], [data-slot="select-content"][data-open]'
-  //     )
-  //   )
-
-  // useEffect(() => {
-  //   if (
-  //     // !isReady ||
-  //     !homeSections ||
-  //     openTitleId ||
-  //     openCollectionId ||
-  //     openGenre ||
-  //     openViewAllSort ||
-  //     openCollectionsAll ||
-  //     isDialogOpen()
-  //   ) {
-  //     return
-  //   }
-
-  //   let rafId = requestAnimationFrame(() => {
-  //     // One extra frame so newly mounted focusable children have registered with Norigin
-  //     rafId = requestAnimationFrame(() => {
-  //       if (isDialogOpen()) return
-
-  //       if (savedFocus) {
-  //         if (doesFocusableExist(savedFocus)) {
-  //           void setFocus(savedFocus)
-  //           clearSavedHomeScroll()
-  //           return
-  //         }
-  //         clearSavedHomeScroll()
-  //         if (doesFocusableExist('HERO_SPOTLIGHT')) {
-  //           void setFocus('HERO_SPOTLIGHT')
-  //         }
-  //         return
-  //       }
-
-  //       const currentFocus = getCurrentFocusKey()
-  //       if (
-  //         (!currentFocus || currentFocus === 'SN:ROOT' || !doesFocusableExist(currentFocus)) &&
-  //         doesFocusableExist('HERO_SPOTLIGHT')
-  //       ) {
-  //         void setFocus('HERO_SPOTLIGHT')
-  //       }
-  //     })
-  //   })
-
-  //   return () => cancelAnimationFrame(rafId)
-  // }, [
-  //   // isReady,
-  //   savedFocus,
-  //   openTitleId,
-  //   openCollectionId,
-  //   openGenre,
-  //   openViewAllSort,
-  //   openCollectionsAll,
-  //   homeSections,
-  // ])
+  const childRoutes = useChildMatches({
+    select(matches) {
+      return matches.filter((m) => m.routeId !== "/_home/")
+    }
+  })
 
   useEffect(() => {
     setHeaderType('floating')
@@ -195,7 +143,7 @@ export function HomePage() {
 
   const { ref: homeFocusRef, focusKey: homeFocusKey } = useFocusable({
     focusKey: 'HOME_PAGE',
-    focusable: !openTitleId,
+    focusable: childRoutes.length > 0,
     saveLastFocusedChild: true,
     trackChildren: true,
     nextFocusResolver: (direction, currentFocusKey, siblings) => {
@@ -222,6 +170,7 @@ export function HomePage() {
       className={cn(
         "relative h-screen w-full overflow-x-hidden bg-popover text-white",
       )}
+      rootScroller
     >
       <FocusContext.Provider value={homeFocusKey}>
         <div className="relative z-10 pb-20">
@@ -237,7 +186,7 @@ export function HomePage() {
                 </p>
               </div>
             ) : (
-              <div className="h-[66vh] min-h-[460px] max-h-[700px]" />
+              <div className="h-[66vh] min-h-115 max-h-175" />
             )}
 
             {/* Error State */}
@@ -249,24 +198,20 @@ export function HomePage() {
             )}
 
             {/* Curated Sections Container with Pre-allocated Space */}
-            <div
-              className={cn(
-                "relative z-10 min-w-0",
-                !isReady && !isHomeError && "min-h-[2200px]"
-              )}
-              style={{
-                containIntrinsicSize: !isReady && !isHomeError ? '1px 2200px' : undefined,
-                contentVisibility: isReady ? 'visible' : 'auto',
-              }}
-            >
-              {isReady && (
+            {
+              showSections &&
+              <div
+                className={cn(
+                  "relative z-10 min-w-0",
+                )}
+              >
                 <div className="flex flex-col gap-10 animate-home-fade-in">
                   {(curatedSections).map((section) => (
                     <Fragment key={section.key}>{section.component}</Fragment>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            }
           </main>
         </div>
       </FocusContext.Provider>

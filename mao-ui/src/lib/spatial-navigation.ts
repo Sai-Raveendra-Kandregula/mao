@@ -15,6 +15,7 @@ import {
 } from '@noriginmedia/norigin-spatial-navigation'
 import { router } from '../router'
 import { isWebOS } from './platform'
+import { dispatchMaoEvent } from './events'
 
 export interface SpatialFocusGroupContextValue {
   focusable: boolean
@@ -191,7 +192,7 @@ export function initSpatialNavigation(): () => void {
         lastBackTime = now
 
         // activeDialog.dispatchEvent(new CustomEvent('mao:close-dialog'))
-        window.dispatchEvent(new CustomEvent('mao:close-dialog'))
+        dispatchMaoEvent('mao:close-dialog', undefined)
         console.log("hereee 1")
         // console.log(activeDialog)
         return
@@ -206,8 +207,9 @@ export function initSpatialNavigation(): () => void {
 
       // In video player (/play), let player dismiss sub-overlays (e.g. chapters carousel) before exiting
       if (currentPath.endsWith('/play')) {
-        const backEvent = new CustomEvent('mao:player-back', { cancelable: true })
-        window.dispatchEvent(backEvent)
+        const backEvent = dispatchMaoEvent("mao:player-back", undefined, {
+          cancelable: true
+        })
         if (backEvent.defaultPrevented) {
           return
         }
@@ -238,7 +240,7 @@ export function initSpatialNavigation(): () => void {
 
       if (currentPath === '/') {
         if (isWebOS()) {
-          window.dispatchEvent(new CustomEvent('mao:request-exit'))
+          dispatchMaoEvent("mao:request-exit", undefined)
         }
         return
       }
@@ -264,14 +266,6 @@ export function initSpatialNavigation(): () => void {
               return rest
             },
           } as any)
-        }
-        return
-      }
-
-      // If at root '/' or empty, prompt before exiting (webOS TV only)
-      if (currentPath === '/') {
-        if (isWebOS()) {
-          window.dispatchEvent(new CustomEvent('mao:request-exit'))
         }
         return
       }

@@ -5,6 +5,7 @@ import { cn } from "cn"
 import { Button } from "#components/ui/button"
 import { XIcon } from "lucide-react"
 import { isWebOS } from "#lib/platform"
+import { onMaoEvent } from "#lib/events"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   const onOpenChangeRef = React.useRef(props.onOpenChange)
@@ -27,11 +28,7 @@ function Dialog({ ...props }: DialogPrimitive.Root.Props) {
       })
     }
 
-    window.addEventListener('mao:close-dialog', handleClose, { capture: true })
-
-    return () => {
-      window.removeEventListener('mao:close-dialog', handleClose, { capture: true })
-    }
+    return onMaoEvent('mao:close-dialog', handleClose, { capture: true })
   }, [props.open])
 
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
