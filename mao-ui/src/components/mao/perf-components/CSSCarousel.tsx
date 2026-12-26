@@ -392,11 +392,13 @@ export function MaoCarousel({
                     <div
                         ref={containerRef}
                         data-carousel-role="item-container"
-                        style={{ width: `${totalSize}px` }}
+                        style={totalSize > 0 ? { width: `${totalSize}px` } : undefined}
                         className={cn(
                             "relative flex w-max min-w-full flex-nowrap items-stretch transform-gpu will-change-transform",
                             autoSizeChildren ? "min-h-full" : "h-full min-h-0",
-                            containerClassName
+                            windowRef.current && totalSize > windowRef.current.clientWidth
+                                ? "justify-start"
+                                : containerClassName
                         )}
                     >
                         {paddingLeft > 0 && (

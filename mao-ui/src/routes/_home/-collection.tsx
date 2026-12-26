@@ -7,18 +7,19 @@ import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 
 export function CollectionPreview({
     id,
+    hasTitleOpen = false,
     onTitleSelect
 } : {
     id : number
+    hasTitleOpen?: boolean
     onTitleSelect ?: (m : MovieSummary) => void
 }) {
     const navigate = useNavigate()
-    const { fromTrigger, title_id } = useSearch({
+    const { fromTrigger } = useSearch({
         from: '/_home',
     })
     
     const trigger = fromTrigger || 'home_collection'
-    const hasTitleOpen = Boolean(title_id)
 
     const { data: detail } = useGetCollectionById(
         { path: { id } },

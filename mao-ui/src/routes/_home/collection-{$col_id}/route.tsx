@@ -33,7 +33,7 @@ function RouteComponent() {
       preNavigationFocusKey, setPreNavigationFocusKey
     }}>
       <SpatialFocusGroupContext.Provider key="collection-overlay" value={{ focusable: !topChild }}>
-        <CollectionPreview id={id} onTitleSelect={(m) => {
+        <CollectionPreview id={id} hasTitleOpen={Boolean(topChild)} onTitleSelect={(m) => {
           navigate({
             to: "./title-{$id}",
             params: {

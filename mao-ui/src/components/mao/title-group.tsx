@@ -216,6 +216,7 @@ export function TitleGroup({
                 >
                     <div className="w-full py-4">
                         <MaoCarousel id={`TITLE-GRP-${title}`}
+                            autoSizeChildren={false}
                             windowClassName='w-screen -mx-16'
                             containerClassName='justify-center-safe'
                         >

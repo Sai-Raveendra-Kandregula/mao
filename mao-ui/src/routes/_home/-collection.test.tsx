@@ -1,16 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { CollectionPreview } from './-collection'
 
 const navigateMock = vi.fn()
-let mockSearch: Record<string, any> = { collection_id: 0 }
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
   return {
     ...actual,
     useNavigate: () => navigateMock,
-    useSearch: () => mockSearch,
+    useSearch: () => ({ fromTrigger: 'home_collection' }),
   }
 })
 
@@ -26,29 +25,33 @@ vi.mock('../../api/generated/hooks/useGetCollectionById', () => ({
 }))
 
 vi.mock('#components/mao/title-group', () => ({
-  TitleGroup: ({ title, description, onClose }: { title?: string; description?: string; onClose?: () => void }) => (
-    <div data-testid="title-group">
+  TitleGroup: ({
+    title,
+    description,
+    hasTitleOpen,
+  }: {
+    title?: string
+    description?: string
+    hasTitleOpen?: boolean
+  }) => (
+    <div data-testid="title-group" data-has-title-open={String(Boolean(hasTitleOpen))}>
       <span>{title}</span>
       <span>{description}</span>
-      <button type="button" onClick={onClose}>CloseGroup</button>
     </div>
   ),
 }))
 
 describe('CollectionPreview', () => {
-  it('returns null when collection_id is 0 and renders TitleGroup when set', () => {
-    mockSearch = { collection_id: 0 }
-    const { container, rerender } = render(<CollectionPreview />)
+  it('returns null when id is 0, renders TitleGroup when set, and forwards hasTitleOpen for focus restoration', () => {
+    const { container, rerender } = render(<CollectionPreview id={0} />)
     expect(container.firstChild).toBeNull()
 
-    mockSearch = { collection_id: 5 }
-    rerender(<CollectionPreview />)
+    rerender(<CollectionPreview id={5} hasTitleOpen={true} />)
     expect(screen.getByText('Dune Saga')).toBeInTheDocument()
     expect(screen.getByText('2 titles')).toBeInTheDocument()
+    expect(screen.getByTestId('title-group')).toHaveAttribute('data-has-title-open', 'true')
 
-    fireEvent.click(screen.getByText('CloseGroup'))
-    expect(navigateMock).toHaveBeenCalled()
-    const navArg = navigateMock.mock.calls[0][0]
-    expect(navArg.search({ collection_id: 5, other: 1 })).toEqual({ other: 1 })
+    rerender(<CollectionPreview id={5} hasTitleOpen={false} />)
+    expect(screen.getByTestId('title-group')).toHaveAttribute('data-has-title-open', 'false')
   })
 })
