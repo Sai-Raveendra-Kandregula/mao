@@ -172,7 +172,7 @@ const PersonCarousel = memo(function PersonCarousel({
                                     )}
                                 </div>
                                 <div className="mt-2.5 w-full min-w-0 px-0.5">
-                                    <p className="line-clamp-2 break-words text-sm font-medium leading-snug text-zinc-100 transition-colors group-hover:text-amber-400">
+                                    <p className="line-clamp-2 wrap-break-word text-sm font-medium leading-snug text-zinc-100 transition-colors group-hover:text-amber-400">
                                         {member.name}
                                     </p>
                                     <p className="mt-0.5 truncate text-xs text-zinc-400">
