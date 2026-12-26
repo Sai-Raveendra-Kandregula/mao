@@ -40,7 +40,7 @@ interface PersonCreditItem {
 
 function mergeCreditItems(
     entries: Array<{ id: number; name: string; role: string; profile_url?: string | null; popularity?: number | null }>,
-    limit: number
+    limit?: number
 ): PersonCreditItem[] {
     const byId = new Map<
         number,
@@ -86,7 +86,7 @@ function mergeCreditItems(
         popularity: entry.popularity,
     }))
 
-    return merged.slice(0, limit)
+    return limit !== undefined ? merged.slice(0, limit) : merged
 }
 
 interface PersonCarouselProps {
@@ -188,7 +188,7 @@ const PersonCarousel = memo(function PersonCarousel({
 
 export const CastCarousel = memo(function CastCarousel({
     cast,
-    limit = 24,
+    limit,
     onArrowPress,
 }: CastCarouselProps) {
     const items = useMemo(
@@ -219,7 +219,7 @@ export const CastCarousel = memo(function CastCarousel({
 
 export const CrewCarousel = memo(function CrewCarousel({
     crew,
-    limit = 24,
+    limit,
     onArrowPress,
 }: CrewCarouselProps) {
     const items = useMemo(() => {

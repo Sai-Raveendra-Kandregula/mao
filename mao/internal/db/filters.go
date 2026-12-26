@@ -224,7 +224,21 @@ func buildMovieFilterWhere(params MovieFilterParams) (string, []interface{}) {
 	}
 
 	if params.PersonID != nil {
-		conditions = append(conditions, "EXISTS (SELECT 1 FROM movie_people mp WHERE mp.movie_id = movies.id AND mp.person_id = ?)")
+		conditions = append(conditions, `EXISTS (
+			SELECT 1 FROM movie_people mp
+			WHERE mp.movie_id = movies.id AND mp.person_id = ?
+			AND (
+				mp.role_type = 'cast'
+				OR (
+					mp.role_type = 'crew'
+					AND EXISTS (
+						SELECT 1 FROM json_each(COALESCE(movies.crew_json, '[]')) j
+						WHERE json_extract(j.value, '$.id') = mp.person_id
+						AND LOWER(COALESCE(json_extract(j.value, '$.job'), '')) IN ('director', 'original music composer', 'music director', 'music', 'composer')
+					)
+				)
+			)
+		)`)
 		args = append(args, *params.PersonID)
 	}
 

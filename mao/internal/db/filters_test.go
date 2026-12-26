@@ -178,7 +178,7 @@ func TestPersonFilterIndexing(t *testing.T) {
 		"release_date": "2021-01-01",
 		"credits": map[string]interface{}{
 			"cast": []map[string]interface{}{{"id": 200, "name": "Director B", "character": "Cameo"}},
-			"crew": []map[string]interface{}{{"id": 300, "name": "Writer C", "job": "Writer"}},
+			"crew": []map[string]interface{}{{"id": 300, "name": "Writer C", "job": "Director"}},
 		},
 	}); err != nil {
 		t.Fatalf("SaveMovie 2: %v", err)

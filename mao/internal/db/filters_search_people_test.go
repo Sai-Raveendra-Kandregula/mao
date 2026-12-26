@@ -235,3 +235,72 @@ func TestFiltersSearchAndPeopleDB(t *testing.T) {
 		t.Fatalf("GetBasicPersonFromMovies failed: %v %+v", err, bp)
 	}
 }
+
+func TestPersonIdFilter_RestrictsCrewToDisplayedJobs(t *testing.T) {
+	database, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	ctx := context.Background()
+
+	pid := 501
+
+	// Movie 1: person in cast -> should match
+	if err := database.SaveMovie(ctx, 101, map[string]any{
+		"id":       101,
+		"title":    "Cast Movie",
+		"overview":     "x",
+		"release_date": "2020-01-01",
+		"vote_average": 7.0,
+		"credits": map[string]any{
+			"cast": []map[string]any{{"id": pid, "name": "Test Person", "character": "Lead"}},
+			"crew": []map[string]any{},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Movie 2: person in crew as Director -> should match
+	if err := database.SaveMovie(ctx, 102, map[string]any{
+		"id":       102,
+		"title":    "Director Movie",
+		"overview":     "x",
+		"release_date": "2020-01-01",
+		"vote_average": 7.0,
+		"credits": map[string]any{
+			"cast": []map[string]any{},
+			"crew": []map[string]any{{"id": pid, "name": "Test Person", "job": "Director"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Movie 3: person in crew as Producer (not displayed) -> should NOT match
+	if err := database.SaveMovie(ctx, 103, map[string]any{
+		"id":       103,
+		"title":    "Producer Movie",
+		"overview":     "x",
+		"release_date": "2020-01-01",
+		"vote_average": 7.0,
+		"credits": map[string]any{
+			"cast": []map[string]any{},
+			"crew": []map[string]any{{"id": pid, "name": "Test Person", "job": "Producer"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	movies, err := database.ListMoviesFiltered(ctx, MovieFilterParams{PersonID: &pid, Limit: 20})
+	if err != nil {
+		t.Fatalf("ListMoviesFiltered failed: %v", err)
+	}
+	if len(movies) != 2 {
+		t.Fatalf("expected 2 movies (cast + Director), got %d", len(movies))
+	}
+	for _, m := range movies {
+		if m.ID == 103 {
+			t.Fatalf("unexpected Producer Movie (103) matched PersonID filter")
+		}
+	}
+}
