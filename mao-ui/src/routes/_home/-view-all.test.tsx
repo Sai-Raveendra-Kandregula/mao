@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { HeaderProvider } from '../../context/header'
 import { ViewAllPreview } from './-view-all'
 
 const navigateMock = vi.fn()
@@ -35,46 +36,23 @@ vi.mock('#components/mao/title-grid', () => ({
 }))
 
 describe('ViewAllPreview', () => {
-  it('renders sorted section title and TitleGrid movies, and closes on back', () => {
+  it('renders sorted section title and TitleGrid movies, and closes on back', async () => {
     const qc = new QueryClient()
     mockSearch = {}
     const { container, rerender } = render(
       <QueryClientProvider client={qc}>
-        <ViewAllPreview />
+        <HeaderProvider>
+          <ViewAllPreview sort="rating" />
+        </HeaderProvider>
       </QueryClientProvider>
     )
-    expect(container.firstChild).toBeNull()
-
-    mockSearch = { view_all_sort: 'rating' }
-    rerender(
-      <QueryClientProvider client={qc}>
-        <ViewAllPreview />
-      </QueryClientProvider>
-    )
-
     expect(screen.getByText('Top Rated')).toBeInTheDocument()
     expect(screen.getByText('The Godfather')).toBeInTheDocument()
 
-    mockSearch = { view_all_sort: 'recently_added', view_all_title: 'Recently Added' }
-    rerender(
-      <QueryClientProvider client={qc}>
-        <ViewAllPreview />
-      </QueryClientProvider>
-    )
-    expect(screen.getByText('Recently Added')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 100))
+    expect(container.querySelector('[data-slot="scroll-area"]')).toHaveClass('opacity-100')
 
     fireEvent.click(screen.getAllByRole('button')[0])
-    expect(navigateMock).toHaveBeenCalled()
-    expect(
-      navigateMock.mock.calls[0][0].search({
-        view_all_sort: 'recently_added',
-        view_all_title: 'Recently Added',
-        other: 1,
-      })
-    ).toEqual({
-      other: 1,
-      view_all_sort: undefined,
-      view_all_title: 'Recently Added',
-    })
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/' })
   })
 })

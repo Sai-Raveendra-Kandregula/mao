@@ -69,6 +69,7 @@ export function FocusableCard({
             tabIndex={-1}
             className={classNameWrapper}
             data-focused={focused ? 'true' : undefined}
+            data-focus-key={focusKey}
             onClick={(e)=> {
                 if (!e.isDefaultPrevented()){
                     onEnterPress?.()

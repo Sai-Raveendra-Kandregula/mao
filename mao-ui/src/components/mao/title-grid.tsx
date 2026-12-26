@@ -20,6 +20,7 @@ export interface TitleGridProps {
     emptyState?: ReactNode
     endLabel?: string
     onHoverMovie?: (movie: MovieSummary) => void
+    onSelectMovie?: (movie: MovieSummary) => void
     className?: string
 }
 
@@ -41,6 +42,7 @@ export function TitleGrid({
     emptyState,
     endLabel = 'End of list',
     onHoverMovie,
+    onSelectMovie,
     className,
 }: TitleGridProps) {
     const sentinelRef = useRef<HTMLDivElement>(null)
@@ -55,7 +57,7 @@ export function TitleGrid({
                     onLoadMore()
                 }
             },
-            { rootMargin: '400px' }
+            { rootMargin: '100% 0px' }
         )
 
         observer.observe(sentinel)
@@ -124,7 +126,13 @@ export function TitleGrid({
                         from={from}
                         linkTo={linkTo}
                         saveScrollState={saveScrollState}
-                        onHoverMovie={onHoverMovie}
+                        onHoverMovie={(m) => {
+                            onHoverMovie?.(m)
+                            if (hasNextPage && !isFetchingNextPage && onLoadMore && idx >= movies.length - 12) {
+                                onLoadMore()
+                            }
+                        }}
+                        onSelect={onSelectMovie}
                     />
                 ))}
             </div>

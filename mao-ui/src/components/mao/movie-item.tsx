@@ -100,7 +100,7 @@ export const MovieItem = memo(function MovieItem({
             onSelect(movie)
         }
         else {
-            navigate({ to: linkTo, search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
+            navigate({ to: linkTo, search: (prev) => ({ ...prev, fromTrigger: from }) })
         }
     }
 
@@ -159,7 +159,7 @@ export const MovieItem = memo(function MovieItem({
         >
             <MotionLink
                 to={linkTo}
-                search={(prev) => ({ ...prev, fromTrigger: from, title_id: movie.id })}
+                search={(prev) => ({ ...prev, fromTrigger: from })}
                 onClick={(e) => {
                     e.preventDefault()
                     handleNavigate()

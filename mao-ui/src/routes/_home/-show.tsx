@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { Check, PlayIcon, PlusIcon, Tv } from 'lucide-react'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea, useMaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
@@ -25,9 +25,9 @@ import {
 } from '#lib/spatial-navigation'
 import { cn } from 'cn'
 
-function formatEpCode(season: number, episode: number): string {
-  return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
-}
+// function formatEpCode(season: number, episode: number): string {
+//   return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+// }
 function formatEpFull(season: number, episode: number): string {
   return `Season ${String(season)}, Episode ${String(episode)}`
 }

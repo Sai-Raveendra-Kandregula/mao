@@ -1,6 +1,6 @@
 import { clearSavedHomeScroll } from "#lib/scroll-memory";
 import { doesFocusableExist, FocusContext, setFocus, useFocusable } from "#lib/spatial-navigation";
-import { useNavigate, useRouterState, type LinkComponentProps } from "@tanstack/react-router";
+import { useMatches, useNavigate, useRouterState, type LinkComponentProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Button } from "./ui/button";
 import { useHeaderContext } from "../context/header";
@@ -128,12 +128,9 @@ export function HeaderBar({
             ? 'NAV_MANAGE'
             : 'NAV_HOME'
 
-    const hasActiveRouteOverlay = Boolean(
-        searchParams?.title_id ||
-        searchParams?.collection_id ||
-        searchParams?.person_id ||
-        searchParams?.view_all_sort ||
-        searchParams?.collections_all
+    const matches = useMatches()
+    const hasActiveRouteOverlay = matches.some(
+        (m) => m.routeId.startsWith('/_home/') && m.routeId !== '/_home/'
     )
 
     const { ref: headerFocusRef, focusKey: headerFocusKey } = useFocusable({
@@ -152,7 +149,8 @@ export function HeaderBar({
                 className={cn(
                     "h-14 w-full flex items-center justify-stretch gap-1 *:cursor-pointer border bg-muted/80 backdrop-blur-sm p-1 rounded-full",
                     "transition-[transform,width] duration-300 shadow-xl/50 scale-100 hover:scale-100 focus-within:scale-100",
-                    isScrolled && "w-14 hover:w-full contain-content"
+                    isScrolled && "w-14 hover:w-full contain-content",
+                    hasActiveRouteOverlay && "hidden"
                 )}
             >
                 <Button variant={'ghost'} inert title="Mao" size={'header'} className={'aspect-square p-0'}>

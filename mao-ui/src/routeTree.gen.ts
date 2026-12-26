@@ -15,7 +15,9 @@ import { Route as HomeIndexRouteImport } from './routes/_home/index'
 import { Route as HomeAllCollectionsRouteImport } from './routes/_home/all-collections'
 import { Route as HomeCollectionChar123col_idChar125RouteRouteImport } from './routes/_home/collection-{$col_id}/route'
 import { Route as HomeGenreChar123genre_nameChar125RouteRouteImport } from './routes/_home/genre-{$genre_name}/route'
+import { Route as HomePersonChar123idChar125RouteImport } from './routes/_home/person-{$id}'
 import { Route as HomeShowChar123show_idChar125RouteRouteImport } from './routes/_home/show-{$show_id}/route'
+import { Route as HomeViewAllChar123sortChar125RouteImport } from './routes/_home/view-all-{$sort}'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthSetupRouteImport } from './routes/auth/setup'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
@@ -61,10 +63,22 @@ const HomeGenreChar123genre_nameChar125RouteRoute =
     path: '/genre-{$genre_name}',
     getParentRoute: () => HomeRouteRoute,
   } as any)
+const HomePersonChar123idChar125Route =
+  HomePersonChar123idChar125RouteImport.update({
+    id: '/person-{$id}',
+    path: '/person-{$id}',
+    getParentRoute: () => HomeRouteRoute,
+  } as any)
 const HomeShowChar123show_idChar125RouteRoute =
   HomeShowChar123show_idChar125RouteRouteImport.update({
     id: '/show-{$show_id}',
     path: '/show-{$show_id}',
+    getParentRoute: () => HomeRouteRoute,
+  } as any)
+const HomeViewAllChar123sortChar125Route =
+  HomeViewAllChar123sortChar125RouteImport.update({
+    id: '/view-all-{$sort}',
+    path: '/view-all-{$sort}',
     getParentRoute: () => HomeRouteRoute,
   } as any)
 const AuthLoginRoute = AuthLoginRouteImport.update({
@@ -153,6 +167,8 @@ export interface FileRoutesByFullPath {
   '/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
   '/show-{$show_id}': typeof HomeShowChar123show_idChar125RouteRouteWithChildren
   '/all-collections': typeof HomeAllCollectionsRouteWithChildren
+  '/person-{$id}': typeof HomePersonChar123idChar125Route
+  '/view-all-{$sort}': typeof HomeViewAllChar123sortChar125Route
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/profiles/': typeof ProfilesIndexRoute
@@ -171,6 +187,8 @@ export interface FileRoutesByTo {
   '/play': typeof PlayRoute
   '/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
   '/all-collections': typeof HomeAllCollectionsRouteWithChildren
+  '/person-{$id}': typeof HomePersonChar123idChar125Route
+  '/view-all-{$sort}': typeof HomeViewAllChar123sortChar125Route
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/': typeof HomeIndexRoute
@@ -194,6 +212,8 @@ export interface FileRoutesById {
   '/_home/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
   '/_home/show-{$show_id}': typeof HomeShowChar123show_idChar125RouteRouteWithChildren
   '/_home/all-collections': typeof HomeAllCollectionsRouteWithChildren
+  '/_home/person-{$id}': typeof HomePersonChar123idChar125Route
+  '/_home/view-all-{$sort}': typeof HomeViewAllChar123sortChar125Route
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/_home/': typeof HomeIndexRoute
@@ -218,6 +238,8 @@ export interface FileRouteTypes {
     | '/genre-{$genre_name}'
     | '/show-{$show_id}'
     | '/all-collections'
+    | '/person-{$id}'
+    | '/view-all-{$sort}'
     | '/auth/login'
     | '/auth/setup'
     | '/profiles/'
@@ -236,6 +258,8 @@ export interface FileRouteTypes {
     | '/play'
     | '/collection-{$col_id}'
     | '/all-collections'
+    | '/person-{$id}'
+    | '/view-all-{$sort}'
     | '/auth/login'
     | '/auth/setup'
     | '/'
@@ -258,6 +282,8 @@ export interface FileRouteTypes {
     | '/_home/genre-{$genre_name}'
     | '/_home/show-{$show_id}'
     | '/_home/all-collections'
+    | '/_home/person-{$id}'
+    | '/_home/view-all-{$sort}'
     | '/auth/login'
     | '/auth/setup'
     | '/_home/'
@@ -328,11 +354,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HomeGenreChar123genre_nameChar125RouteRouteImport
       parentRoute: typeof HomeRouteRoute
     }
+    '/_home/person-{$id}': {
+      id: '/_home/person-{$id}'
+      path: '/person-{$id}'
+      fullPath: '/person-{$id}'
+      preLoaderRoute: typeof HomePersonChar123idChar125RouteImport
+      parentRoute: typeof HomeRouteRoute
+    }
     '/_home/show-{$show_id}': {
       id: '/_home/show-{$show_id}'
       path: '/show-{$show_id}'
       fullPath: '/show-{$show_id}'
       preLoaderRoute: typeof HomeShowChar123show_idChar125RouteRouteImport
+      parentRoute: typeof HomeRouteRoute
+    }
+    '/_home/view-all-{$sort}': {
+      id: '/_home/view-all-{$sort}'
+      path: '/view-all-{$sort}'
+      fullPath: '/view-all-{$sort}'
+      preLoaderRoute: typeof HomeViewAllChar123sortChar125RouteImport
       parentRoute: typeof HomeRouteRoute
     }
     '/auth/login': {
@@ -509,6 +549,8 @@ interface HomeRouteRouteChildren {
   HomeGenreChar123genre_nameChar125RouteRoute: typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
   HomeShowChar123show_idChar125RouteRoute: typeof HomeShowChar123show_idChar125RouteRouteWithChildren
   HomeAllCollectionsRoute: typeof HomeAllCollectionsRouteWithChildren
+  HomePersonChar123idChar125Route: typeof HomePersonChar123idChar125Route
+  HomeViewAllChar123sortChar125Route: typeof HomeViewAllChar123sortChar125Route
   HomeIndexRoute: typeof HomeIndexRoute
   HomeProfileIndexRoute: typeof HomeProfileIndexRoute
   HomeTitleChar123idChar125IndexRoute: typeof HomeTitleChar123idChar125IndexRoute
@@ -522,6 +564,8 @@ const HomeRouteRouteChildren: HomeRouteRouteChildren = {
   HomeShowChar123show_idChar125RouteRoute:
     HomeShowChar123show_idChar125RouteRouteWithChildren,
   HomeAllCollectionsRoute: HomeAllCollectionsRouteWithChildren,
+  HomePersonChar123idChar125Route: HomePersonChar123idChar125Route,
+  HomeViewAllChar123sortChar125Route: HomeViewAllChar123sortChar125Route,
   HomeIndexRoute: HomeIndexRoute,
   HomeProfileIndexRoute: HomeProfileIndexRoute,
   HomeTitleChar123idChar125IndexRoute: HomeTitleChar123idChar125IndexRoute,

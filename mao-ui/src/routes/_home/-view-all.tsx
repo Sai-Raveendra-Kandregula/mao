@@ -4,6 +4,7 @@ import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleGrid } from '#components/mao/title-grid'
 import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
+import { clearRouteFocus, getRouteFocus, saveRouteFocus } from '#lib/focus-memory'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useGetMoviesInfinite } from '../../api/generated/hooks/useGetMoviesInfinite'
 import type { GetMoviesSortKey } from '../../api/generated/types/GetMovies'
@@ -17,11 +18,12 @@ const SORT_TITLES: Record<GetMoviesSortKey, string> = {
     title_desc: 'Title (Z-A)',
 }
 
-export function ViewAllPreview() {
+export function ViewAllPreview({ sort }: { sort?: keyof typeof SORT_TITLES }) {
     const navigate = useNavigate()
-    const { view_all_sort, fromTrigger } = useSearch({
+    const { fromTrigger } = useSearch({
         from: '/_home',
     })
+    const view_all_sort = sort
 
     const trigger = fromTrigger || `view_all_${view_all_sort || 'all'}`
     const sectionTitle = view_all_sort ? SORT_TITLES[view_all_sort] : 'All Titles'
@@ -51,6 +53,8 @@ export function ViewAllPreview() {
     }, [data])
 
     const [focusedMovieId, setFocusedMovieId] = useState<number | null>(null)
+    const [isRestored, setIsRestored] = useState(false)
+    const hasRestoredRef = useRef(false)
     const hasInitializedFocusRef = useRef(false)
 
     useEffect(() => {
@@ -70,11 +74,23 @@ export function ViewAllPreview() {
     }, [allMovies, trigger])
 
     useEffect(() => {
+        if (hasRestoredRef.current || allMovies.length === 0) return
+        const savedFocusKey = getRouteFocus(trigger)
         const targetId = focusedMovieId ?? allMovies[0]?.id
+        const targetKey =
+            savedFocusKey ??
+            (targetId ? `MOVIE_${trigger.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${targetId}` : null)
+        if (!targetKey) return
 
         const focusTimer = setTimeout(() => {
+            hasRestoredRef.current = true
             SpatialNavigation.updateAllLayouts()
-            setFocus(`MOVIE_${trigger.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${targetId}`)
+            if (savedFocusKey) {
+                const el = document.querySelector(`[data-focus-key="${targetKey}"]`) as HTMLElement | null
+                el?.scrollIntoView({ block: 'center', behavior: 'instant' })
+            }
+            setFocus(targetKey)
+            setIsRestored(true)
         }, 50)
         const layoutTimer = setTimeout(() => {
             SpatialNavigation.updateAllLayouts()
@@ -86,12 +102,12 @@ export function ViewAllPreview() {
     }, [focusedMovieId, allMovies, trigger])
 
     const handleClose = useCallback(() => {
+        clearRouteFocus(trigger)
         if (history.length > 1) {
             history.back()
         } else {
             navigate({
-                to: '.',
-                search: (prev) => ({ ...prev, view_all_sort: undefined }),
+                to: '/',
             })
         }
     }, [navigate])
@@ -109,10 +125,25 @@ export function ViewAllPreview() {
             onClose={handleClose}
             className="flex flex-col animate-in fade-in duration-200"
         >
-            <MaoScrollArea className="min-h-0 flex-1" contentClassName="px-8 pt-28 pb-16 lg:px-16">
+            <MaoScrollArea
+                className={`min-h-0 flex-1 transition-opacity duration-200 ${isRestored ? 'opacity-100' : 'opacity-0'}`}
+                contentClassName="px-8 pt-28 pb-16 lg:px-16"
+            >
                 <TitleGrid
                     movies={allMovies}
                     from={trigger}
+                    onSelectMovie={(movie) => {
+                        saveRouteFocus(
+                            trigger,
+                            `MOVIE_${trigger.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${movie.id}`
+                        )
+                        setFocusedMovieId(movie.id)
+                        void navigate({
+                            to: '/title-{$id}',
+                            params: { id: String(movie.id) },
+                            search: (prev) => ({ ...prev, fromTrigger: trigger }),
+                        })
+                    }}
                     isLoading={isLoading}
                     isError={isError}
                     error={error}
@@ -121,7 +152,6 @@ export function ViewAllPreview() {
                     isFetchingNextPage={isFetchingNextPage}
                     onLoadMore={fetchNextPage}
                     endLabel={sectionTitle}
-                    onHoverMovie={(movie) => setFocusedMovieId(movie.id)}
                 />
             </MaoScrollArea>
         </OverlayContainer>

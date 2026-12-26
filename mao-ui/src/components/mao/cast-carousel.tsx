@@ -109,13 +109,11 @@ const PersonCarousel = memo(function PersonCarousel({
     const handleSelectPerson = useCallback(
         (personId: number) => {
             void navigate({
-                to: '/',
-                search: (prev) => ({
-                    ...prev,
-                    title_id: undefined,
-                    person_id: personId,
+                to: '/person-{$id}',
+                params: { id: String(personId) },
+                search: {
                     fromTrigger: `person_${personId}`,
-                }),
+                },
             })
         },
         [navigate]

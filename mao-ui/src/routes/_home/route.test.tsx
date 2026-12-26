@@ -2,6 +2,11 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 
 let mockSearch: Record<string, any> = {}
+let mockChildMatches: any[] = []
+
+vi.mock('./-home-page', () => ({
+  HomePage: () => <div data-testid="home-page" />,
+}))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
@@ -17,6 +22,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
       return r
     },
     Outlet: () => <div data-testid="home-outlet" />,
+    useChildMatches: () => mockChildMatches,
   }
 })
 
@@ -37,26 +43,28 @@ vi.mock('#lib/spatial-navigation', () => ({
 import { Route } from './route'
 
 describe('HomeLayoutRoute', () => {
-  it('renders Outlet and conditional overlay previews based on search params', () => {
+  it('renders HomePage and Outlet', () => {
     const HomeLayout = (Route as any).options?.component || (Route as any).component
     expect(HomeLayout).toBeTypeOf('function')
 
-    mockSearch = {
-      title_id: 1,
-      collection_id: 2,
-      genre_name: 'Action',
-      person_id: 3,
-      view_all_sort: 'rating',
-      collections_all: true,
-    }
+    mockSearch = {}
+    mockChildMatches = []
     render(<HomeLayout />)
 
+    expect(screen.getByTestId('home-page')).toBeInTheDocument()
     expect(screen.getByTestId('home-outlet')).toBeInTheDocument()
-    expect(screen.getByTestId('title-preview')).toBeInTheDocument()
-    expect(screen.getByTestId('collection-preview')).toBeInTheDocument()
-    expect(screen.getByTestId('collections-all-preview')).toBeInTheDocument()
-    expect(screen.getByTestId('genre-preview')).toBeInTheDocument()
-    expect(screen.getByTestId('person-preview')).toBeInTheDocument()
-    expect(screen.getByTestId('view-all-preview')).toBeInTheDocument()
+  })
+
+  it('renders bg-muted backdrop when a child route is active', () => {
+    const HomeLayout = (Route as any).options?.component || (Route as any).component
+    mockChildMatches = []
+    const { rerender } = render(<HomeLayout />)
+    expect(screen.queryByTestId('home-child-backdrop')).not.toBeInTheDocument()
+
+    mockChildMatches = [{ id: 'child-1', routeId: '/_home/title-{$id}' }]
+    rerender(<HomeLayout />)
+    const backdrop = screen.getByTestId('home-child-backdrop')
+    expect(backdrop).toBeInTheDocument()
+    expect(backdrop).toHaveClass('bg-muted')
   })
 })

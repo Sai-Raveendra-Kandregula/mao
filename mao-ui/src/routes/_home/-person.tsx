@@ -29,14 +29,14 @@ function formatPersonDates(birthday?: string | null, deathday?: string | null): 
     return `Born ${birthday}`
 }
 
-export function PersonPreview() {
+export function PersonPreview({ id }: { id: number }) {
     const navigate = useNavigate()
-    const { person_id, fromTrigger, title_id } = useSearch({
+    const { fromTrigger } = useSearch({
         from: '/_home',
     })
-    const personId = person_id ?? 0
+    const personId = id
     const trigger = fromTrigger || `person_${personId}`
-    const hasTitleOpen = Boolean(title_id)
+    const hasTitleOpen = false
     const lastFocusedMovieKeyRef = useRef<string | null>(null)
     const hasInitializedFocusRef = useRef(false)
     const bioScrollRef = useRef<HTMLDivElement>(null)
@@ -212,8 +212,7 @@ export function PersonPreview() {
             history.back()
         } else {
             void navigate({
-                to: '.',
-                search: (prev) => ({ ...prev, person_id: undefined }),
+                to: '/',
             })
         }
     }, [navigate])
@@ -388,6 +387,13 @@ export function PersonPreview() {
                                         movies={movies}
                                         from={trigger}
                                         linkTo="."
+                                        onSelectMovie={(movie) => {
+                                            void navigate({
+                                                to: '/title-{$id}',
+                                                params: { id: String(movie.id) },
+                                                search: (prev) => ({ ...prev, fromTrigger: trigger }),
+                                            })
+                                        }}
                                         onHoverMovie={(movie) => {
                                             lastFocusedMovieKeyRef.current = `MOVIE_${trigger.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${movie.id}`
                                         }}

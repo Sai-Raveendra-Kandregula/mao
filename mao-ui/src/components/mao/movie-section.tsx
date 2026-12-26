@@ -36,12 +36,11 @@ function ViewMoreCard({
     const openViewAll = () => {
         saveCurrentHomeScroll(focusKey)
         navigate({
-            to: '.',
-            search: (prev) => ({
-                ...prev,
-                view_all_sort: viewMoreSearch.sort,
+            to: '/view-all-{$sort}',
+            params: { sort: viewMoreSearch.sort || 'recently_added' },
+            search: {
                 fromTrigger: `view_all_${viewMoreSearch.sort || 'all'}`,
-            }),
+            },
         })
     }
 
@@ -74,12 +73,11 @@ function ViewMoreCard({
         >
             <Link
                 // ref={ref}
-                to="."
-                search={(prev) => ({
-                    ...prev,
-                    view_all_sort: viewMoreSearch.sort,
+                to="/view-all-{$sort}"
+                params={{ sort: viewMoreSearch.sort || 'recently_added' }}
+                search={{
                     fromTrigger: `view_all_${viewMoreSearch.sort || 'all'}`,
-                })}
+                }}
                 onClick={(e) => {
                     e.preventDefault()
                     openViewAll()
