@@ -25,20 +25,6 @@ const RootLayout = () => {
   const { activeProfile, isSetup, isCheckingSetup, token } = useAuth()
 
   const [exitDialogOpen, setExitDialogOpen] = useState(false)
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
-  const prevProfileMenuOpenRef = useRef(false)
-
-  useEffect(() => {
-    if (prevProfileMenuOpenRef.current && !profileMenuOpen) {
-      const timer = setTimeout(() => {
-        if (doesFocusableExist('NAV_PROFILE')) {
-          void setFocus('NAV_PROFILE')
-        }
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-    prevProfileMenuOpenRef.current = profileMenuOpen
-  }, [profileMenuOpen])
 
   const pathname = useRouterState({ select: (s) => s.location.pathname })
 
@@ -184,10 +170,10 @@ const RootLayout = () => {
 
   useEffect(() => {
     setIsScrolled(false)
-    if(pathname.startsWith("/search")){
+    if (pathname.startsWith("/search")) {
       return;
     }
-    
+
     const handleScroll = (e: Event) => {
       const target = e.target as HTMLElement | Document | null
       const top =
@@ -197,7 +183,7 @@ const RootLayout = () => {
       setIsScrolled(top > (window.visualViewport?.height || 80) / 4)
     }
     window.addEventListener('scroll', handleScroll, true)
-    
+
     const clrMaoEv = onMaoEvent("mao:root-scroll", (e) => {
       setIsScrolled(e.detail.scrollTop > (window.visualViewport?.height || 80) / 4)
     })
@@ -218,35 +204,32 @@ const RootLayout = () => {
 
   return (
     <>
-      <header
-        className={cn(
-          'grid grid-cols-[auto_1fr] gap-3',
-          'relative',
-          type === 'floating' && 'absolute',
-          type === 'hidden' && 'hidden',
-          'top-0 p-10 pb-0 w-full z-50 transition-[top,padding] duration-500',
-          isScrolled && 'pt-8',
-          // isScrolled && '-top-full',
-        )}
-      >
-        <div className='col-start-1 my-auto'>
-          <SpatialFocusGroupContext.Provider value={{
-            focusable: !profileMenuOpen && !exitDialogOpen
-          }}>
-            <HeaderBar isScrolled={isScrolled} openProfileMenu={() => {
-              setProfileMenuOpen(true)
-            }
-            } />
-          </SpatialFocusGroupContext.Provider>
-        </div>
-      </header>
-      <div
-        className={cn(
-          'fixed h-screen w-screen top-0',
-          'bg-linear-to-b from-gray-800/40 to-transparent -z-2'
-        )}
-      />
-      <Outlet />
+      <SpatialFocusGroupContext.Provider value={{
+        focusable: !exitDialogOpen
+      }}>
+        <header
+          className={cn(
+            'grid grid-cols-[auto_1fr] gap-3',
+            'relative',
+            type === 'floating' && 'absolute',
+            type === 'hidden' && 'hidden',
+            'top-0 p-10 pb-0 w-full z-50 transition-[top,padding] duration-500',
+            isScrolled && 'pt-8',
+            // isScrolled && '-top-full',
+          )}
+        >
+          <div className='col-start-1 my-auto'>
+            <HeaderBar isScrolled={isScrolled} />
+          </div>
+        </header>
+        <div
+          className={cn(
+            'fixed h-screen w-screen top-0',
+            'bg-linear-to-b from-gray-800/40 to-transparent -z-2'
+          )}
+        />
+        <Outlet />
+      </SpatialFocusGroupContext.Provider>
       {isWebOS() && <AppExitConfirmDialog open={exitDialogOpen} onOpenChange={setExitDialogOpen} />}
     </>
   )

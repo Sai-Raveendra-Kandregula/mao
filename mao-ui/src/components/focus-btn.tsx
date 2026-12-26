@@ -4,6 +4,7 @@ import { Button } from "./ui/button"
 import { isWebOS } from "#lib/platform"
 import { useMaoScrollArea } from "./mao/perf-components/mao-scrollarea"
 import { LinkButton } from "./linkbutton"
+import { cn } from "cn"
 
 type FocusingButtonProps<T extends React.ElementType> = {
   focusKey: string
@@ -61,17 +62,17 @@ export function FocusingButton({
     <Button
       ref={ref}
       data-mao-scroll-preference-block={blockScrollPosition}
+      {...(focused ? focusedProps : {})}
       className={[
         isWebOS()
           ? 'transition-none!'
           : 'will-change-transform transform-gpu transition-transform! duration-100 ease-out',
-        focused ? 'ring-2 ring-white scale-105' : '',
+        focused && cn('ring-2 ring-white scale-105', focusedProps?.className),
         className ?? '',
       ]
         .filter(Boolean)
         .join(' ')}
       {...buttonProps}
-      {...(focused ? focusedProps : {})}
     />
   )
 }

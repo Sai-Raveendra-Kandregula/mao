@@ -111,7 +111,6 @@ function HeaderProfileButton({
 export function HeaderBar({
     isScrolled = false,
 }: {
-    openProfileMenu: () => void
     isScrolled ?: boolean
 }) {
     const navigate = useNavigate();
@@ -180,7 +179,6 @@ export function HeaderBar({
                         focusKey="NAV_PROFILE"
                         onClick={() => {
                             navigate({ to: '/profile' })
-                            // openProfileMenu()
                         }}
                         className="aspect-square p-0 gap-2 rounded-full bg-muted/80 border border-white/10"
                     >
