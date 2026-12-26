@@ -17,6 +17,8 @@ interface ChapterCardProps {
 const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, fromTrigger }: ChapterCardProps) {
     const navigate = useNavigate()
 
+    const actuallyHasChapterTitle = Number.isNaN(parseInt(chapter.title.replace("Chapter","").trim()))
+
     const handlePlayChapter = () => {
         navigate({
             to: '/play',
@@ -35,8 +37,8 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
             focusRing
             onEnterPress={handlePlayChapter}
             className={cn(
-                'group flex w-full flex-col overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/70 text-left',
-                "basis-64 sm:basis-72",
+                'group grid grid-cols-1 grid-rows-[1fr_auto] h-full w-fit overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/70 text-left',
+                // "basis-64 sm:basis-72",
                 'hover:border-zinc-600 hover:bg-zinc-900',
             )}
         >
@@ -45,9 +47,9 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
                     <img
                         src={chapter.thumbnail_url}
                         alt={chapter.title}
-                        loading="lazy"
+                        loading="eager"
                         decoding="async"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        className="h-full aspect-video object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                 ) : (
                     <div className="flex h-full w-full items-center justify-center text-xs text-zinc-400">
@@ -65,11 +67,11 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
                 </span>
             </div>
             <div className="flex flex-col gap-0.5 p-3">
-                <span className="text-xs tabular-nums text-zinc-400">
+                {/* <span className="text-xs tabular-nums text-zinc-400">
                     Chapter {chapter.index}
-                </span>
+                </span> */}
                 <span className="truncate text-sm font-semibold text-white">
-                    {chapter.title}
+                    {actuallyHasChapterTitle && `${chapter.index}. `}{chapter.title}
                 </span>
             </div>
         </FocusableCard>
@@ -87,29 +89,31 @@ export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId
     if (!chapters || chapters.length === 0) return null
 
     return (
-            <div className="mb-12">
-                <div className="mb-6 px-8 lg:px-16 flex items-center justify-between">
-                    <div>
-                        <h2 className="text-2xl font-bold tracking-tight text-white">Chapters</h2>
-                    </div>
-                </div>
-
-                <div className="relative">
-                    <MaoCarousel 
-                        id='CHAPTERS_SECTION'
-                        windowClassName='w-full mx-0 px-8 lg:px-16'
-                    >
-                        {chapters.map((chapter) => (
-                            <ChapterCard
-                                key={chapter.index}
-                                chapter={chapter}
-                                titleId={titleId}
-                                mediaFileId={mediaFileId}
-                                fromTrigger={fromTrigger}
-                            />
-                        ))}
-                    </MaoCarousel>
+        <div className="mb-12 h-[32.5vh] grid grid-cols-1 grid-rows-[auto_1fr]">
+            <div className="mb-6 px-8 lg:px-16 flex items-center justify-between">
+                <div>
+                    <h2 className="text-2xl font-bold tracking-tight text-white">Chapters</h2>
                 </div>
             </div>
+
+            <div className="relative w-full min-w-0 min-h-0 h-full px-0!">
+                <MaoCarousel
+                    id='CHAPTERS_SECTION'
+                    windowClassName="w-full h-full mx-0 px-8 lg:px-16"
+                    containerClassName='*:w-auto h-full'
+                    autoSizeChildren={false}
+                >
+                    {chapters.map((chapter) => (
+                        <ChapterCard
+                            key={chapter.index}
+                            chapter={chapter}
+                            titleId={titleId}
+                            mediaFileId={mediaFileId}
+                            fromTrigger={fromTrigger}
+                        />
+                    ))}
+                </MaoCarousel>
+            </div>
+        </div>
     )
 })

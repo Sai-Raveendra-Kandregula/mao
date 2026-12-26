@@ -54,7 +54,8 @@ export const ShowSection = memo(function ShowSection({ title, shows }: ShowSecti
                       <img
                         src={poster}
                         alt={show.name}
-                        loading="lazy"
+                        loading="eager"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     ) : (

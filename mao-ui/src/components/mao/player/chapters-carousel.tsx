@@ -80,7 +80,7 @@ export function PlayerChaptersCarousel({
                   <img
                     src={ch.thumbnail_url}
                     alt={ch.title}
-                    loading="lazy"
+                    loading="eager"
                     decoding="async"
                     className="h-full w-full object-cover"
                   />

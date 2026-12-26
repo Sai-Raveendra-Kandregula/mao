@@ -81,11 +81,11 @@ const GenreCard = memo(function GenreCard({ genre, index, onSelect }: GenreCardP
         <FocusableCard
             focusKey={getGenreFocusKey(genre)}
             onEnterPress={() => onSelect(genre)}
-            className="basis-64 sm:basis-72 md:basis-80 lg:basis-88"
+            className="h-full"
         >
             <div
                 className={cn(
-                    'relative aspect-video w-full overflow-hidden rounded-xl border border-zinc-800/80 bg-linear-to-br shadow-sm',
+                    'relative aspect-video w-full h-full overflow-hidden rounded-2xl border border-zinc-800/80 bg-linear-to-br shadow-sm',
                     gradient,
                     'flex flex-col justify-end p-5',
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',
@@ -126,17 +126,19 @@ export const GenresSection = memo(function GenresSection({
     }
 
     return (
-        <section className="space-y-4">
+        <section className="space-y-4 h-[30vh] grid grid-cols-1 grid-rows-[auto_1fr]">
             <div className="flex items-center gap-3 px-8 lg:px-16">
                 <Compass className="h-5 w-5 text-amber-400" />
                 <h2 className="text-xl font-bold tracking-tight text-white md:text-2xl">
                     Genres
                 </h2>
             </div>
-            <div className="relative">
+            <div className="relative w-full min-h-0 h-full px-0!">
                 <MaoCarousel
                     id='GENRES_SECTION'
-                    windowClassName='w-full mx-0 px-8 lg:px-16'
+                    windowClassName="w-full h-full mx-0 px-8 lg:px-16"
+                    containerClassName='*:w-auto h-full'
+                    autoSizeChildren={false}
                 >
                     {genres.map((genre, index) => (
                         <GenreCard

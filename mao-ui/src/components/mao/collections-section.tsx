@@ -70,7 +70,7 @@ export const CollectionCard = memo(function CollectionCard({
                     <img
                         src={imgUrl}
                         alt={collection.name}
-                        loading="lazy"
+                        loading="eager"
                         decoding="async"
                         className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />

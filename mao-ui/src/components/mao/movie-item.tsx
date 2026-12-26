@@ -54,12 +54,12 @@ export const MovieItem = memo(function MovieItem({
     prefetch?: boolean
     from: string
     linkTo?: '.' | '/'
-    onSelect ?: (movie : MovieSummary) => void
+    onSelect?: (movie: MovieSummary) => void
     saveScrollState?: boolean
     cardClassName?: string
     showProgress?: boolean
     playOnEnter?: boolean
-    orientation ?: "portrait" | "landscape"
+    orientation?: "portrait" | "landscape"
 }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -96,10 +96,10 @@ export const MovieItem = memo(function MovieItem({
         preloadImages([backdropUrl, logoUrl], { priority: 'high' })
         queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
         markMovieItemClick(movie.id, from)
-        if(onSelect){
+        if (onSelect) {
             onSelect(movie)
         }
-        else{
+        else {
             navigate({ to: linkTo, search: (prev) => ({ ...prev, title_id: movie.id, fromTrigger: from }) })
         }
     }
@@ -155,6 +155,7 @@ export const MovieItem = memo(function MovieItem({
             onEnterPress={() => {
                 handleNavigate()
             }}
+            className="h-full min-h-0"
         >
             <MotionLink
                 to={linkTo}
@@ -177,7 +178,7 @@ export const MovieItem = memo(function MovieItem({
                     'group-data-[focused=true]:border-4 group-data-[focused=true]:border-white',
                     'group-hover:border-4 group-hover:border-white',
                     "min-h-0 min-w-0",
-                    orientation === "landscape" ? "aspect-video h-full rounded-2xl" : "aspect-2/3 w-full",
+                    orientation === "landscape" ? "aspect-video h-full max-h-full rounded-2xl" : "aspect-2/3 w-full",
                     cardClassName
                 )}>
                     {posterUrl ? (
@@ -190,7 +191,7 @@ export const MovieItem = memo(function MovieItem({
                             alt={movie.title}
                             decoding="async"
                             className="h-full w-full object-cover"
-                            loading="lazy"
+                            loading="eager"
                         />
                     ) : (
                         <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 p-4 text-center">

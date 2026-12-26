@@ -3,11 +3,15 @@ import { useIsWebOS } from "#lib/platform";
 import { useMaoScrollArea } from "./mao-scrollarea";
 import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+    Children,
     createContext,
+    isValidElement,
     useCallback,
     useContext,
     useEffect,
+    useMemo,
     useRef,
     useState,
     type ReactNode,
@@ -32,7 +36,17 @@ export interface MaoCarouselProps {
     align?: "nearest" | "center";
     onArrowPress?: (direction: string) => boolean;
     children: ReactNode;
-    autoSizeChildren ?: boolean
+    autoSizeChildren?: boolean;
+}
+
+function getResponsiveCardWidth(): number {
+    if (typeof window === "undefined") return 216;
+    const w = window.innerWidth;
+    if (w >= 1536) return 240; // 2xl:w-60
+    if (w >= 1024) return 216; // lg:w-54
+    if (w >= 768) return 192;  // md:w-48
+    if (w >= 640) return 176;  // sm:w-44
+    return 144;                // w-36
 }
 
 export function MaoCarousel({
@@ -50,8 +64,14 @@ export function MaoCarousel({
     const containerRef = useRef<HTMLDivElement>(null);
     const currentOffsetRef = useRef(0);
     const activeElementRef = useRef<HTMLElement | null>(null);
+    const offsetListenerRef = useRef<
+        ((offset: number, isScrolling: boolean) => void) | null
+    >(null);
 
     const [scrollState, setScrollState] = useState({ canLeft: false, canRight: false });
+    const [cardWidth, setCardWidth] = useState(getResponsiveCardWidth);
+
+    const childArray = useMemo(() => Children.toArray(children), [children]);
 
     const { ref: windowRef, focusKey } = useFocusable<HTMLDivElement>({
         focusKey: id,
@@ -98,6 +118,30 @@ export function MaoCarousel({
     }, []);
 
     const metricsRef = useRef({ windowWidth: 0, maxScroll: 0 });
+    const gap = 24; // Matches Tailwind gap-6
+
+    const virtualizer = useVirtualizer({
+        count: childArray.length,
+        horizontal: true,
+        overscan: 3, // 3 cards buffered to the left, 3 to the right
+        gap,
+        getScrollElement: () => windowRef.current,
+        estimateSize: () => cardWidth,
+        getItemKey: (index) => {
+            const child = childArray[index];
+            return isValidElement(child) && child.key != null ? child.key : index;
+        },
+        observeElementOffset: (_instance, cb) => {
+            offsetListenerRef.current = cb;
+            cb(currentOffsetRef.current, false);
+            return () => {
+                offsetListenerRef.current = null;
+            };
+        },
+        scrollToFn: () => {
+            // Handled via translate3d in applyOffset / scrollToElement
+        },
+    });
 
     const syncButtonState = useCallback(
         (offset: number, maxScroll: number) => {
@@ -113,6 +157,15 @@ export function MaoCarousel({
         [isTV]
     );
 
+    const notifyOffset = useCallback(
+        (clamped: number, maxScroll: number) => {
+            currentOffsetRef.current = clamped;
+            offsetListenerRef.current?.(clamped, false);
+            syncButtonState(clamped, maxScroll);
+        },
+        [syncButtonState]
+    );
+
     const applyOffset = useCallback(
         (nextOffset: number, instant = false) => {
             const container = containerRef.current;
@@ -120,33 +173,62 @@ export function MaoCarousel({
 
             const { maxScroll } = metricsRef.current;
             const clamped = Math.max(0, Math.min(nextOffset, maxScroll));
-            currentOffsetRef.current = clamped;
 
-            container.style.transition = instant
+            const targetTransition = instant
                 ? "none"
                 : "transform 160ms cubic-bezier(0.2, 0, 0, 1)";
+            if (container.style.transition !== targetTransition) {
+                container.style.transition = targetTransition;
+            }
             container.style.transform = `translate3d(${-clamped}px, 0, 0)`;
 
-            syncButtonState(clamped, maxScroll);
+            notifyOffset(clamped, maxScroll);
         },
-        [syncButtonState]
+        [notifyOffset]
     );
 
     const measureContainer = useCallback(() => {
         const win = windowRef.current;
         const container = containerRef.current;
-        if (!win || !container) return;
+        if (!win) return;
 
         const styles = getComputedStyle(win);
         const padLeft = parseFloat(styles.paddingLeft) || 0;
         const padRight = parseFloat(styles.paddingRight) || 0;
 
         const windowWidth = win.clientWidth - padLeft - padRight;
-        const maxScroll = Math.max(0, container.scrollWidth - windowWidth);
+        const estimatedTotal = virtualizer.getTotalSize();
+        const actualTotal = container ? container.scrollWidth : 0;
+        const totalSize = Math.max(estimatedTotal, actualTotal);
+        const maxScroll = Math.max(0, totalSize - windowWidth);
 
         metricsRef.current = { windowWidth, maxScroll };
         syncButtonState(currentOffsetRef.current, maxScroll);
-    }, [syncButtonState, windowRef]);
+    }, [syncButtonState, virtualizer, windowRef]);
+
+    // Pre-warm GPU layer at mount
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return;
+        container.style.transition = "transform 110ms cubic-bezier(0.2, 0, 0, 1)";
+        container.style.transform = "translate3d(0, 0, 0)";
+    }, []);
+
+    // Track breakpoint changes for auto-sized cards
+    useEffect(() => {
+        const handleResize = () => {
+            const next = getResponsiveCardWidth();
+            setCardWidth((prev) => (prev === next ? prev : next));
+        };
+        window.addEventListener("resize", handleResize);
+        return () => window.removeEventListener("resize", handleResize);
+    }, []);
+
+    // Re-measure when cardWidth or child count changes
+    useEffect(() => {
+        virtualizer.measure();
+        measureContainer();
+    }, [cardWidth, childArray.length, measureContainer, virtualizer]);
 
     const scrollToElement = useCallback(
         (el: HTMLElement | null, instant = false) => {
@@ -154,22 +236,22 @@ export function MaoCarousel({
             const container = containerRef.current;
             if (!win || !container || !el) return;
 
-            // Ensure native scrollLeft never stacks on top of translate3d
             if (win.scrollLeft !== 0) {
                 win.scrollLeft = 0;
             }
 
             activeElementRef.current = el;
 
-            if (metricsRef.current.windowWidth === 0) {
+            if (!autoSizeChildren || metricsRef.current.windowWidth === 0) {
                 measureContainer();
             }
 
             const { windowWidth, maxScroll } = metricsRef.current;
             if (windowWidth <= 0) return;
 
-            const itemLeft = el.offsetLeft - container.offsetLeft;
-            const itemWidth = el.offsetWidth;
+            const wrapper = el.closest<HTMLElement>("[data-carousel-item]") ?? el;
+            const itemLeft = wrapper.offsetLeft;
+            const itemWidth = wrapper.offsetWidth;
 
             let targetOffset = currentOffsetRef.current;
 
@@ -187,14 +269,16 @@ export function MaoCarousel({
             }
 
             targetOffset = Math.max(0, Math.min(targetOffset, maxScroll));
-            currentOffsetRef.current = targetOffset;
 
-            container.style.transition = instant
+            const targetTransition = instant
                 ? "none"
                 : "transform 110ms cubic-bezier(0.2, 0, 0, 1)";
+            if (container.style.transition !== targetTransition) {
+                container.style.transition = targetTransition;
+            }
             container.style.transform = `translate3d(${-targetOffset}px, 0, 0)`;
 
-            syncButtonState(targetOffset, maxScroll);
+            notifyOffset(targetOffset, maxScroll);
 
             if (!instant) {
                 if (maoScroll) {
@@ -207,7 +291,7 @@ export function MaoCarousel({
                 }
             }
         },
-        [align, edgePadding, maoScroll, measureContainer, syncButtonState, windowRef]
+        [align, autoSizeChildren, edgePadding, maoScroll, measureContainer, notifyOffset, windowRef]
     );
 
     const stepScroll = useCallback(
@@ -225,19 +309,31 @@ export function MaoCarousel({
         measureContainer();
         const win = windowRef.current;
         const container = containerRef.current;
-        if (!win || !container || typeof ResizeObserver === "undefined") return;
+        if (!win || typeof ResizeObserver === "undefined") return;
+
+        let prevWindowWidth = win.clientWidth;
 
         const observer = new ResizeObserver(() => {
+            const nextWindowWidth = win.clientWidth;
             measureContainer();
-            if (activeElementRef.current) {
-                scrollToElement(activeElementRef.current, true);
+
+            if (nextWindowWidth !== prevWindowWidth) {
+                prevWindowWidth = nextWindowWidth;
+                if (activeElementRef.current) {
+                    scrollToElement(activeElementRef.current, true);
+                }
+            } else {
+                const { maxScroll } = metricsRef.current;
+                if (currentOffsetRef.current > maxScroll) {
+                    applyOffset(maxScroll, true);
+                }
             }
         });
         observer.observe(win);
-        observer.observe(container);
+        if (container) observer.observe(container);
 
         return () => observer.disconnect();
-    }, [measureContainer, scrollToElement, windowRef]);
+    }, [applyOffset, measureContainer, scrollToElement, windowRef]);
 
     // Simulated horizontal wheel/trackpad scrolling on non-TV only
     useEffect(() => {
@@ -272,6 +368,10 @@ export function MaoCarousel({
         return () => win.removeEventListener("wheel", handleWheel);
     }, [applyOffset, isTV, measureContainer, windowRef]);
 
+    const virtualItems = virtualizer.getVirtualItems();
+    const totalSize = virtualizer.getTotalSize();
+    const paddingLeft = virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+
     return (
         <FocusContext.Provider value={focusKey}>
             <MaoCarouselContext.Provider value={{ scrollToElement, shouldAllowArrowPress }}>
@@ -292,14 +392,47 @@ export function MaoCarousel({
                     <div
                         ref={containerRef}
                         data-carousel-role="item-container"
+                        style={{ width: `${totalSize}px` }}
                         className={cn(
-                            "flex min-w-full w-max flex-nowrap items-stretch gap-6 transform-gpu will-change-transform",
-                            "*:shrink-0",
-                            autoSizeChildren && "*:w-36 sm:*:w-44 md:*:w-48 lg:*:w-54 2xl:*:w-60",
+                            "relative flex w-max min-w-full flex-nowrap items-stretch transform-gpu will-change-transform",
+                            autoSizeChildren ? "min-h-full" : "h-full min-h-0",
                             containerClassName
                         )}
                     >
-                        {children}
+                        {paddingLeft > 0 && (
+                            <div
+                                aria-hidden="true"
+                                style={{ width: `${paddingLeft}px`, flexShrink: 0 }}
+                            />
+                        )}
+
+                        <div
+                            className={cn(
+                                "flex flex-nowrap items-stretch",
+                                !autoSizeChildren && "h-full min-h-0"
+                            )}
+                            style={{ gap: `${gap}px` }}
+                        >
+                            {virtualItems.map((virtualItem) => (
+                                <div
+                                    key={virtualItem.key}
+                                    data-index={virtualItem.index}
+                                    data-carousel-item={virtualItem.index}
+                                    ref={autoSizeChildren ? undefined : virtualizer.measureElement}
+                                    style={
+                                        autoSizeChildren
+                                            ? { width: `${virtualItem.size}px` }
+                                            : undefined
+                                    }
+                                    className={cn(
+                                        "shrink-0",
+                                        autoSizeChildren ? "*:w-full" : "h-full min-h-0 *:h-full *:min-h-0"
+                                    )}
+                                >
+                                    {childArray[virtualItem.index]}
+                                </div>
+                            ))}
+                        </div>
                     </div>
 
                     {!isTV && scrollState.canLeft && (

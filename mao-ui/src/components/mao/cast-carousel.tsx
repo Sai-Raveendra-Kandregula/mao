@@ -133,6 +133,7 @@ const PersonCarousel = memo(function PersonCarousel({
                 <MaoCarousel
                     id={carouselId}
                     windowClassName='w-full mx-0 px-8 lg:px-16'
+                    autoSizeChildren={false}
                 >
                     {items.map((member) => (
                         <FocusableCard
@@ -158,7 +159,8 @@ const PersonCarousel = memo(function PersonCarousel({
                                             src={member.profile_url}
                                             alt={member.name}
                                             className="h-full w-full object-cover transition-opacity duration-300"
-                                            loading="lazy"
+                                            loading="eager"
+                                            decoding='async'
                                         />
                                     ) : (
                                         <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-900 text-zinc-600">
