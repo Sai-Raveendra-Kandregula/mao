@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math/rand"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -77,8 +78,13 @@ func (s *Server) GetHome(c *gin.Context) {
 
 	// 0. Continue Watching (profile-scoped)
 	if profile != nil {
-		if progressRows, err := s.db.ListProfileWatchProgress(ctx, profile.ID, homeSectionLimit); err == nil && len(progressRows) > 0 {
-			continueMovies := make([]MovieSummary, 0)
+		// 0. Continue Watching (mixed movies + TV shows sorted by updated_at DESC)
+		type cwEntry struct {
+			item      HomeSection_Items_Item
+			updatedAt time.Time
+		}
+		var cwEntries []cwEntry
+		if progressRows, err := s.db.ListProfileWatchProgress(ctx, profile.ID, homeSectionLimit); err == nil {
 			for _, pr := range progressRows {
 				if pr.Completed || pr.PositionSeconds <= 0 {
 					continue
@@ -108,15 +114,64 @@ func (s *Server) GetHome(c *gin.Context) {
 					Completed:       pr.Completed,
 					UpdatedAt:       pr.UpdatedAt.UTC().Format(time.RFC3339),
 				}
-				continueMovies = append(continueMovies, summary)
-			}
-			if len(continueMovies) > 0 {
-				sections["Continue Watching"] = HomeSection{
-					Order:    0,
-					HasMore:  false,
-					ItemType: HomeSectionItemTypeTitle,
-					Items:    movieSummariesToSectionItems(continueMovies),
+				var item HomeSection_Items_Item
+				if err := item.FromMovieSummary(summary); err == nil {
+					cwEntries = append(cwEntries, cwEntry{item: item, updatedAt: pr.UpdatedAt})
 				}
+			}
+		}
+		if showIDs, err := s.db.ListContinueWatchingShowIDs(ctx, profile.ID, homeSectionLimit); err == nil && len(showIDs) > 0 {
+			showByID := make(map[int]db.ShowSummaryRow)
+			if allShows, err := s.db.ListShows(ctx); err == nil {
+				for _, r := range allShows {
+					showByID[r.ID] = r
+				}
+			}
+			for _, showID := range showIDs {
+				r, ok := showByID[showID]
+				if !ok {
+					continue
+				}
+				nu, err := s.db.GetShowNextUpEpisode(ctx, profile.ID, showID)
+				if err != nil || nu == nil {
+					continue
+				}
+				va := float32(r.VoteAverage)
+				summary := ShowSummary{
+					Id:           r.ID,
+					Name:         r.Name,
+					Overview:     r.Overview,
+					FirstAirDate: r.FirstAirDate,
+					VoteAverage:  &va,
+					Images:       parseImagesField(r.ImagesJSON),
+					NextUp:       toShowNextUp(nu),
+				}
+				var item HomeSection_Items_Item
+				if err := item.FromShowSummary(summary); err == nil {
+					ts := time.Time{}
+					if nu.UpdatedAt != nil {
+						ts = *nu.UpdatedAt
+					}
+					cwEntries = append(cwEntries, cwEntry{item: item, updatedAt: ts})
+				}
+			}
+		}
+		if len(cwEntries) > 0 {
+			sort.Slice(cwEntries, func(i, j int) bool {
+				return cwEntries[i].updatedAt.After(cwEntries[j].updatedAt)
+			})
+			if len(cwEntries) > homeSectionLimit {
+				cwEntries = cwEntries[:homeSectionLimit]
+			}
+			cwItems := make([]HomeSection_Items_Item, len(cwEntries))
+			for i, e := range cwEntries {
+				cwItems[i] = e.item
+			}
+			sections["Continue Watching"] = HomeSection{
+				Order:    0,
+				HasMore:  false,
+				ItemType: HomeSectionItemTypeTitle,
+				Items:    cwItems,
 			}
 		}
 

@@ -14,6 +14,7 @@ import type { MovieSummary } from '../../../api/generated/types/MovieSummary'
 export interface PostPlaybackOverlayProps {
     open: boolean
     movieId: number
+    isEpisode?: boolean
     movieTitle: string
     backdropUrl?: string | null
     initialReaction?: MovieReactionKey | null
@@ -21,6 +22,13 @@ export interface PostPlaybackOverlayProps {
     onExpandVideo?: () => void
     onExitToTitle: () => void
     onSelectSuggestion: (movie: MovieSummary) => void
+    nextEpisode?: {
+        id: number
+        season_number: number
+        episode_number: number
+        name: string
+    } | null
+    onPlayNextEpisode?: (episodeId: number) => void
 }
 
 function SuggestionCard({
@@ -126,6 +134,7 @@ function MiniPlayerFocusTarget({
 export function PostPlaybackOverlay({
     open,
     movieId,
+    isEpisode = false,
     movieTitle,
     backdropUrl,
     initialReaction = null,
@@ -133,6 +142,8 @@ export function PostPlaybackOverlay({
     onExpandVideo,
     onExitToTitle,
     onSelectSuggestion,
+    nextEpisode,
+    onPlayNextEpisode,
 }: PostPlaybackOverlayProps) {
     const [reaction, setReaction] = useState<MovieReactionKey | null>(initialReaction ?? null)
     const [countdown, setCountdown] = useState(10)
@@ -236,20 +247,41 @@ export function PostPlaybackOverlay({
                         </h1>
 
                         <div className="flex flex-wrap items-center gap-4">
-                            <MovieReactionPicker
-                                movieId={movieId}
-                                value={reaction}
-                                onChange={(next) => {
-                                    stopTimer()
-                                    setReaction(next)
-                                }}
-                                focusKeyPrefix="POST_PLAY_REACTION"
-                                onInteract={stopTimer}
-                            />
+                            {!isEpisode && (
+                                <MovieReactionPicker
+                                    movieId={movieId}
+                                    value={reaction}
+                                    onChange={(next) => {
+                                        stopTimer()
+                                        setReaction(next)
+                                    }}
+                                    focusKeyPrefix="POST_PLAY_REACTION"
+                                    onInteract={stopTimer}
+                                />
+                            )}
+
+                            {nextEpisode && onPlayNextEpisode && (
+                                <FocusingButton
+                                    focusKey="POST_PLAY_NEXT_EPISODE"
+                                    focusOnMount
+                                    variant="default"
+                                    size="lg"
+                                    onClick={() => {
+                                        stopTimer()
+                                        onPlayNextEpisode(nextEpisode.id)
+                                    }}
+                                    className="h-12 gap-2 bg-white px-6 text-base font-semibold text-black shadow-lg hover:bg-white/90"
+                                >
+                                    <span>
+                                        Next Episode: S{String(nextEpisode.season_number).padStart(2, '0')}E
+                                        {String(nextEpisode.episode_number).padStart(2, '0')} — {nextEpisode.name}
+                                    </span>
+                                </FocusingButton>
+                            )}
 
                             <FocusingButton
                                 focusKey="POST_PLAY_BACK_TO_TITLE"
-                                focusOnMount
+                                focusOnMount={!nextEpisode}
                                 variant="default"
                                 size="lg"
                                 onClick={onExitToTitle}

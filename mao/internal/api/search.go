@@ -85,7 +85,7 @@ func (s *Server) SearchMovies(c *gin.Context, params SearchMoviesParams) {
 	if query == "" {
 		suggestions := s.buildDefaultSuggestions(c, rawMovies)
 		c.JSON(http.StatusOK, MovieSearchResponse{
-			Results:     []MovieSummary{},
+			Results:     []SearchResultItem{},
 			Suggestions: suggestions,
 			Total:       0,
 		})
@@ -224,24 +224,56 @@ func (s *Server) SearchMovies(c *gin.Context, params SearchMoviesParams) {
 		}
 	}
 
-	sort.Slice(matched, func(i, j int) bool {
-		if matched[i].score != matched[j].score {
-			return matched[i].score > matched[j].score
+	type unifiedResult struct {
+		item  SearchResultItem
+		title string
+		score int
+		votes int
+	}
+	unified := make([]unifiedResult, 0, len(matched))
+	for _, m := range matched {
+		var u SearchResultItem_Item
+		if err := u.FromMovieSummary(m.summary); err != nil {
+			continue
 		}
-		if matched[i].votes != matched[j].votes {
-			return matched[i].votes > matched[j].votes
+		unified = append(unified, unifiedResult{
+			item:  SearchResultItem{ItemType: SearchResultItemTypeMovie, Item: u},
+			title: m.summary.Title,
+			score: m.score,
+			votes: m.votes,
+		})
+	}
+	for _, sh := range s.searchShows(ctx, normQuery) {
+		var u SearchResultItem_Item
+		if err := u.FromShowSummary(sh.summary); err != nil {
+			continue
 		}
-		return matched[i].summary.Title < matched[j].summary.Title
-	})
-
-	total := len(matched)
-	if len(matched) > limit {
-		matched = matched[:limit]
+		unified = append(unified, unifiedResult{
+			item:  SearchResultItem{ItemType: SearchResultItemTypeShow, Item: u},
+			title: sh.summary.Name,
+			score: sh.score,
+			votes: 0,
+		})
 	}
 
-	results := make([]MovieSummary, len(matched))
-	for i, m := range matched {
-		results[i] = m.summary
+	sort.Slice(unified, func(i, j int) bool {
+		if unified[i].score != unified[j].score {
+			return unified[i].score > unified[j].score
+		}
+		if unified[i].votes != unified[j].votes {
+			return unified[i].votes > unified[j].votes
+		}
+		return unified[i].title < unified[j].title
+	})
+
+	total := len(unified)
+	if len(unified) > limit {
+		unified = unified[:limit]
+	}
+
+	results := make([]SearchResultItem, len(unified))
+	for i, r := range unified {
+		results[i] = r.item
 	}
 
 	rankedSuggestions := make([]scoredSuggestion, 0, len(suggestionBest))
@@ -271,6 +303,44 @@ func (s *Server) SearchMovies(c *gin.Context, params SearchMoviesParams) {
 		Suggestions: suggestions,
 		Total:       total,
 	})
+}
+
+type scoredShowResult struct {
+	summary ShowSummary
+	score   int
+}
+
+func (s *Server) searchShows(ctx context.Context, normQuery string) []scoredShowResult {
+	rawShows, err := s.db.ListSearchableShows(ctx)
+	if err != nil || len(rawShows) == 0 {
+		return nil
+	}
+	var matched []scoredShowResult
+	for _, r := range rawShows {
+		best := scoreFieldCloseness(normQuery, r.Name)
+		if ovScore := scoreFieldCloseness(normQuery, r.Overview); ovScore > 0 {
+			ovScore = max(1, ovScore-40)
+			if ovScore > best {
+				best = ovScore
+			}
+		}
+		if best <= 0 {
+			continue
+		}
+		va := float32(r.VoteAverage)
+		matched = append(matched, scoredShowResult{
+			summary: ShowSummary{
+				Id:           r.ID,
+				Name:         r.Name,
+				Overview:     r.Overview,
+				FirstAirDate: r.FirstAirDate,
+				VoteAverage:  &va,
+				Images:       parseImagesField(r.ImagesJSON),
+			},
+			score: best,
+		})
+	}
+	return matched
 }
 
 func (s *Server) buildDefaultSuggestions(c *gin.Context, rawMovies []db.SearchableMovie) []string {

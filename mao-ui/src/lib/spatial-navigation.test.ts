@@ -204,4 +204,42 @@ describe('spatial-navigation', () => {
 
     cleanup()
   })
+
+  it('stops ArrowRight/ArrowLeft in text input only when cursor is not at boundary', () => {
+    const router = {
+      history: { canGoBack: () => false },
+      state: { location: { pathname: '/search', search: { q: 'dune' } } },
+      subscribe: vi.fn(() => () => {}),
+      navigate: vi.fn(),
+    } as any
+
+    const cleanup = initSpatialNavigation(router)
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.value = 'dune'
+    document.body.appendChild(input)
+
+    const onInputKeyDown = vi.fn()
+    input.addEventListener('keydown', onInputKeyDown)
+
+    // Mid-text: ArrowRight and ArrowLeft stopped for native cursor movement
+    input.setSelectionRange(2, 2)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', keyCode: 39, bubbles: true }))
+    expect(onInputKeyDown).not.toHaveBeenCalled()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', keyCode: 37, bubbles: true }))
+    expect(onInputKeyDown).not.toHaveBeenCalled()
+
+    // At end of text: ArrowRight propagates so component / Norigin can move focus right
+    input.setSelectionRange(4, 4)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', keyCode: 39, bubbles: true }))
+    expect(onInputKeyDown).toHaveBeenCalledTimes(1)
+
+    // At start of text: ArrowLeft propagates
+    input.setSelectionRange(0, 0)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', keyCode: 37, bubbles: true }))
+    expect(onInputKeyDown).toHaveBeenCalledTimes(2)
+
+    input.remove()
+    cleanup()
+  })
 })

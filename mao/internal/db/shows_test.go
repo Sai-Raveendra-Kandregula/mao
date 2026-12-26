@@ -248,4 +248,18 @@ func TestShowsMigrationAndCRUD(t *testing.T) {
 	if err != nil || len(wlShows) != 1 || wlShows[0].ID != 1399 {
 		t.Fatalf("ListWatchlistShows failed: %+v, err=%v", wlShows, err)
 	}
+
+	// 7. GetEpisodeWatchProgress, ListEpisodeWatchProgressBySeason, ListContinueWatchingShowIDs
+	epProg, err := database.GetEpisodeWatchProgress(ctx, prof.ID, ep1ID)
+	if err != nil || epProg == nil || !epProg.Completed {
+		t.Fatalf("GetEpisodeWatchProgress failed: %+v, err=%v", epProg, err)
+	}
+	s1Prog, err := database.ListEpisodeWatchProgressBySeason(ctx, prof.ID, s1ID)
+	if err != nil || len(s1Prog) != 2 {
+		t.Fatalf("ListEpisodeWatchProgressBySeason expected 2 rows, got %+v, err=%v", s1Prog, err)
+	}
+	cwIDs, err := database.ListContinueWatchingShowIDs(ctx, prof.ID, 10)
+	if err != nil || len(cwIDs) != 1 || cwIDs[0] != 1399 {
+		t.Fatalf("ListContinueWatchingShowIDs failed: %+v, err=%v", cwIDs, err)
+	}
 }

@@ -100,4 +100,32 @@ describe('PostPlaybackOverlay', () => {
     )
     expect(container.firstChild).toBeNull()
   })
+
+  it('renders Next Episode button when nextEpisode is provided and calls onPlayNextEpisode', () => {
+    const qc = new QueryClient()
+    const onPlayNextEpisode = vi.fn()
+    render(
+      <QueryClientProvider client={qc}>
+        <PostPlaybackOverlay
+          open={true}
+          movieId={1}
+          movieTitle="Breaking Bad · S01E01 — Pilot"
+          nextEpisode={{
+            id: 2,
+            season_number: 1,
+            episode_number: 2,
+            name: "Cat's in the Bag...",
+          }}
+          onPlayNextEpisode={onPlayNextEpisode}
+          onExitToTitle={vi.fn()}
+          onSelectSuggestion={vi.fn()}
+        />
+      </QueryClientProvider>
+    )
+
+    const btn = screen.getByRole('button', { name: /Next Episode: S01E02/i })
+    expect(btn).toBeInTheDocument()
+    fireEvent.click(btn)
+    expect(onPlayNextEpisode).toHaveBeenCalledWith(2)
+  })
 })

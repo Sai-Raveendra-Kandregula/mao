@@ -203,7 +203,11 @@ func TestTVShowsEndToEndAPI(t *testing.T) {
 	// 6. Episode progress & Playback session
 	pos := 500
 	dur := 3480
+	audID := 2
+	subID := 5
 	wProg := doJSONRequest(t, router, "PUT", "/api/user/episode-progress/1", token, UpdateWatchProgressRequest{
+		AudioTrackId:    &audID,
+		SubtitleTrackId: &subID,
 		PositionSeconds: pos,
 		DurationSeconds: dur,
 	})
@@ -226,6 +230,31 @@ func TestTVShowsEndToEndAPI(t *testing.T) {
 	_ = json.Unmarshal(wSess.Body.Bytes(), &sessRes)
 	if sessRes.MediaFileId != mf.ID || sessRes.StreamUrl == "" {
 		t.Fatalf("unexpected episode playback session: %+v", sessRes)
+	}
+	if sessRes.StartSeconds != float32(pos) {
+		t.Fatalf("expected resumed StartSeconds=%d, got %v", pos, sessRes.StartSeconds)
+	}
+	if sessRes.SubtitleTrackId == nil || *sessRes.SubtitleTrackId != subID {
+		t.Fatalf("expected restored SubtitleTrackId=%d, got %v", subID, sessRes.SubtitleTrackId)
+	}
+
+	// from_start: true must start from 0 even with saved progress
+	wFromStart := doJSONRequest(t, router, "POST", "/api/episodes/1/playback/session", token, map[string]interface{}{
+		"media_file_id": mf.ID,
+		"from_start":    true,
+		"capabilities": map[string]interface{}{
+			"video_codecs":       []string{"vp9"},
+			"audio_codecs":       []string{"opus"},
+			"max_audio_channels": 2,
+		},
+	})
+	if wFromStart.Code != http.StatusOK {
+		t.Fatalf("CreateEpisodePlaybackSession from_start failed: %d %s", wFromStart.Code, wFromStart.Body.String())
+	}
+	var fsRes PlaybackSessionResponse
+	_ = json.Unmarshal(wFromStart.Body.Bytes(), &fsRes)
+	if fsRes.StartSeconds != 0 {
+		t.Fatalf("expected StartSeconds=0 for from_start=true, got %v", fsRes.StartSeconds)
 	}
 	_ = ep1ID
 

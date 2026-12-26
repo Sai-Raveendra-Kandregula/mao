@@ -82,6 +82,7 @@ For **every** bug fix or feature request:
 - **Seek bar & Keys:**
   - Seek `<Slider>` must stay unfocusable (`onFocusCapture` blur) so mouse drag/click never steals DOM focus from spatial nav or `play.tsx` left/right/up/down handlers.
   - Guard skip prompts (`Skip Intro` / `Skip Credits`) with `playbackSession && !isBuffering && !isSeeking` so prompts never flash before stream settles at target timestamp.
+  - `window` capture `keydown` in `spatial-navigation.ts`: only `stopPropagation()` on `ArrowLeft`/`ArrowRight` inside text inputs when cursor is NOT at start/end boundary; otherwise component `onKeyDown` and Norigin never receive the key.
 - **TV vs Desktop:** Hide desktop-only player controls (volume, fullscreen) and Manage tab when `isWebOS()` is true.
 
 ---

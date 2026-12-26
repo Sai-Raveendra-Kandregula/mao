@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -357,12 +358,31 @@ func (s *Server) GetShowSeason(c *gin.Context, id int, seasonNumber int) {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to load episodes", Details: ptr(err.Error())})
 		return
 	}
+	var progressMap map[int]db.EpisodeWatchProgress
+	if profile := GetCurrentProfile(c); profile != nil {
+		if pm, err := s.db.ListEpisodeWatchProgressBySeason(ctx, profile.ID, target.ID); err == nil {
+			progressMap = pm
+		}
+	}
 	epDetails := make([]EpisodeDetails, 0, len(eps))
 	for _, ep := range eps {
 		mfs, _ := s.db.GetMediaFilesByEpisode(ctx, ep.ID)
 		items := make([]MediaFileItem, 0, len(mfs))
 		for _, mf := range mfs {
 			items = append(items, toMediaFileItem(mf))
+		}
+		var wp *WatchProgressItem
+		if p, ok := progressMap[ep.ID]; ok {
+			wp = &WatchProgressItem{
+				MovieId:         ep.ShowID,
+				MediaFileId:     p.MediaFileID,
+				AudioTrackId:    p.AudioTrackID,
+				SubtitleTrackId: p.SubtitleTrackID,
+				PositionSeconds: p.PositionSeconds,
+				DurationSeconds: p.DurationSeconds,
+				Completed:       p.Completed,
+				UpdatedAt:       p.UpdatedAt.UTC().Format(time.RFC3339),
+			}
 		}
 		epDetails = append(epDetails, EpisodeDetails{
 			Id:            ep.ID,
@@ -375,6 +395,7 @@ func (s *Server) GetShowSeason(c *gin.Context, id int, seasonNumber int) {
 			AirDate:       ptr(ep.AirDate),
 			Runtime:       ep.Runtime,
 			MediaFiles:    items,
+			WatchProgress: wp,
 		})
 	}
 
@@ -464,6 +485,21 @@ func (s *Server) GetEpisodeById(c *gin.Context, id int) {
 	if show, err := s.db.GetShow(ctx, ep.ShowID); err == nil && show != nil {
 		showName = &show.Name
 	}
+	var wp *WatchProgressItem
+	if profile := GetCurrentProfile(c); profile != nil {
+		if p, err := s.db.GetEpisodeWatchProgress(ctx, profile.ID, ep.ID); err == nil && p != nil {
+			wp = &WatchProgressItem{
+				MovieId:         ep.ShowID,
+				MediaFileId:     p.MediaFileID,
+				AudioTrackId:    p.AudioTrackID,
+				SubtitleTrackId: p.SubtitleTrackID,
+				PositionSeconds: p.PositionSeconds,
+				DurationSeconds: p.DurationSeconds,
+				Completed:       p.Completed,
+				UpdatedAt:       p.UpdatedAt.UTC().Format(time.RFC3339),
+			}
+		}
+	}
 	c.JSON(http.StatusOK, EpisodeDetails{
 		Id:            ep.ID,
 		ShowId:        ep.ShowID,
@@ -476,6 +512,7 @@ func (s *Server) GetEpisodeById(c *gin.Context, id int) {
 		Runtime:       ep.Runtime,
 		ShowName:      showName,
 		MediaFiles:    items,
+		WatchProgress: wp,
 	})
 }
 
@@ -545,10 +582,22 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: fmt.Sprintf("No media files found for episode %d", id)})
 		return
 	}
+	var savedProg *db.EpisodeWatchProgress
+	if profile := GetCurrentProfile(c); profile != nil {
+		if p, err := s.db.GetEpisodeWatchProgress(ctx, profile.ID, id); err == nil && p != nil {
+			savedProg = p
+		}
+	}
 	activeMF := &mfs[0]
+	wantMFID := 0
 	if req.MediaFileId != nil && *req.MediaFileId > 0 {
+		wantMFID = *req.MediaFileId
+	} else if savedProg != nil && savedProg.MediaFileID != nil && *savedProg.MediaFileID > 0 {
+		wantMFID = *savedProg.MediaFileID
+	}
+	if wantMFID > 0 {
 		for i := range mfs {
-			if mfs[i].ID == *req.MediaFileId {
+			if mfs[i].ID == wantMFID {
 				activeMF = &mfs[i]
 				break
 			}
@@ -559,18 +608,29 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		duration = float64(ep.Runtime * 60)
 	}
 	var startSeconds float64
-	if req.StartSeconds != nil && *req.StartSeconds >= 0 {
+	if req.FromStart != nil && *req.FromStart {
+		startSeconds = 0
+	} else if req.StartSeconds != nil && *req.StartSeconds >= 0 {
 		startSeconds = float64(*req.StartSeconds)
+	} else if savedProg != nil && !savedProg.Completed && savedProg.PositionSeconds > 0 {
+		startSeconds = float64(savedProg.PositionSeconds)
 	}
 	audioTrackID := -1
 	if req.AudioTrackId != nil {
 		audioTrackID = *req.AudioTrackId
+	} else if savedProg != nil && savedProg.AudioTrackID != nil {
+		audioTrackID = *savedProg.AudioTrackID
+	}
+	subtitleTrackID := req.SubtitleTrackId
+	if subtitleTrackID == nil && savedProg != nil && savedProg.SubtitleTrackID != nil {
+		subtitleTrackID = savedProg.SubtitleTrackID
 	}
 	audioStreamIndex, audioCodec, audioChannels := resolveAudioTrackMeta(activeMF, audioTrackID)
 	var audioTrackIDPtr *int
 	if audioTrackID >= 0 {
 		audioTrackIDPtr = &audioTrackID
 	}
+	segments, creditsStart, creditsEnd, _, _ := s.resolveOrScheduleSegments(ctx, ep.ShowID, activeMF, false)
 	caps := toStreamCapabilities(req.Capabilities)
 	plan := stream.ResolveTranscodePlan(activeMF.VideoCodec, audioCodec, audioChannels, activeMF.FilePath, caps)
 
@@ -584,19 +644,22 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		aTrans := false
 		copyStr := "copy"
 		c.JSON(http.StatusOK, PlaybackSessionResponse{
-			StreamId:         fmt.Sprintf("direct_ep_%d_%d", id, activeMF.ID),
-			StreamUrl:        fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
-			MovieId:          ep.ShowID,
-			MediaFileId:      activeMF.ID,
-			AudioTrackId:     audioTrackIDPtr,
-			SubtitleTrackId:  req.SubtitleTrackId,
-			StartSeconds:     float32(startSeconds),
-			DurationSeconds:  float32(duration),
-			Chapters:         &chapters,
-			VideoTranscoding: &vTrans,
-			AudioTranscoding: &aTrans,
-			TargetVideoCodec: &copyStr,
-			TargetAudioCodec: &copyStr,
+			StreamId:            fmt.Sprintf("direct_ep_%d_%d", id, activeMF.ID),
+			StreamUrl:           fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
+			MovieId:             ep.ShowID,
+			MediaFileId:         activeMF.ID,
+			AudioTrackId:        audioTrackIDPtr,
+			SubtitleTrackId:     subtitleTrackID,
+			StartSeconds:        float32(startSeconds),
+			DurationSeconds:     float32(duration),
+			Chapters:            &chapters,
+			Segments:            &segments,
+			CreditsStartSeconds: creditsStart,
+			CreditsEndSeconds:   creditsEnd,
+			VideoTranscoding:    &vTrans,
+			AudioTranscoding:    &aTrans,
+			TargetVideoCodec:    &copyStr,
+			TargetAudioCodec:    &copyStr,
 		})
 		return
 	}
@@ -611,7 +674,7 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		ep.ShowID,
 		profileID,
 		audioTrackIDPtr,
-		req.SubtitleTrackId,
+		subtitleTrackID,
 		activeMF.FilePath,
 		audioStreamIndex,
 		startSeconds,
@@ -629,18 +692,21 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 	targetV := plan.TargetVideoCodec
 	targetA := plan.TargetAudioCodec
 	c.JSON(http.StatusOK, PlaybackSessionResponse{
-		StreamId:         session.ID,
-		StreamUrl:        fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
-		MovieId:          ep.ShowID,
-		MediaFileId:      activeMF.ID,
-		AudioTrackId:     audioTrackIDPtr,
-		SubtitleTrackId:  req.SubtitleTrackId,
-		StartSeconds:     float32(startSeconds),
-		DurationSeconds:  float32(duration),
-		Chapters:         &chapters,
-		VideoTranscoding: &vTrans,
-		AudioTranscoding: &aTrans,
-		TargetVideoCodec: &targetV,
-		TargetAudioCodec: &targetA,
+		StreamId:            session.ID,
+		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
+		MovieId:             ep.ShowID,
+		MediaFileId:         activeMF.ID,
+		AudioTrackId:        audioTrackIDPtr,
+		SubtitleTrackId:     subtitleTrackID,
+		StartSeconds:        float32(startSeconds),
+		DurationSeconds:     float32(duration),
+		Chapters:            &chapters,
+		Segments:            &segments,
+		CreditsStartSeconds: creditsStart,
+		CreditsEndSeconds:   creditsEnd,
+		VideoTranscoding:    &vTrans,
+		AudioTranscoding:    &aTrans,
+		TargetVideoCodec:    &targetV,
+		TargetAudioCodec:    &targetA,
 	})
 }

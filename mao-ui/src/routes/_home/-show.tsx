@@ -208,7 +208,9 @@ function ShowHero({
                   >
                     <PlayIcon className="fill-current" />{' '}
                     {show.next_up
-                      ? `Play ${formatEpFull(show.next_up.season_number, show.next_up.episode_number)}`
+                      ? (show.next_up.position_seconds ?? 0) > 0
+                        ? `Continue Watching · ${formatEpFull(show.next_up.season_number, show.next_up.episode_number)}`
+                        : `Play ${formatEpFull(show.next_up.season_number, show.next_up.episode_number)}`
                       : 'Play'}
                   </FocusingButton>
                 </div>
@@ -404,6 +406,24 @@ function ShowEpisodesGrid({
                         <Tv className="h-6 w-6" />
                       </div>
                     )}
+                    {ep.watch_progress?.completed && (
+                      <div className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-emerald-500 text-black shadow">
+                        <Check className="size-3 stroke-[3]" />
+                      </div>
+                    )}
+                    {ep.watch_progress &&
+                      !ep.watch_progress.completed &&
+                      ep.watch_progress.position_seconds > 0 &&
+                      ep.watch_progress.duration_seconds > 0 && (
+                        <div className="absolute right-0 bottom-0 left-0 h-1 bg-black/60">
+                          <div
+                            className="h-full bg-white"
+                            style={{
+                              width: `${Math.min(100, Math.round((ep.watch_progress.position_seconds / ep.watch_progress.duration_seconds) * 100))}%`,
+                            }}
+                          />
+                        </div>
+                      )}
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5 py-0.5">
                     <span className='inline-flex gap-2 items-baseline'>

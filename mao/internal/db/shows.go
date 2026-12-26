@@ -337,7 +337,125 @@ func (d *DB) UpsertEpisodeWatchProgress(ctx context.Context, profileID, episodeI
 	return err
 }
 
-// GetShowNextUpEpisode returns the in-progress episode for a show, or if the latest watched episode
+type EpisodeWatchProgress struct {
+	ProfileID       int
+	EpisodeID       int
+	MediaFileID     *int
+	AudioTrackID    *int
+	SubtitleTrackID *int
+	PositionSeconds int
+	DurationSeconds int
+	Completed       bool
+	UpdatedAt       time.Time
+}
+
+func (d *DB) GetEpisodeWatchProgress(ctx context.Context, profileID, episodeID int) (*EpisodeWatchProgress, error) {
+	var (
+		p      EpisodeWatchProgress
+		mfID   sql.NullInt64
+		audID  sql.NullInt64
+		subID  sql.NullInt64
+	)
+	err := d.conn.QueryRowContext(ctx, `
+		SELECT profile_id, episode_id, media_file_id, audio_track_id, subtitle_track_id,
+		       position_seconds, duration_seconds, completed, updated_at
+		FROM episode_watch_progress
+		WHERE profile_id = ? AND episode_id = ?
+	`, profileID, episodeID).Scan(
+		&p.ProfileID, &p.EpisodeID, &mfID, &audID, &subID,
+		&p.PositionSeconds, &p.DurationSeconds, &p.Completed, &p.UpdatedAt,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if mfID.Valid {
+		v := int(mfID.Int64)
+		p.MediaFileID = &v
+	}
+	if audID.Valid {
+		v := int(audID.Int64)
+		p.AudioTrackID = &v
+	}
+	if subID.Valid {
+		v := int(subID.Int64)
+		p.SubtitleTrackID = &v
+	}
+	return &p, nil
+}
+
+func (d *DB) ListEpisodeWatchProgressBySeason(ctx context.Context, profileID, seasonID int) (map[int]EpisodeWatchProgress, error) {
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT ewp.profile_id, ewp.episode_id, ewp.media_file_id, ewp.audio_track_id, ewp.subtitle_track_id,
+		       ewp.position_seconds, ewp.duration_seconds, ewp.completed, ewp.updated_at
+		FROM episode_watch_progress ewp
+		JOIN episodes e ON e.id = ewp.episode_id
+		WHERE ewp.profile_id = ? AND e.season_id = ?
+	`, profileID, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[int]EpisodeWatchProgress)
+	for rows.Next() {
+		var (
+			p     EpisodeWatchProgress
+			mfID  sql.NullInt64
+			audID sql.NullInt64
+			subID sql.NullInt64
+		)
+		if err := rows.Scan(
+			&p.ProfileID, &p.EpisodeID, &mfID, &audID, &subID,
+			&p.PositionSeconds, &p.DurationSeconds, &p.Completed, &p.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if mfID.Valid {
+			v := int(mfID.Int64)
+			p.MediaFileID = &v
+		}
+		if audID.Valid {
+			v := int(audID.Int64)
+			p.AudioTrackID = &v
+		}
+		if subID.Valid {
+			v := int(subID.Int64)
+			p.SubtitleTrackID = &v
+		}
+		out[p.EpisodeID] = p
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) ListContinueWatchingShowIDs(ctx context.Context, profileID, limit int) ([]int, error) {
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT e.show_id, MAX(ewp.updated_at) AS last_watched
+		FROM episode_watch_progress ewp
+		JOIN episodes e ON e.id = ewp.episode_id
+		WHERE ewp.profile_id = ?
+		GROUP BY e.show_id
+		ORDER BY last_watched DESC
+		LIMIT ?
+	`, profileID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []int
+	for rows.Next() {
+		var showID int
+		var lastWatched string
+		if err := rows.Scan(&showID, &lastWatched); err != nil {
+			return nil, err
+		}
+		ids = append(ids, showID)
+	}
+	return ids, rows.Err()
+}
 // is completed, the next available episode (with a linked media file) in season/episode order.
 func (d *DB) GetShowNextUpEpisode(ctx context.Context, profileID, showID int) (*ShowNextUp, error) {
 	var (

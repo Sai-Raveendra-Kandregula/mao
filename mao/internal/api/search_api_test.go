@@ -147,8 +147,15 @@ func TestSearchMoviesEndpointAndPriority(t *testing.T) {
 	}
 	expectedOrder := []int{1, 2, 3, 4}
 	for i, wantID := range expectedOrder {
-		if queryRes.Results[i].Id != wantID {
-			t.Fatalf("result[%d] = id %d (%s), want id %d", i, queryRes.Results[i].Id, queryRes.Results[i].Title, wantID)
+		if queryRes.Results[i].ItemType != SearchResultItemTypeMovie {
+			t.Fatalf("result[%d] item_type = %s, want movie", i, queryRes.Results[i].ItemType)
+		}
+		m, err := queryRes.Results[i].Item.AsMovieSummary()
+		if err != nil {
+			t.Fatalf("result[%d] failed to decode MovieSummary: %v", i, err)
+		}
+		if m.Id != wantID {
+			t.Fatalf("result[%d] = id %d (%s), want id %d", i, m.Id, m.Title, wantID)
 		}
 	}
 
@@ -186,7 +193,94 @@ func TestSearchMoviesEndpointAndPriority(t *testing.T) {
 	if err := json.Unmarshal(wSpace.Body.Bytes(), &spaceRes); err != nil {
 		t.Fatalf("failed to unmarshal space search response: %v", err)
 	}
-	if len(spaceRes.Results) != 2 || spaceRes.Results[0].Id != 10 || spaceRes.Results[1].Id != 11 {
+	if len(spaceRes.Results) != 2 {
+		t.Fatalf("expected 2 results for 'space' keyword match, got %+v", spaceRes.Results)
+	}
+	m0, err0 := spaceRes.Results[0].Item.AsMovieSummary()
+	m1, err1 := spaceRes.Results[1].Item.AsMovieSummary()
+	if err0 != nil || err1 != nil || m0.Id != 10 || m1.Id != 11 {
 		t.Fatalf("expected [10, 11] for 'space' keyword match, got %+v", spaceRes.Results)
+	}
+}
+
+func TestSearchShowsEndpoint(t *testing.T) {
+	database, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open in-memory db: %v", err)
+	}
+	defer database.Close()
+
+	server := NewServer(database, nil, nil)
+	router, err := SetupRouter(server, t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to setup router: %v", err)
+	}
+	ctx := context.Background()
+
+	setupPayload := SetupServerRequest{
+		ServerName:       "TestServer",
+		AdminUsername:    "admin",
+		AdminPassword:    "password123",
+		AdminProfileName: "Owner",
+	}
+	b, _ := json.Marshal(setupPayload)
+	wSetup := httptest.NewRecorder()
+	reqSetup, _ := http.NewRequest("POST", "/api/auth/setup", bytes.NewReader(b))
+	reqSetup.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(wSetup, reqSetup)
+	if wSetup.Code != http.StatusOK {
+		t.Fatalf("setup failed: %d %s", wSetup.Code, wSetup.Body.String())
+	}
+	var authRes struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(wSetup.Body.Bytes(), &authRes)
+
+	showJSON := []byte(`{"id":1396,"name":"Breaking Bad","overview":"Chemistry teacher turns to crime.","first_air_date":"2008-01-20","vote_average":8.9,"genres":[{"id":18,"name":"Drama"}]}`)
+	if err := database.UpsertShow(ctx, 1396, showJSON); err != nil {
+		t.Fatalf("UpsertShow failed: %v", err)
+	}
+	lib, err := database.CreateLibrary(ctx, "TV", "/tv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seasonID, err := database.UpsertSeason(ctx, &db.Season{ShowID: 1396, SeasonNumber: 1, Name: "Season 1", Data: []byte(`{"season_number":1,"name":"Season 1"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	epID, err := database.UpsertEpisode(ctx, &db.Episode{ShowID: 1396, SeasonID: seasonID, SeasonNumber: 1, EpisodeNumber: 1, Name: "Pilot", Data: []byte(`{"episode_number":1,"name":"Pilot"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.UpsertMediaFile(ctx, &db.MediaFile{
+		LibraryID: lib.ID,
+		EpisodeID: &epID,
+		FilePath:  "/tv/Breaking Bad/S01E01.mkv",
+		FileName:  "S01E01.mkv",
+		FileSize:  1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/movies/search?q=Breaking", nil)
+	req.Header.Set("Authorization", "Bearer "+authRes.Token)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var res MovieSearchResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Results) != 1 || res.Total != 1 {
+		t.Fatalf("expected 1 unified result (total=1), got len=%d total=%d", len(res.Results), res.Total)
+	}
+	if res.Results[0].ItemType != SearchResultItemTypeShow {
+		t.Fatalf("expected item_type=show, got %s", res.Results[0].ItemType)
+	}
+	show, err := res.Results[0].Item.AsShowSummary()
+	if err != nil || show.Id != 1396 {
+		t.Fatalf("expected show id 1396 (Breaking Bad), got %+v (err=%v)", show, err)
 	}
 }

@@ -9,6 +9,7 @@ import { useUpdateEpisodeWatchProgress } from '../api/generated/hooks/useUpdateE
 import { createPlaybackSession } from '../api/generated/clients/createPlaybackSession'
 import { createEpisodePlaybackSession } from '../api/generated/clients/createEpisodePlaybackSession'
 import { useGetEpisodeById } from '../api/generated/hooks/useGetEpisodeById'
+import { useGetShowSeason } from '../api/generated/hooks/useGetShowSeason'
 import type { PlaybackSessionResponse } from '../api/generated/types/PlaybackSessionResponse'
 import { Loader2 } from 'lucide-react'
 import { cn } from 'cn'
@@ -122,6 +123,25 @@ function RouteComponent() {
   const episodeDisplayTitle = episodeInfo.data
     ? episodeInfo.data.name
     : undefined
+  const seasonInfo = useGetShowSeason(
+    {
+      path: {
+        id: episodeInfo.data?.show_id ?? 0,
+        seasonNumber: episodeInfo.data?.season_number ?? 1,
+      },
+    },
+    { query: { enabled: isEpisode && Boolean(episodeInfo.data?.show_id) } }
+  )
+
+  const nextEpisode = useMemo(() => {
+    if (!isEpisode || !episodeInfo.data || !seasonInfo.data?.episodes) return null
+    return (
+      seasonInfo.data.episodes.find(
+        (ep) => ep.episode_number === episodeInfo.data!.episode_number + 1
+      ) ?? null
+    )
+  }, [isEpisode, episodeInfo.data, seasonInfo.data?.episodes])
+
   const activeTitle = isEpisode ? episodeDisplayTitle : movieInfo.data?.title
   const activeDescription = isEpisode && episodeInfo.data ? `${episodeInfo.data.show_name ? episodeInfo.data?.show_name + " -" : ""} Season ${episodeInfo.data.season_number}, Episode ${episodeInfo.data.episode_number}`.trim() : undefined
   useDocumentTitle(activeTitle ? `Playing ${activeTitle}` : 'Player')
@@ -280,7 +300,7 @@ function RouteComponent() {
     return () => {
       cancelled = true
     }
-  }, [search.title_id, search.mediaId, search.audio, search.sub, search.start_at])
+  }, [search.title_id, search.episode_id, search.mediaId, search.audio, search.sub, search.start_at])
 
   const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current && !playbackError
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
@@ -712,7 +732,7 @@ function RouteComponent() {
         })
       }
     }
-  }, [navigate, search.title_id, search.fromTrigger])
+  }, [navigate, search.title_id, search.episode_id, search.fromTrigger])
 
   const replaceWithTitlePreview = useCallback(() => {
     markNavigatingBack()
@@ -727,7 +747,7 @@ function RouteComponent() {
         ...(from ? { fromTrigger: from } : {}),
       },
     })
-  }, [navigate, search.title_id, search.fromTrigger])
+  }, [navigate, search.title_id, search.episode_id, search.fromTrigger])
 
   const ignoreActivityUntilRef = useRef(0)
 
@@ -1387,6 +1407,20 @@ function RouteComponent() {
     }
   }, [showOverlay, isDialogOpen, playbackError, inSkipPrompt, showPostPlayback])
 
+  // Restore focus to Play/Pause when skip intro/credits prompt closes (dismiss, skip, Back, or end)
+  const prevInSkipPromptRef = useRef(false)
+  useEffect(() => {
+    const wasInSkipPrompt = prevInSkipPromptRef.current
+    prevInSkipPromptRef.current = inSkipPrompt
+    if (wasInSkipPrompt && !inSkipPrompt && !showPostPlayback && !isDialogOpen && !playbackError) {
+      const timer = setTimeout(() => {
+        setFocus('PLAYER_PLAY_PAUSE')
+        playButtonRef.current?.focus()
+      }, 50)
+      return () => clearTimeout(timer)
+    }
+  }, [inSkipPrompt, showPostPlayback, isDialogOpen, playbackError])
+
   // Restore focus to respective trigger button when dialogs close
   const prevAudioOpenRef = useRef(false)
   const prevSubOpenRef = useRef(false)
@@ -1748,10 +1782,30 @@ function RouteComponent() {
     }
 
     const handlePlayerBack = (e: Event) => {
-      if (chaptersCarouselOpen) {
-        e.preventDefault()
-        closeChaptersCarousel(true)
+      e.preventDefault()
+      if (isDialogOpen) {
+        if (audioDialogOpen) setAudioDialogOpen(false)
+        if (subtitleDialogOpen) setSubtitleDialogOpen(false)
+        if (versionDialogOpen) setVersionDialogOpen(false)
+        return
       }
+      if (chaptersCarouselOpen) {
+        closeChaptersCarousel(true)
+        return
+      }
+      if (inCreditsStretch) {
+        setCreditsDismissed(true)
+        return
+      }
+      if (inIntroStretch) {
+        setIntroDismissed(true)
+        return
+      }
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => { })
+        return
+      }
+      handleBack()
     }
 
     const pb_ev_cleanup = onMaoEvent('mao:player-back', handlePlayerBack)
@@ -1760,7 +1814,7 @@ function RouteComponent() {
       pb_ev_cleanup();
       window.removeEventListener('keydown', handleKeyDown, true)
     }
-  }, [effectiveDuration, isPlaying, isDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, inSkipPrompt, inIntroStretch, inCreditsStretch, chaptersCarouselOpen, closeChaptersCarousel])
+  }, [effectiveDuration, isPlaying, isDialogOpen, audioDialogOpen, subtitleDialogOpen, versionDialogOpen, isSeeking, seekValue, currentMovieTime, showOverlay, showPostPlayback, inSkipPrompt, inIntroStretch, inCreditsStretch, chaptersCarouselOpen, closeChaptersCarousel, handleBack])
 
   return (
     <div
@@ -2099,9 +2153,24 @@ function RouteComponent() {
       <PostPlaybackOverlay
         open={showPostPlayback}
         movieId={search.title_id}
+        isEpisode={isEpisode}
         movieTitle={activeTitle || ''}
-        backdropUrl={movieInfo.data?.images?.backdrop_url}
-        initialReaction={movieInfo.data?.user_reaction ?? null}
+        backdropUrl={isEpisode ? episodeInfo.data?.still_url : movieInfo.data?.images?.backdrop_url}
+        initialReaction={isEpisode ? null : (movieInfo.data?.user_reaction ?? null)}
+        nextEpisode={nextEpisode}
+        onPlayNextEpisode={(epId) => {
+          fromStartRef.current = null
+          setShowPostPlayback(false)
+          setHasVideoEnded(false)
+          void navigate({
+            to: '/play',
+            replace: true,
+            search: {
+              title_id: episodeInfo.data?.show_id ?? search.title_id,
+              episode_id: epId,
+            },
+          })
+        }}
         hasMiniPlayer={showPostPlayback && !hasVideoEnded}
         onExpandVideo={() => {
           setShowPostPlayback(false)

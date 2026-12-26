@@ -306,18 +306,26 @@ export function initSpatialNavigation(): () => void {
           )))
     )
 
-    if (
-      isTextInput &&
-      (keyCode === 37 ||
-        keyCode === 39 ||
-        e.key === 'ArrowLeft' ||
-        e.key === 'ArrowRight' ||
-        e.key === 'Left' ||
-        e.key === 'Right')
-    ) {
-      // Let native cursor movement work inside text inputs without Norigin intercepting Left/Right
-      e.stopPropagation()
-      return
+    const isArrowLeft = keyCode === 37 || e.key === 'ArrowLeft' || e.key === 'Left'
+    const isArrowRight = keyCode === 39 || e.key === 'ArrowRight' || e.key === 'Right'
+
+    if (isTextInput && (isArrowLeft || isArrowRight)) {
+      const inputEl = target as HTMLInputElement | HTMLTextAreaElement
+      const hasSelection =
+        typeof inputEl.selectionStart === 'number' && typeof inputEl.selectionEnd === 'number'
+      if (!hasSelection) {
+        e.stopPropagation()
+        return
+      }
+      const atStart = inputEl.selectionStart === 0 && inputEl.selectionEnd === 0
+      const atEnd =
+        inputEl.selectionStart === inputEl.value.length &&
+        inputEl.selectionEnd === inputEl.value.length
+      if ((isArrowLeft && !atStart) || (isArrowRight && !atEnd)) {
+        // Let native cursor movement work inside text inputs without Norigin intercepting Left/Right
+        e.stopPropagation()
+        return
+      }
     }
 
     // Remote navigation fallback: If D-pad is pressed but no element is currently focused

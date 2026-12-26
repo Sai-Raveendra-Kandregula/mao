@@ -1,13 +1,22 @@
 import { memo } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
+import type { ShowSummary } from '../../api/generated/types/ShowSummary'
 import { MovieItem } from './movie-item'
 import { MaoCarousel } from './perf-components/CSSCarousel'
+
+type ContinueWatchingItem = MovieSummary | ShowSummary
+
+function isShowSummary(item: ContinueWatchingItem): item is ShowSummary {
+  return 'name' in item && !('title' in item)
+}
 
 export const ContinueWatchingSection = memo(function ContinueWatchingSection({
   movies,
 }: {
-  movies: MovieSummary[]
+  movies: ContinueWatchingItem[]
 }) {
+  const navigate = useNavigate()
   if (!movies || movies.length === 0) return null
 
   return (
@@ -24,19 +33,72 @@ export const ContinueWatchingSection = memo(function ContinueWatchingSection({
           containerClassName='*:w-auto h-full'
           autoSizeChildren={false}
           >
-          {movies.map((movie, idx) => (
-            <MovieItem
-              key={movie.id}
-              movie={movie}
-              index={idx}
-              from="continue_watching"
-              showProgress
-              playOnEnter
-              orientation='landscape'
-              // cardClassName='h-[20vh] xl:h-[18vh]'
-              cardClassName='h-full'
-            />
-          ))}
+          {movies.map((entry, idx) => {
+            if (isShowSummary(entry)) {
+              const nu = entry.next_up
+              const epLabel = nu
+                ? `S${String(nu.season_number).padStart(2, '0')}E${String(nu.episode_number).padStart(2, '0')}`
+                : ''
+              const displayMovie: MovieSummary = {
+                id: entry.id,
+                title: epLabel ? `${entry.name} · ${epLabel}` : entry.name,
+                overview: entry.overview,
+                release_date: entry.first_air_date,
+                vote_average: entry.vote_average,
+                images: entry.images,
+                watch_progress:
+                  nu && nu.duration_seconds && nu.position_seconds !== undefined
+                    ? {
+                        movie_id: entry.id,
+                        media_file_id: nu.media_file_id ?? undefined,
+                        position_seconds: nu.position_seconds,
+                        duration_seconds: nu.duration_seconds,
+                        completed: false,
+                        updated_at: nu.updated_at ?? '',
+                      }
+                    : undefined,
+              }
+              return (
+                <MovieItem
+                  key={`show-${entry.id}`}
+                  movie={displayMovie}
+                  index={idx}
+                  from="continue_watching"
+                  showProgress
+                  orientation='landscape'
+                  cardClassName='h-full'
+                  onSelect={() => {
+                    if (nu?.episode_id) {
+                      void navigate({
+                        to: '/play',
+                        search: {
+                          title_id: entry.id,
+                          episode_id: nu.episode_id,
+                        },
+                      })
+                    } else {
+                      void navigate({
+                        to: '/show-{$show_id}',
+                        params: { show_id: String(entry.id) },
+                      })
+                    }
+                  }}
+                />
+              )
+            }
+            return (
+              <MovieItem
+                key={entry.id}
+                movie={entry}
+                index={idx}
+                from="continue_watching"
+                showProgress
+                playOnEnter
+                orientation='landscape'
+                cardClassName='h-full'
+              />
+            )
+          })}
         </MaoCarousel>
       </div>
     </section>

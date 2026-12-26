@@ -22,6 +22,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
+const setFocusMock = vi.fn()
 const focusableHandlers = new Map<string, any>()
 vi.mock('#lib/spatial-navigation', () => ({
   useFocusable: (opts: any) => {
@@ -29,7 +30,7 @@ vi.mock('#lib/spatial-navigation', () => ({
     return { ref: { current: null }, focused: false, focusKey: opts?.focusKey || 'MOCK' }
   },
   FocusContext: { Provider: ({ children }: any) => children },
-  setFocus: vi.fn(),
+  setFocus: (...args: any[]) => setFocusMock(...args),
   doesFocusableExist: () => true,
   getCurrentFocusKey: () => null,
   markNavigatingBack: vi.fn(),
@@ -126,6 +127,7 @@ vi.mock('#components/mao/player/credits-prompt', () => ({
 vi.mock('#components/mao/player/player-controls-overlay', () => ({
   PlayerControlsOverlay: ({
     title,
+    middleContent,
     onBack,
     onTogglePlay,
     onToggleMute,
@@ -139,6 +141,7 @@ vi.mock('#components/mao/player/player-controls-overlay', () => ({
   }: any) => (
     <div data-testid="player-overlay">
       <span>{title}</span>
+      {middleContent}
       <button type="button" onClick={onBack}>OverlayBack</button>
       <button type="button" onClick={onTogglePlay}>OverlayPlay</button>
       <button type="button" onClick={onToggleMute}>OverlayMute</button>
@@ -233,13 +236,7 @@ describe('PlayPage', () => {
     window.dispatchEvent(new Event('beforeunload'))
     window.dispatchEvent(new CustomEvent('mao:player-back'))
 
-    // Trigger credits prompt at 9050s and post-playback overlay
-    Object.defineProperty(video, 'currentTime', { value: 9050, writable: true, configurable: true })
-    video.dispatchEvent(new Event('timeupdate'))
-    if (screen.queryByTestId('credits-prompt')) {
-      screen.getByText('WatchCredits').click()
-      screen.queryByText('SkipCredits')?.click()
-    }
+    // Trigger post-playback overlay cleanup
     if (screen.queryByTestId('post-playback')) {
       screen.getByText('Expand').click()
       screen.getByText('ExitTitle').click()
@@ -316,5 +313,88 @@ describe('PlayPage', () => {
     })
     screen.getByRole('button', { name: /retry/i }).click()
     screen.getByRole('button', { name: /go back/i }).click()
+  })
+
+  it('restores focus to PLAYER_PLAY_PAUSE when skip/credits prompt is dismissed', async () => {
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 'sess-credits',
+          media_file_id: 101,
+          stream_url: '/api/media/101/stream',
+          audio_track_id: 1,
+          subtitle_track_id: null,
+          start_time: 0,
+        }),
+    })
+
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => {
+      expect(createPlaybackSessionMock).toHaveBeenCalled()
+    })
+
+    const video = container.querySelector('video')!
+    Object.defineProperty(video, 'duration', { value: 9600, writable: true, configurable: true })
+    Object.defineProperty(video, 'currentTime', { value: 9050, writable: true, configurable: true })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    video.dispatchEvent(new Event('playing'))
+    video.dispatchEvent(new Event('timeupdate'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('credits-prompt')).toBeInTheDocument()
+    })
+
+    setFocusMock.mockClear()
+    screen.getByText('WatchCredits').click()
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('credits-prompt')).not.toBeInTheDocument()
+      expect(setFocusMock).toHaveBeenCalledWith('PLAYER_PLAY_PAUSE')
+    })
+  })
+
+  it('closes player via handleBack on mao:player-back (Escape/Back) even when canGoBackInApp is false', async () => {
+    navigateMock.mockClear()
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 'sess-back',
+          media_file_id: 101,
+          stream_url: '/api/media/101/stream',
+          audio_track_id: 1,
+          subtitle_track_id: null,
+          start_time: 0,
+        }),
+    })
+
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => {
+      expect(createPlaybackSessionMock).toHaveBeenCalled()
+    })
+
+    const ev = new CustomEvent('mao:player-back', { cancelable: true })
+    window.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(navigateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/title-{$id}',
+        params: { id: '42' },
+        replace: true,
+      })
+    )
   })
 })

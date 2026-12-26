@@ -21,6 +21,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
+const setFocusMock = vi.fn()
 const focusableHandlers = new Map<string, any>()
 vi.mock('#lib/spatial-navigation', () => ({
   useFocusable: (opts: any) => {
@@ -28,7 +29,7 @@ vi.mock('#lib/spatial-navigation', () => ({
     return { ref: { current: null }, focused: false, focusKey: opts?.focusKey || 'MOCK' }
   },
   FocusContext: { Provider: ({ children }: any) => children },
-  setFocus: vi.fn(),
+  setFocus: (...args: any[]) => setFocusMock(...args),
   doesFocusableExist: () => true,
 }))
 
@@ -40,8 +41,12 @@ vi.mock('#lib/platform', () => ({
 
 let mockSearchState: any = {
   data: {
-    results: [{ id: 1, title: 'Dune: Part Two', images: {} }],
+    results: [
+      { item_type: 'movie', item: { id: 1, title: 'Dune: Part Two', images: {} } },
+      { item_type: 'show', item: { id: 1396, name: 'Attack on Titan', images: {} } },
+    ],
     suggestions: ['dune 2', 'dune messiah'],
+    total: 2,
   },
   isLoading: false,
   isError: false,
@@ -54,12 +59,16 @@ vi.mock('../../api/generated/hooks/useSearchMovies', () => ({
 }))
 
 vi.mock('#components/mao/title-grid', () => ({
-  TitleGrid: ({ movies, isLoading, isError, error, emptyState }: any) => (
+  TitleGrid: ({ movies, onSelectMovie, isLoading, isError, error, emptyState }: any) => (
     <div data-testid="search-grid">
       {isLoading && <span>Loading...</span>}
       {isError && <span>{error?.message}</span>}
       {!isLoading && !isError && movies.length === 0 && emptyState}
-      {movies.map((m: any) => m.title).join(',')}
+      {movies.map((m: any) => (
+        <button key={m.id} type="button" onClick={() => onSelectMovie?.(m)}>
+          {m.title}
+        </button>
+      ))}
     </div>
   ),
 }))
@@ -74,7 +83,32 @@ describe('SearchPage', () => {
     render(<SearchPage />)
     expect(screen.getByDisplayValue('dune')).toBeInTheDocument()
     expect(screen.getByText('Dune: Part Two')).toBeInTheDocument()
+    expect(screen.getByText('Attack on Titan')).toBeInTheDocument()
+    expect(screen.getByText(/2 results for/i)).toBeInTheDocument()
     expect(screen.getByText('dune 2')).toBeInTheDocument()
+
+    // Selecting movie vs show routes to /title-{$id} vs /show-{$show_id}
+    fireEvent.click(screen.getByText('Dune: Part Two'))
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/title-{$id}',
+      params: { id: '1' },
+      search: expect.any(Function),
+    })
+    fireEvent.click(screen.getByText('Attack on Titan'))
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/show-{$show_id}',
+      params: { show_id: '1396' },
+    })
+
+    // SEARCH_RESULTS container should be non-focusable with preferredChildFocusKey
+    expect(focusableHandlers.get('SEARCH_RESULTS')?.focusable).toBe(false)
+
+    // ArrowRight at end of search input moves focus to first search result
+    const searchInput = screen.getByPlaceholderText(/Search/i) as HTMLInputElement
+    searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length)
+    setFocusMock.mockClear()
+    fireEvent.keyDown(searchInput, { key: 'ArrowRight' })
+    expect(setFocusMock).toHaveBeenCalledWith('MOVIE_SEARCH_1')
 
     fireEvent.click(screen.getByText('dune 2'))
     expect(screen.getByDisplayValue('dune 2')).toBeInTheDocument()

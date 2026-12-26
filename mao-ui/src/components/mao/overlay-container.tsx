@@ -5,7 +5,6 @@ import { FocusingButton } from '#components/focus-btn'
 import { FocusContext } from '#lib/spatial-navigation'
 import { type NextFocusResolver, useFocusable } from '@noriginmedia/norigin-spatial-navigation'
 import { cn } from 'cn'
-import { useHeaderContext } from '../../context/header'
 
 export interface OverlayContainerProps {
     focusKey: string
@@ -36,9 +35,6 @@ export function OverlayContainer({
     className,
     children,
 }: OverlayContainerProps) {
-    const { type, setType } = useHeaderContext()
-    const initialHeaderType = useRef(type)
-
     const { ref: containerRef, focusKey: resolvedFocusKey } = useFocusable<unknown, HTMLDivElement>({
         focusKey,
         isFocusBoundary: isDialogActive,
@@ -46,13 +42,6 @@ export function OverlayContainer({
         trackChildren: true,
         nextFocusResolver,
     })
-
-    useEffect(() => {
-        setType('hidden')
-        return () => {
-            setType(initialHeaderType.current)
-        }
-    }, [])
 
     return (
         <FocusContext.Provider value={resolvedFocusKey}>

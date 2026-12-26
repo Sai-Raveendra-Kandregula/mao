@@ -3481,6 +3481,25 @@ components:
         total:
           type: integer
 
+    SearchResultItemType:
+      type: string
+      enum:
+        - movie
+        - show
+
+    SearchResultItem:
+      type: object
+      required:
+        - item_type
+        - item
+      properties:
+        item_type:
+          $ref: '#/components/schemas/SearchResultItemType'
+        item:
+          oneOf:
+            - $ref: '#/components/schemas/MovieSummary'
+            - $ref: '#/components/schemas/ShowSummary'
+
     MovieSearchResponse:
       type: object
       required:
@@ -3491,11 +3510,7 @@ components:
         results:
           type: array
           items:
-            $ref: '#/components/schemas/MovieSummary'
-        shows:
-          type: array
-          items:
-            $ref: '#/components/schemas/ShowSummary'
+            $ref: '#/components/schemas/SearchResultItem'
         suggestions:
           type: array
           items:

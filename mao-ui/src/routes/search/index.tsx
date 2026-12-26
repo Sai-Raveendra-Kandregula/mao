@@ -15,6 +15,8 @@ import {
     useFocusable,
 } from '#lib/spatial-navigation'
 import { useSearchMovies } from '../../api/generated/hooks/useSearchMovies'
+import type { MovieSummary } from '../../api/generated/types/MovieSummary'
+import type { SearchResultItem } from '../../api/generated/types/SearchResultItem'
 
 const SEARCH_FOCUS_STORAGE_KEY = 'mao_search_focus'
 
@@ -191,9 +193,39 @@ function SearchPage() {
         }
     )
 
-    const results = data?.results ?? []
+type SearchMovieSummary = MovieSummary & { _itemType: SearchResultItem['item_type'] }
+
+function toSearchMovieSummary(entry: SearchResultItem): SearchMovieSummary {
+    if (entry.item_type === 'show') {
+        const show = entry.item as {
+            id: number
+            name: string
+            overview?: string
+            first_air_date?: string
+            vote_average?: number
+            images?: MovieSummary['images']
+        }
+        return {
+            id: show.id,
+            title: show.name,
+            overview: show.overview,
+            release_date: show.first_air_date,
+            vote_average: show.vote_average,
+            images: show.images,
+            _itemType: 'show',
+        }
+    }
+    return {
+        ...(entry.item as MovieSummary),
+        _itemType: 'movie',
+    }
+}
+
+    const rawResults = data?.results ?? []
+    const results = useMemo(() => rawResults.map(toSearchMovieSummary), [rawResults])
     const suggestions = useMemo(() => (data?.suggestions ?? []).slice(0, 25), [data?.suggestions])
     const hasResults = results.length > 0
+    const firstResultFocusKey = results.length > 0 ? `MOVIE_SEARCH_${results[0].id}` : undefined
 
     const { ref: pageRef, focusKey: pageFocusKey } = useFocusable({
         focusKey: 'SEARCH_PAGE',
@@ -202,9 +234,23 @@ function SearchPage() {
 
     const { ref: resultsRef, focusKey: resultsFocusKey } = useFocusable({
         focusKey: 'SEARCH_RESULTS',
+        focusable: false,
+        preferredChildFocusKey: firstResultFocusKey,
         saveLastFocusedChild: true,
         trackChildren: true,
     })
+
+    const focusResults = useCallback(() => {
+        if (firstResultFocusKey && doesFocusableExist(firstResultFocusKey)) {
+            setFocus(firstResultFocusKey)
+            return true
+        }
+        if (hasResults && doesFocusableExist('SEARCH_RESULTS')) {
+            setFocus('SEARCH_RESULTS')
+            return true
+        }
+        return false
+    }, [firstResultFocusKey, hasResults])
 
     const { ref: inputFocusRef, focused: inputFocused } = useFocusable({
         focusKey: 'SEARCH_INPUT',
@@ -230,8 +276,7 @@ function SearchPage() {
             if (direction === 'right') {
                 const el = inputElRef.current
                 const atEnd = !el || (el.selectionStart === el.value.length && el.selectionEnd === el.value.length)
-                if (atEnd && hasResults && doesFocusableExist('SEARCH_RESULTS')) {
-                    setFocus('SEARCH_RESULTS')
+                if (atEnd && focusResults()) {
                     return false
                 }
             }
@@ -346,6 +391,18 @@ function SearchPage() {
                                 type="text"
                                 value={queryText}
                                 onChange={(e) => setQueryText(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'ArrowRight') {
+                                        const el = e.currentTarget
+                                        const atEnd =
+                                            el.selectionStart === el.value.length &&
+                                            el.selectionEnd === el.value.length
+                                        if (atEnd && focusResults()) {
+                                            e.preventDefault()
+                                            e.stopPropagation()
+                                        }
+                                    }
+                                }}
                                 placeholder="Search title, genre, language, tag, cast..."
                                 className="h-full w-full bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none"
                             />
@@ -516,6 +573,21 @@ function SearchPage() {
                         >
                             <TitleGrid
                                 movies={results}
+                                onSelectMovie={(movie) => {
+                                    const entry = movie as SearchMovieSummary
+                                    if (entry._itemType === 'show') {
+                                        void navigate({
+                                            to: '/show-{$show_id}',
+                                            params: { show_id: String(entry.id) },
+                                        })
+                                    } else {
+                                        void navigate({
+                                            to: '/title-{$id}',
+                                            params: { id: String(entry.id) },
+                                            search: (prev) => ({ ...prev, fromTrigger: 'search' }),
+                                        })
+                                    }
+                                }}
                                 from="search"
                                 linkTo="/"
                                 onHoverMovie={(movie) => {

@@ -3,12 +3,10 @@
 * Do not edit manually.
 */
 
-import type { MovieSummary } from './MovieSummary'
-import type { ShowSummary } from './ShowSummary'
+import type { SearchResultItem } from './SearchResultItem'
 
 export type MovieSearchResponse = {
-  results: MovieSummary[];
-  shows?: ShowSummary[];
+  results: SearchResultItem[];
   suggestions: string[];
   total: number;
 };
