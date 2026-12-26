@@ -10,7 +10,6 @@ import { clearSavedHomeScroll, getSavedHomeScroll } from '#lib/scroll-memory'
 import { useEffect } from 'react'
 
 const qParams = z.object({
-  show_id: z.int().optional(),
   person_id: z.int().optional(),
   view_all_sort: z.enum(['recently_added', 'recently_released', 'rating', 'title_asc', 'title_desc']).optional(),
   fromTrigger: z.string().default("").catch("").optional(),
@@ -26,7 +25,7 @@ function Index() {
 
   const { focusKey: savedFocus } = getSavedHomeScroll()
 
-  const { show_id, person_id, view_all_sort } = Route.useSearch()
+  const { person_id, view_all_sort } = Route.useSearch()
   const childRoutes = useChildMatches({
     select(matches) {
       if (matches.length > 0 && matches.at(0)?.routeId === "/_home/") {
@@ -87,26 +86,21 @@ function Index() {
   ])
 
   return <>
-    <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: (childRoutes.length === 0) && !show_id && !person_id && !view_all_sort }}>
+    <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: (childRoutes.length === 0) && !person_id && !view_all_sort }}>
       <HomePage />
     </SpatialFocusGroupContext.Provider>
     <Outlet />
     {
       view_all_sort && (
-        <SpatialFocusGroupContext.Provider key="view-all-overlay" value={{ focusable: !show_id && !person_id }}>
+        <SpatialFocusGroupContext.Provider key="view-all-overlay" value={{ focusable: !person_id }}>
           <ViewAllPreview />
         </SpatialFocusGroupContext.Provider>
       )
     }
     {
       person_id && (
-        <SpatialFocusGroupContext.Provider key="person-overlay" value={{ focusable: !show_id }}>
-          <PersonPreview />
-        </SpatialFocusGroupContext.Provider>
+        <PersonPreview />
       )
-    }
-    {
-      show_id && <ShowPreview key="show-overlay" />
     }
   </>
 }

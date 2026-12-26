@@ -689,10 +689,12 @@ function RouteComponent() {
       const from = search.fromTrigger || ''
       if (search.episode_id) {
         navigate({
-          to: '/',
+          to: '/show-{$show_id}',
           replace: true,
+          params: {
+            show_id: `${search.title_id}`,
+          },
           search: {
-            show_id: search.title_id,
             ...(from ? { fromTrigger: from } : {}),
           },
         })

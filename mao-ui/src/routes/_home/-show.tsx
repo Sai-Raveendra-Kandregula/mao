@@ -492,9 +492,12 @@ function ShowEpisodesSection({
   )
 }
 
-export function ShowPreview() {
+export function ShowPreview({
+  showId
+} : {
+  showId :  number
+}) {
   const navigate = useNavigate()
-  const { show_id: showId } = useSearch({ from: '/_home' })
   const [selectedSeason, setSelectedSeason] = useState<number>(1)
   const [isHeroActive, setIsHeroActive] = useState(true)
   const inEpisodesRef = useRef(false)
@@ -551,10 +554,7 @@ export function ShowPreview() {
     } else {
       void navigate({
         to: '/',
-        search: (prev) => {
-          const { show_id: _s, ...rest } = prev
-          return rest
-        },
+        search: (s) => s,
       })
     }
   }

@@ -36,8 +36,9 @@ export const ShowSection = memo(function ShowSection({ title, shows }: ShowSecti
             const openShow = () => {
               saveCurrentHomeScroll(itemFocusKey)
               void navigate({
-                to: '/',
-                search: { show_id: show.id, fromTrigger: itemFocusKey },
+                to: '/show-{$show_id}',
+                params: { show_id: `${show.id}`, },
+                search: { fromTrigger: itemFocusKey },
               })
             }
 
