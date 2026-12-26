@@ -242,6 +242,17 @@ export function MaoCarousel({
 
             activeElementRef.current = el;
 
+            if (!instant) {
+                if (maoScroll) {
+                    maoScroll.scrollToElement(win, { block: "center" });
+                } else {
+                    win.scrollIntoView({
+                        behavior: "smooth",
+                        block: "center",
+                    });
+                }
+            }
+
             if (!autoSizeChildren || metricsRef.current.windowWidth === 0) {
                 measureContainer();
             }
@@ -279,17 +290,6 @@ export function MaoCarousel({
             container.style.transform = `translate3d(${-targetOffset}px, 0, 0)`;
 
             notifyOffset(targetOffset, maxScroll);
-
-            if (!instant) {
-                if (maoScroll) {
-                    maoScroll.scrollToElement(win, { block: "center" });
-                } else {
-                    win.scrollIntoView({
-                        behavior: "smooth",
-                        block: "center",
-                    });
-                }
-            }
         },
         [align, autoSizeChildren, edgePadding, maoScroll, measureContainer, notifyOffset, windowRef]
     );

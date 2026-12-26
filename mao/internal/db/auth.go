@@ -95,8 +95,11 @@ type WatchProgressRow struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 	// Joined fields for continue watching cards
 	Title       string  `json:"title,omitempty"`
+	Overview    string  `json:"overview,omitempty"`
 	PosterPath  *string `json:"poster_path,omitempty"`
 	ReleaseDate string  `json:"release_date,omitempty"`
+	VoteAverage float64 `json:"vote_average,omitempty"`
+	ImagesJSON  string  `json:"images_json,omitempty"`
 }
 
 // GetConfig returns a configuration value by key.
@@ -872,8 +875,11 @@ func (d *DB) ListProfileWatchProgress(ctx context.Context, profileID, limit int)
 	query := `
 	SELECT wp.profile_id, wp.movie_id, wp.media_file_id, wp.audio_track_id, wp.subtitle_track_id, wp.position_seconds, wp.duration_seconds, wp.completed, wp.updated_at,
 	       COALESCE(m.title, '') AS title,
+	       COALESCE(m.data->>'overview', '') AS overview,
 	       COALESCE(m.data->'images'->>'poster_thumb_url', m.data->'images'->>'poster_url', m.data->>'poster_path') AS poster_url,
-	       COALESCE(m.release_date, '') AS release_date
+	       COALESCE(m.release_date, '') AS release_date,
+	       COALESCE(m.data->>'vote_average', 0) AS vote_average,
+	       COALESCE(m.data->'images', '{}') AS images_json
 	FROM watch_progress wp
 	JOIN movies m ON wp.movie_id = m.id
 	WHERE wp.profile_id = ? AND wp.completed = 0 AND wp.position_seconds > 0
@@ -890,11 +896,19 @@ func (d *DB) ListProfileWatchProgress(ctx context.Context, profileID, limit int)
 	for rows.Next() {
 		var w WatchProgressRow
 		var updatedAt string
+		var voteAvg sql.NullFloat64
+		var imagesJSON sql.NullString
 		if err := rows.Scan(
 			&w.ProfileID, &w.MovieID, &w.MediaFileID, &w.AudioTrackID, &w.SubtitleTrackID, &w.PositionSeconds, &w.DurationSeconds, &w.Completed, &updatedAt,
-			&w.Title, &w.PosterPath, &w.ReleaseDate,
+			&w.Title, &w.Overview, &w.PosterPath, &w.ReleaseDate, &voteAvg, &imagesJSON,
 		); err != nil {
 			return nil, err
+		}
+		if voteAvg.Valid {
+			w.VoteAverage = voteAvg.Float64
+		}
+		if imagesJSON.Valid {
+			w.ImagesJSON = imagesJSON.String
 		}
 		w.UpdatedAt = parseSQLiteTime(updatedAt)
 		results = append(results, w)

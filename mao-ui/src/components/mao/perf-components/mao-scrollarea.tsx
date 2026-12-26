@@ -163,8 +163,10 @@ export function MaoScrollArea({
                     }
                 }
 
+                const nextTop = Math.max(0, targetTop);
+                if (Math.abs(nextTop - scroller.scrollTop) < 2) return;
                 scroller.scrollTo({
-                    top: Math.max(0, targetTop),
+                    top: nextTop,
                     behavior: instant ? "instant" : "smooth",
                 });
                 return;

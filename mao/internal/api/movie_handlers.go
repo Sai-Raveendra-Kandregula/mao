@@ -343,6 +343,7 @@ func (s *Server) SetMovieReaction(c *gin.Context, id int) {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save movie reaction", Details: ptr(err.Error())})
 		return
 	}
+	s.invalidateRecsCache(profile.ID)
 
 	reactionVal := MovieReaction(reactionStr)
 	c.JSON(http.StatusOK, MovieReactionResponse{
@@ -362,6 +363,7 @@ func (s *Server) DeleteMovieReaction(c *gin.Context, id int) {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to clear movie reaction", Details: ptr(err.Error())})
 		return
 	}
+	s.invalidateRecsCache(profile.ID)
 
 	c.JSON(http.StatusOK, MovieReactionResponse{
 		MovieId:  id,

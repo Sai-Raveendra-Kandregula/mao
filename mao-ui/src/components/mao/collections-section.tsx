@@ -3,7 +3,7 @@ import { ChevronRight, Layers } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { saveCurrentHomeScroll } from '#lib/scroll-memory'
-import { getCachedImageUrl } from '#lib/image-cache'
+import { getCachedImageUrl, preloadImages } from '#lib/image-cache'
 import { cn } from 'cn'
 import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
 import { getCollectionByIdQueryOptions, useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
@@ -29,26 +29,43 @@ export const CollectionCard = memo(function CollectionCard({
     onSelect,
 }: CollectionCardProps) {
     const queryClient = useQueryClient()
-    const imgUrl = getCachedImageUrl(collection.poster_url || collection.backdrop_url)
+    const rawImgUrl = collection.poster_url || collection.backdrop_url
+    const imgUrl = getCachedImageUrl(rawImgUrl)
 
     const fk = `${focusKeyPrefix}${collection.id}`
     const focusDDCtx = useFocusDrilldownContext()
 
     useEffect(() => {
-        // Defer collection detail prefetch slightly so poster <img> requests get priority on mount
+        if (!rawImgUrl && !collection.backdrop_url) return
+        let idleId: number | undefined
         const timer = setTimeout(() => {
-            void queryClient
-                .query(getCollectionByIdQueryOptions({ path: { id: collection.id } }))
-                .then((detail) => {
-                    const firstMovieId = detail?.movies?.[0]?.id
-                    if (firstMovieId) {
-                        void queryClient.query(getMovieByIdQueryOptions({ path: { id: firstMovieId } }))
-                    }
-                })
-                .catch(() => { })
-        }, 150)
-        return () => clearTimeout(timer)
-    }, [queryClient, collection.id])
+            const urls = [rawImgUrl, collection.backdrop_url]
+            if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+                idleId = window.requestIdleCallback(() => preloadImages(urls))
+            } else {
+                preloadImages(urls)
+            }
+        }, 2000)
+        return () => {
+            clearTimeout(timer)
+            if (idleId !== undefined && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+                window.cancelIdleCallback(idleId)
+            }
+        }
+    }, [rawImgUrl, collection.backdrop_url])
+
+    const prefetchCollection = () => {
+        preloadImages([rawImgUrl, collection.backdrop_url], { priority: 'high' })
+        void queryClient
+            .query(getCollectionByIdQueryOptions({ path: { id: collection.id } }))
+            .then((detail) => {
+                const firstMovieId = detail?.movies?.[0]?.id
+                if (firstMovieId) {
+                    void queryClient.query(getMovieByIdQueryOptions({ path: { id: firstMovieId } }))
+                }
+            })
+            .catch(() => { })
+    }
 
     return (
         <FocusableCard

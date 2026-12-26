@@ -28,7 +28,7 @@ export function HomePage() {
     isError: isHomeError,
     error: homeError,
   } = useGetHome({
-    query: { refetchOnMount: true },
+    query: { staleTime: 60_000 },
   })
 
   const featuredMovies = homeData?.featured ?? []
@@ -38,22 +38,8 @@ export function HomePage() {
     featuredMovies.length > 0 ||
     Object.values(homeSections ?? {}).some((sec) => sec.items.length > 0)
 
-  // Offload heavy curated sections from the first paint
-  const [isReady, setIsReady] = useState(false)
-  const [showSections, setShowSections] = useState(false)
-
-  // Mount below-the-fold content right after the first paint
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      setTimeout(() => {
-        setIsReady(true)
-        setTimeout(() => {
-          setShowSections(true)
-        }, 5)
-      }, 5)
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [])
+  // Progressively mount below-the-fold sections (first 2 immediately, +1 per animation frame)
+  const [visibleCount, setVisibleCount] = useState(2)
 
   // Once rendered, focusable takes charge and restores card focus (only when overlays are closed)
   const childRoutes = useChildMatches({
@@ -136,6 +122,14 @@ export function HomePage() {
     return sections
   }, [homeSections])
 
+  useEffect(() => {
+    if (visibleCount >= curatedSections.length) return
+    const raf = requestAnimationFrame(() => {
+      setVisibleCount((prev) => Math.min(prev + 1, curatedSections.length))
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [visibleCount, curatedSections.length])
+
   const sectionKeys = useMemo(
     () => ['HERO_SPOTLIGHT', ...curatedSections.map((section) => section.key)],
     [curatedSections]
@@ -176,7 +170,7 @@ export function HomePage() {
         <div className="relative z-10 pb-20">
           <main ref={homeFocusRef} className="grid grid-cols-1 gap-3">
             {/* Hero Spotlight Section */}
-            {isReady && featuredMovies.length > 0 ? (
+            {featuredMovies.length > 0 ? (
               <HeroSpotlight movies={featuredMovies} />
             ) : !isInitialLoading && !hasAnyMovies ? (
               <div className="mb-10 pt-24 max-w-2xl min-h-[45vh] flex flex-col justify-end px-8 lg:px-16">
@@ -197,21 +191,18 @@ export function HomePage() {
               </div>
             )}
 
-            {/* Curated Sections Container with Pre-allocated Space */}
-            {
-              showSections &&
-              <div
-                className={cn(
-                  "relative z-10 min-w-0",
-                )}
-              >
-                <div className="flex flex-col gap-10 animate-home-fade-in">
-                  {(curatedSections).map((section) => (
-                    <Fragment key={section.key}>{section.component}</Fragment>
+            {/* Curated Sections Container — progressively mounted per frame */}
+            {curatedSections.length > 0 && (
+              <div className="relative z-10 min-w-0">
+                <div className="flex flex-col gap-10">
+                  {curatedSections.slice(0, visibleCount).map((section) => (
+                    <div key={section.key} className="animate-home-fade-in">
+                      {section.component}
+                    </div>
                   ))}
                 </div>
               </div>
-            }
+            )}
           </main>
         </div>
       </FocusContext.Provider>

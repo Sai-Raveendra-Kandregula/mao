@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"sync"
 	"encoding/json"
 	"fmt"
 	"mime"
@@ -18,18 +19,26 @@ import (
 
 	"mao/internal/db"
 	"mao/internal/media"
+	"mao/internal/recommendations"
 	"mao/internal/scanner"
 	"mao/internal/stream"
 	"mao/internal/tmdb"
 )
 
+type cachedRecs struct {
+	result    *recommendations.RecommendationResult
+	expiresAt time.Time
+}
+
 type Server struct {
-	db         *db.DB
-	mediaStore *media.Storage
-	tmdbClient *tmdb.Client
-	scanner    *scanner.Scanner
-	watcher    *scanner.Watcher
-	streamMgr  *stream.Manager
+	db          *db.DB
+	mediaStore  *media.Storage
+	tmdbClient  *tmdb.Client
+	scanner     *scanner.Scanner
+	watcher     *scanner.Watcher
+	streamMgr   *stream.Manager
+	recsCacheMu sync.RWMutex
+	recsCache   map[int]cachedRecs
 }
 
 func NewServer(database *db.DB, mediaStore *media.Storage, tmdbClient *tmdb.Client) *Server {

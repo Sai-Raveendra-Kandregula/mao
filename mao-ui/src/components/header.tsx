@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { clearSavedHomeScroll } from "#lib/scroll-memory";
 import { doesFocusableExist, FocusContext, setFocus, useFocusable } from "#lib/spatial-navigation";
 import { useMatches, useNavigate, useRouterState, type LinkComponentProps } from "@tanstack/react-router";
@@ -142,12 +143,24 @@ export function HeaderBar({
         focusBoundaryDirections: ["left", "right", "up"],
         focusable: type !== 'hidden' && !hasActiveRouteOverlay,
     })
+    const [isWidthTransitioning, setIsWidthTransitioning] = useState(false)
+
     return (
         <FocusContext.Provider value={headerFocusKey}>
             <div
                 ref={headerFocusRef}
+                onTransitionStart={(e) => {
+                    if (e.propertyName === 'width') setIsWidthTransitioning(true)
+                }}
+                onTransitionEnd={(e) => {
+                    if (e.propertyName === 'width') setIsWidthTransitioning(false)
+                }}
+                onTransitionCancel={(e) => {
+                    if (e.propertyName === 'width') setIsWidthTransitioning(false)
+                }}
                 className={cn(
-                    "h-14 w-full flex items-center justify-stretch gap-1 *:cursor-pointer border bg-muted/80 backdrop-blur-sm p-1 rounded-full",
+                    "h-14 w-full flex items-center justify-stretch gap-1 *:cursor-pointer border bg-muted/80 p-1 rounded-full",
+                    !isWidthTransitioning && "backdrop-blur-sm",
                     "transition-[transform,width] duration-300 shadow-xl/50 scale-100 hover:scale-100 focus-within:scale-100",
                     isScrolled && "w-14 hover:w-full contain-content",
                     hasActiveRouteOverlay && "hidden"

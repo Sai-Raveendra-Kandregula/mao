@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"math/rand"
 	"net/http"
@@ -14,6 +15,58 @@ import (
 )
 
 const homeSectionLimit = 25
+const homeRecsCacheTTL = 60 * time.Second
+
+func buildMovieSummaryFast(id int, title, overview, releaseDate string, voteAverage float64, imagesJSON string) MovieSummary {
+	var img MovieImages
+	if imagesJSON != "" {
+		_ = json.Unmarshal([]byte(imagesJSON), &img)
+	}
+	if img.PosterThumbUrl == nil && img.PosterUrl != nil {
+		img.PosterThumbUrl = img.PosterUrl
+	}
+	return MovieSummary{
+		Id:          id,
+		Title:       title,
+		Overview:    overview,
+		ReleaseDate: releaseDate,
+		VoteAverage: ptr(float32(voteAverage)),
+		Images:      img,
+	}
+}
+
+func (s *Server) getCachedRecommendations(ctx context.Context, profileID, limit int) (*recommendations.RecommendationResult, error) {
+	now := time.Now()
+	s.recsCacheMu.RLock()
+	if s.recsCache != nil {
+		if entry, ok := s.recsCache[profileID]; ok && now.Before(entry.expiresAt) {
+			s.recsCacheMu.RUnlock()
+			return entry.result, nil
+		}
+	}
+	s.recsCacheMu.RUnlock()
+
+	rec, err := recommendations.RecommendForProfile(ctx, s.db, profileID, limit)
+	if err != nil {
+		return nil, err
+	}
+	s.recsCacheMu.Lock()
+	if s.recsCache == nil {
+		s.recsCache = make(map[int]cachedRecs)
+	}
+	s.recsCache[profileID] = cachedRecs{
+		result:    rec,
+		expiresAt: now.Add(homeRecsCacheTTL),
+	}
+	s.recsCacheMu.Unlock()
+	return rec, nil
+}
+
+func (s *Server) invalidateRecsCache(profileID int) {
+	s.recsCacheMu.Lock()
+	delete(s.recsCache, profileID)
+	s.recsCacheMu.Unlock()
+}
 
 func movieSummariesToSectionItems(movies []MovieSummary) []HomeSection_Items_Item {
 	items := make([]HomeSection_Items_Item, 0, len(movies))
@@ -76,6 +129,21 @@ func (s *Server) GetHome(c *gin.Context) {
 	sections := make(map[string]HomeSection)
 	profile := GetCurrentProfile(c)
 
+	// Load shows once and batch-fetch next-up episodes in a single query
+	showRows, _ := s.db.ListShows(ctx)
+	showByID := make(map[int]db.ShowSummaryRow, len(showRows))
+	allShowIDs := make([]int, 0, len(showRows))
+	for _, r := range showRows {
+		showByID[r.ID] = r
+		allShowIDs = append(allShowIDs, r.ID)
+	}
+	var nextUpMap map[int]*db.ShowNextUp
+	if profile != nil && len(allShowIDs) > 0 {
+		if m, err := s.db.BatchGetShowNextUpEpisodes(ctx, profile.ID, allShowIDs); err == nil {
+			nextUpMap = m
+		}
+	}
+
 	// 0. Continue Watching (profile-scoped)
 	if profile != nil {
 		// 0. Continue Watching (mixed movies + TV shows sorted by updated_at DESC)
@@ -89,21 +157,7 @@ func (s *Server) GetHome(c *gin.Context) {
 				if pr.Completed || pr.PositionSeconds <= 0 {
 					continue
 				}
-				rawBytes, err := s.db.GetMovieRaw(ctx, pr.MovieID)
-				if err != nil || rawBytes == nil {
-					continue
-				}
-				var summary MovieSummary
-				if err := json.Unmarshal(rawBytes, &summary); err != nil {
-					continue
-				}
-				if summary.Images.PosterThumbUrl == nil && summary.Images.PosterUrl != nil {
-					if thumb, _ := s.mediaStore.EnsurePosterThumbnail(pr.MovieID); thumb != "" {
-						summary.Images.PosterThumbUrl = &thumb
-					} else {
-						summary.Images.PosterThumbUrl = summary.Images.PosterUrl
-					}
-				}
+				summary := buildMovieSummaryFast(pr.MovieID, pr.Title, pr.Overview, pr.ReleaseDate, pr.VoteAverage, pr.ImagesJSON)
 				summary.WatchProgress = &WatchProgressItem{
 					MovieId:         pr.MovieID,
 					MediaFileId:     pr.MediaFileID,
@@ -121,19 +175,13 @@ func (s *Server) GetHome(c *gin.Context) {
 			}
 		}
 		if showIDs, err := s.db.ListContinueWatchingShowIDs(ctx, profile.ID, homeSectionLimit); err == nil && len(showIDs) > 0 {
-			showByID := make(map[int]db.ShowSummaryRow)
-			if allShows, err := s.db.ListShows(ctx); err == nil {
-				for _, r := range allShows {
-					showByID[r.ID] = r
-				}
-			}
 			for _, showID := range showIDs {
 				r, ok := showByID[showID]
 				if !ok {
 					continue
 				}
-				nu, err := s.db.GetShowNextUpEpisode(ctx, profile.ID, showID)
-				if err != nil || nu == nil {
+				nu := nextUpMap[showID]
+				if nu == nil {
 					continue
 				}
 				va := float32(r.VoteAverage)
@@ -179,7 +227,7 @@ func (s *Server) GetHome(c *gin.Context) {
 		if wlRows, err := s.db.ListWatchlistMovies(ctx, profile.ID, homeSectionLimit, 0); err == nil && len(wlRows) > 0 {
 			wlMovies := make([]MovieSummary, 0, len(wlRows))
 			for _, r := range wlRows {
-				wlMovies = append(wlMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+				wlMovies = append(wlMovies, buildMovieSummaryFast(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
 			}
 			sections["Watchlist"] = HomeSection{
 				Order:    1,
@@ -189,12 +237,12 @@ func (s *Server) GetHome(c *gin.Context) {
 			}
 		}
 
-		// 2 & 3. Recommended for You & Watch Again
-		if rec, err := recommendations.RecommendForProfile(ctx, s.db, profile.ID, 15); err == nil && rec != nil {
+		// 2 & 3. Recommended for You & Watch Again (cached per profile)
+		if rec, err := s.getCachedRecommendations(ctx, profile.ID, 15); err == nil && rec != nil {
 			if len(rec.Recommended) > 0 {
 				recMovies := make([]MovieSummary, 0, len(rec.Recommended))
 				for _, r := range rec.Recommended {
-					recMovies = append(recMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+					recMovies = append(recMovies, buildMovieSummaryFast(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
 				}
 				sections["Recommended for You"] = HomeSection{
 					Order:    2,
@@ -206,7 +254,7 @@ func (s *Server) GetHome(c *gin.Context) {
 			if len(rec.WatchAgain) > 0 {
 				waMovies := make([]MovieSummary, 0, len(rec.WatchAgain))
 				for _, r := range rec.WatchAgain {
-					waMovies = append(waMovies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+					waMovies = append(waMovies, buildMovieSummaryFast(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
 				}
 				sections["Watch Again"] = HomeSection{
 					Order:    3,
@@ -218,7 +266,13 @@ func (s *Server) GetHome(c *gin.Context) {
 		}
 	}
 
-	totalMovies, _ := s.db.CountMoviesFiltered(ctx, db.MovieFilterParams{})
+	totalMovies := -1
+	getTotalMovies := func() int {
+		if totalMovies < 0 {
+			totalMovies, _ = s.db.CountMoviesFiltered(ctx, db.MovieFilterParams{})
+		}
+		return totalMovies
+	}
 
 	addSortedMovieSection := func(title, sortKey string, order int) {
 		rows, err := s.db.ListMoviesFiltered(ctx, db.MovieFilterParams{
@@ -230,11 +284,15 @@ func (s *Server) GetHome(c *gin.Context) {
 		}
 		movies := make([]MovieSummary, 0, len(rows))
 		for _, r := range rows {
-			movies = append(movies, s.buildMovieSummary(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+			movies = append(movies, buildMovieSummaryFast(r.ID, r.Title, r.Overview, r.ReleaseDate, r.VoteAverage, r.ImagesJSON))
+		}
+		hasMore := false
+		if len(rows) == homeSectionLimit {
+			hasMore = getTotalMovies() > homeSectionLimit
 		}
 		sections[title] = HomeSection{
 			Order:    order,
-			HasMore:  totalMovies > homeSectionLimit,
+			HasMore:  hasMore,
 			ItemType: HomeSectionItemTypeTitle,
 			SortKey:  ptr(sortKey),
 			Items:    movieSummariesToSectionItems(movies),
@@ -278,15 +336,12 @@ func (s *Server) GetHome(c *gin.Context) {
 	}
 
 	// 9. TV Shows
-	if showRows, err := s.db.ListShows(ctx); err == nil && len(showRows) > 0 {
-		profile := GetCurrentProfile(c)
+	if len(showRows) > 0 {
 		shows := make([]ShowSummary, 0, len(showRows))
 		for _, r := range showRows {
 			var nextUp *ShowNextUp
-			if profile != nil {
-				if nu, err := s.db.GetShowNextUpEpisode(ctx, profile.ID, r.ID); err == nil {
-					nextUp = toShowNextUp(nu)
-				}
+			if nu := nextUpMap[r.ID]; nu != nil {
+				nextUp = toShowNextUp(nu)
 			}
 			va := float32(r.VoteAverage)
 			shows = append(shows, ShowSummary{

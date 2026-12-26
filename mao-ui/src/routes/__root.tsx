@@ -211,7 +211,7 @@ const RootLayout = () => {
           className={cn(
             'grid grid-cols-[auto_1fr] gap-3',
             'relative',
-            type === 'floating' && 'absolute',
+            (type === 'floating' || (type !== 'hidden' && (pathname === '/' || pathname === ''))) && 'absolute',
             type === 'hidden' && 'hidden',
             'top-0 p-10 pb-0 w-full z-50 transition-[top,padding] duration-500',
             isScrolled && 'pt-8',

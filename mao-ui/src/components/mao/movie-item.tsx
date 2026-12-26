@@ -93,7 +93,7 @@ export const MovieItem = memo(function MovieItem({
             return
         }
         focusDDCtx?.setPreNavigationFocusKey(itemFocusKey)
-        preloadImages([backdropUrl, logoUrl], { priority: 'high' })
+        preloadImages([pUrlRaw, backdropUrl, logoUrl], { priority: 'high' })
         queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
         markMovieItemClick(movie.id, from)
         if (onSelect) {
@@ -115,40 +115,24 @@ export const MovieItem = memo(function MovieItem({
     const preloadTimerID = useRef(-1)
 
     useEffect(() => {
-        if (preloadTimerID.current > 0) {
-            return () => clearTimeout(preloadTimerID.current)
-        }
-    }, [preloadTimerID.current])
-
-    useEffect(() => {
-        if (!backdropUrl && !logoUrl) return
-
-        let idleId: number | undefined
-        const timer = setTimeout(() => {
-            if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-                idleId = window.requestIdleCallback(() => preloadImages([backdropUrl, logoUrl]))
-            } else {
-                preloadImages([backdropUrl, logoUrl])
-            }
-        }, 350)
-
         return () => {
-            clearTimeout(timer)
-            if (idleId !== undefined && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
-                window.cancelIdleCallback(idleId)
+            if (preloadTimerID.current > 0) {
+                clearTimeout(preloadTimerID.current)
             }
         }
-    }, [backdropUrl, logoUrl])
+    }, [])
 
     return (
         <FocusableCard
             focusKey={itemFocusKey}
             onFocus={() => {
                 onHoverMovie?.(movie)
-                queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
-
+                if (preloadTimerID.current > 0) {
+                    clearTimeout(preloadTimerID.current)
+                }
                 const timer = setTimeout(() => {
-                    preloadImages([backdropUrl, logoUrl], { priority: 'high' })
+                    void queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
+                    preloadImages([pUrlRaw, backdropUrl, logoUrl], { priority: 'high' })
                 }, 120)
                 preloadTimerID.current = timer
             }}
@@ -166,7 +150,7 @@ export const MovieItem = memo(function MovieItem({
                 }}
                 onMouseEnter={() => {
                     onHoverMovie?.(movie)
-                    preloadImages([backdropUrl, logoUrl], { priority: 'high' })
+                    preloadImages([pUrlRaw, backdropUrl, logoUrl], { priority: 'high' })
                     queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
                 }}
                 preload={prefetch ? "intent" : prefetch}
@@ -190,6 +174,7 @@ export const MovieItem = memo(function MovieItem({
                             src={posterUrl}
                             alt={movie.title}
                             decoding="async"
+                            fetchPriority="low"
                             className="h-full w-full object-cover"
                             loading="eager"
                         />

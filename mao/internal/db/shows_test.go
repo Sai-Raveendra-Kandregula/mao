@@ -262,4 +262,19 @@ func TestShowsMigrationAndCRUD(t *testing.T) {
 	if err != nil || len(cwIDs) != 1 || cwIDs[0] != 1399 {
 		t.Fatalf("ListContinueWatchingShowIDs failed: %+v, err=%v", cwIDs, err)
 	}
+	batchNU, err := database.BatchGetShowNextUpEpisodes(ctx, prof.ID, []int{1399})
+	if err != nil {
+		t.Fatalf("BatchGetShowNextUpEpisodes failed: %v", err)
+	}
+	if _, ok := batchNU[1399]; ok {
+		t.Fatalf("expected nil/absent next up after finishing all episodes in batch, got %+v", batchNU[1399])
+	}
+	// Mark latest episode (ep3) incomplete -> batch returns ep3 at 120s
+	if err := database.UpsertEpisodeWatchProgress(ctx, prof.ID, ep3ID, &mf3.ID, nil, nil, 120, 3180, false); err != nil {
+		t.Fatal(err)
+	}
+	batchNU, err = database.BatchGetShowNextUpEpisodes(ctx, prof.ID, []int{1399})
+	if err != nil || batchNU[1399] == nil || batchNU[1399].Episode.ID != ep3ID || batchNU[1399].PositionSeconds != 120 {
+		t.Fatalf("expected ep3 at 120s from BatchGetShowNextUpEpisodes, got %+v, err=%v", batchNU[1399], err)
+	}
 }

@@ -11,6 +11,7 @@ import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieB
 import type { MovieDetails } from '../../api/generated/types/MovieDetails'
 import { ArrowRight } from 'lucide-react'
 import { FocusingButton } from '#components/focus-btn'
+import { useMaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 
 const backdropSweepVariants = {
     enter: (dir: number) => ({
@@ -32,7 +33,10 @@ const backdropSweepVariants = {
 export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
+    const outerScroll = useMaoScrollArea()
     const lastNavRef = useRef(0)
+    const backdropWrapRef = useRef<HTMLDivElement>(null)
+    const focusPrefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const [activeIndex, setActiveIndex] = useState(0)
     const [slideDirection, setSlideDirection] = useState(1)
 
@@ -67,21 +71,29 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
     }, [hasActiveMovie, groupFocusable])
 
     useEffect(() => {
-        if (activeMovie) {
+        if (!activeMovie) return
+        const timer = setTimeout(() => {
             queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: activeMovie.id } }))
-        }
+        }, 1000)
+        return () => clearTimeout(timer)
     }, [activeMovie, queryClient])
 
     useEffect(() => {
         if (movies.length <= 1) return
         const prevMovie = movies[(safeIndex - 1 + movies.length) % movies.length]
         const nextMovie = movies[(safeIndex + 1) % movies.length]
-        preloadImages([
+        const urls = [
             prevMovie?.images?.backdrop_url || prevMovie?.images?.poster_url,
             prevMovie?.images?.logo_url,
             nextMovie?.images?.backdrop_url || nextMovie?.images?.poster_url,
             nextMovie?.images?.logo_url,
-        ], { priority: 'high' })
+        ]
+        // Defer neighbor preload so active LCP backdrop gets full bandwidth first
+        const delay = safeIndex === 0 ? 1500 : 150
+        const timer = setTimeout(() => {
+            preloadImages(urls, { priority: safeIndex === 0 ? 'low' : 'high' })
+        }, delay)
+        return () => clearTimeout(timer)
     }, [movies, safeIndex])
 
     useEffect(() => {
@@ -98,7 +110,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
             } else {
                 preloadImages(urlsToPreload)
             }
-        }, 250)
+        }, 2500)
 
         return () => {
             clearTimeout(timer)
@@ -107,6 +119,38 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
             }
         }
     }, [movies])
+
+    // Fade & hide fixed backdrop on scroll without React re-renders
+    useEffect(() => {
+        const el = backdropWrapRef.current
+        if (!el) return
+        const scroller =
+            el.closest('[data-slot="scroll-area-viewport"]') as HTMLElement | null ??
+            (document.querySelector('[data-slot="scroll-area-viewport"]') as HTMLElement | null)
+        const target: EventTarget = scroller ?? window
+
+        let rafId = 0
+        const update = () => {
+            rafId = 0
+            const wrap = backdropWrapRef.current
+            if (!wrap) return
+            const scrollTop = scroller ? scroller.scrollTop : window.scrollY
+            const fadeDist = Math.max(1, window.innerHeight * 0.55)
+            const opacity = Math.max(0, Math.min(1, 1 - scrollTop / fadeDist))
+            wrap.style.opacity = opacity <= 0.01 ? '0' : String(opacity)
+            wrap.style.visibility = opacity <= 0.01 ? 'hidden' : 'visible'
+        }
+        const onScroll = () => {
+            if (!rafId) rafId = requestAnimationFrame(update)
+        }
+
+        update()
+        target.addEventListener('scroll', onScroll, { passive: true })
+        return () => {
+            target.removeEventListener('scroll', onScroll)
+            if (rafId) cancelAnimationFrame(rafId)
+        }
+    }, [hasActiveMovie])
 
     if (!activeMovie) {
         return null
@@ -125,8 +169,11 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
 
     return (
         <>
-            {/* Full-bleed Backdrop spanning ~90% of window height (underlaps header, spotlight info, and first row) */}
-            <div className="animate-home-fade-in pointer-events-none absolute inset-x-0 top-0 z-0 h-[88vh] min-h-150 overflow-hidden select-none">
+            {/* Full-bleed fixed Backdrop (pinned + fades/hides on scroll so GPU skips repainting) */}
+            <div
+                ref={backdropWrapRef}
+                className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[88vh] min-h-150 overflow-hidden select-none will-change-[opacity,transform] transform-gpu"
+            >
                 <AnimatePresence initial={false} custom={slideDirection} mode="popLayout">
                     {backdropUrl && (
                         <motion.img
@@ -140,17 +187,23 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             src={backdropUrl}
                             alt={activeMovie.title}
                             loading='eager'
-                            decoding='async'
+                            decoding='sync'
                             fetchPriority='high'
                             className="h-full w-full object-cover object-center"
                         />
                     )}
                 </AnimatePresence>
 
-                {/* Cinematic Scrims blending seamlessly into bg-popover on left & bottom */}
-                <div className="absolute inset-0 bg-linear-to-r from-popover via-popover/75 via-30% to-transparent" />
-                <div className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-popover via-popover/75 to-transparent" />
-                <div className="absolute inset-x-0 top-0 h-44 bg-linear-to-b from-popover/80 via-popover/30 via-55% to-transparent" />
+                {/* Single combined scrim layer blending into bg-popover on left, bottom & top */}
+                <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                        backgroundImage:
+                            'linear-gradient(to right, var(--popover) 0%, color-mix(in oklab, var(--popover) 75%, transparent) 30%, transparent 100%), ' +
+                            'linear-gradient(to top, var(--popover) 0%, color-mix(in oklab, var(--popover) 75%, transparent) 25%, transparent 50%), ' +
+                            'linear-gradient(to bottom, color-mix(in oklab, var(--popover) 80%, transparent) 0%, color-mix(in oklab, var(--popover) 30%, transparent) 20%, transparent 35%)',
+                    }}
+                />
             </div>
 
             <section
@@ -203,11 +256,24 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                             size={'lg'}
                             focusKey={'HERO_SPOTLIGHT'}
                             onFocus={() => {
+                                outerScroll?.scrollToTop()
+                                if (focusPrefetchTimerRef.current) {
+                                    clearTimeout(focusPrefetchTimerRef.current)
+                                }
                                 if (activeMovie) {
-                                    queryClient.query(getMovieByIdQueryOptions({ path: { id: activeMovie.id } }))
+                                    const id = activeMovie.id
+                                    focusPrefetchTimerRef.current = setTimeout(() => {
+                                        void queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id } }))
+                                    }, 150)
                                 }
                             }}
-                            blockScrollPosition='end'
+                            onBlur={() => {
+                                if (focusPrefetchTimerRef.current) {
+                                    clearTimeout(focusPrefetchTimerRef.current)
+                                    focusPrefetchTimerRef.current = null
+                                }
+                            }}
+                            blockScrollPosition='disabled'
                             onClick={(e) => {
                                 e.preventDefault()
                                 handleNavigate()

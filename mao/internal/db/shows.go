@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -544,6 +545,139 @@ func (d *DB) GetShowNextUpEpisode(ctx context.Context, profileID, showID int) (*
 		MediaFileID: &nextMFID,
 		UpdatedAt:   &updatedAt,
 	}, nil
+}
+
+// BatchGetShowNextUpEpisodes loads the next-up episode for multiple shows in a single
+// window-function query, only running a follow-up query for shows whose latest watched
+// episode is completed.
+func (d *DB) BatchGetShowNextUpEpisodes(ctx context.Context, profileID int, showIDs []int) (map[int]*ShowNextUp, error) {
+	result := make(map[int]*ShowNextUp, len(showIDs))
+	if len(showIDs) == 0 {
+		return result, nil
+	}
+
+	placeholders := make([]string, len(showIDs))
+	args := make([]any, 0, len(showIDs)+1)
+	args = append(args, profileID)
+	for i, id := range showIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	query := fmt.Sprintf(`
+		WITH ranked AS (
+			SELECT e.id, e.show_id, e.season_id, e.season_number, e.episode_number,
+			       COALESCE(e.name, '') AS name, COALESCE(e.overview, '') AS overview,
+			       COALESCE(e.still_path, '') AS still_path, COALESCE(e.air_date, '') AS air_date,
+			       e.runtime, e.data, e.created_at, e.updated_at,
+			       ewp.media_file_id, ewp.position_seconds, ewp.duration_seconds,
+			       ewp.completed, ewp.updated_at AS ewp_updated_at,
+			       ROW_NUMBER() OVER (
+			           PARTITION BY e.show_id
+			           ORDER BY ewp.updated_at DESC, e.season_number DESC, e.episode_number DESC
+			       ) AS rn
+			FROM episode_watch_progress ewp
+			JOIN episodes e ON e.id = ewp.episode_id
+			WHERE ewp.profile_id = ? AND e.show_id IN (%s)
+		)
+		SELECT id, show_id, season_id, season_number, episode_number,
+		       name, overview, still_path, air_date, runtime, data, created_at, updated_at,
+		       media_file_id, position_seconds, duration_seconds, completed, ewp_updated_at
+		FROM ranked
+		WHERE rn = 1
+	`, strings.Join(placeholders, ","))
+
+	rows, err := d.conn.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type completedEntry struct {
+		ep        Episode
+		updatedAt time.Time
+	}
+	var completedShows []completedEntry
+	for rows.Next() {
+		var (
+			ep          Episode
+			dataStr     sql.NullString
+			mediaFileID sql.NullInt64
+			posSec      int
+			durSec      int
+			completed   bool
+			updatedAt   time.Time
+		)
+		if err := rows.Scan(
+			&ep.ID, &ep.ShowID, &ep.SeasonID, &ep.SeasonNumber, &ep.EpisodeNumber,
+			&ep.Name, &ep.Overview, &ep.StillPath, &ep.AirDate, &ep.Runtime, &dataStr, &ep.CreatedAt, &ep.UpdatedAt,
+			&mediaFileID, &posSec, &durSec, &completed, &updatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if dataStr.Valid {
+			ep.Data = json.RawMessage(dataStr.String)
+		}
+		if !completed {
+			var mfPtr *int
+			if mediaFileID.Valid {
+				v := int(mediaFileID.Int64)
+				mfPtr = &v
+			}
+			ts := updatedAt
+			result[ep.ShowID] = &ShowNextUp{
+				Episode:         ep,
+				MediaFileID:     mfPtr,
+				PositionSeconds: posSec,
+				DurationSeconds: durSec,
+				UpdatedAt:       &ts,
+			}
+		} else {
+			completedShows = append(completedShows, completedEntry{ep: ep, updatedAt: updatedAt})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for _, c := range completedShows {
+		var nextEp Episode
+		var nextDataStr sql.NullString
+		var nextMFID int
+		err := d.conn.QueryRowContext(ctx, `
+			SELECT e.id, e.show_id, e.season_id, e.season_number, e.episode_number,
+			       COALESCE(e.name, ''), COALESCE(e.overview, ''), COALESCE(e.still_path, ''),
+			       COALESCE(e.air_date, ''), e.runtime, e.data, e.created_at, e.updated_at,
+			       (SELECT mf.id FROM media_files mf WHERE mf.episode_id = e.id ORDER BY mf.file_size DESC LIMIT 1) AS mf_id
+			FROM episodes e
+			LEFT JOIN episode_watch_progress ewp ON ewp.episode_id = e.id AND ewp.profile_id = ?
+			WHERE e.show_id = ?
+			  AND e.season_number > 0
+			  AND (e.season_number > ? OR (e.season_number = ? AND e.episode_number > ?))
+			  AND COALESCE(ewp.completed, 0) = 0
+			  AND EXISTS (SELECT 1 FROM media_files mf WHERE mf.episode_id = e.id)
+			ORDER BY e.season_number ASC, e.episode_number ASC
+			LIMIT 1
+		`, profileID, c.ep.ShowID, c.ep.SeasonNumber, c.ep.SeasonNumber, c.ep.EpisodeNumber).Scan(
+			&nextEp.ID, &nextEp.ShowID, &nextEp.SeasonID, &nextEp.SeasonNumber, &nextEp.EpisodeNumber,
+			&nextEp.Name, &nextEp.Overview, &nextEp.StillPath, &nextEp.AirDate, &nextEp.Runtime, &nextDataStr, &nextEp.CreatedAt, &nextEp.UpdatedAt,
+			&nextMFID,
+		)
+		if err != nil {
+			continue
+		}
+		if nextDataStr.Valid {
+			nextEp.Data = json.RawMessage(nextDataStr.String)
+		}
+		ts := c.updatedAt
+		mf := nextMFID
+		result[c.ep.ShowID] = &ShowNextUp{
+			Episode:     nextEp,
+			MediaFileID: &mf,
+			UpdatedAt:   &ts,
+		}
+	}
+
+	return result, nil
 }
 
 func (d *DB) SetShowReaction(ctx context.Context, profileID, showID int, reaction string) error {
