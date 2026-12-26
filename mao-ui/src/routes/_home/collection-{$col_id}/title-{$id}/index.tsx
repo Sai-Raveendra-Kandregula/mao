@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { TitlePreview } from '../../-title'
 
-export const Route = createFileRoute('/_home/collection-{$id}/title-{$id}/')({
+export const Route = createFileRoute('/_home/collection-{$col_id}/title-{$id}/')({
   component: RouteComponent,
   loader: ({ params: { id } }) => {
     const id_num = Number(id)

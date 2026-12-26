@@ -13,16 +13,19 @@ import { Route as HomeRouteRouteImport } from './routes/_home/route'
 import { Route as PlayRouteImport } from './routes/play'
 import { Route as HomeIndexRouteImport } from './routes/_home/index'
 import { Route as HomeAllCollectionsRouteImport } from './routes/_home/all-collections'
-import { Route as HomeCollectionChar123idChar125RouteRouteImport } from './routes/_home/collection-{$id}/route'
+import { Route as HomeCollectionChar123col_idChar125RouteRouteImport } from './routes/_home/collection-{$col_id}/route'
+import { Route as HomeGenreChar123genre_nameChar125RouteRouteImport } from './routes/_home/genre-{$genre_name}/route'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthSetupRouteImport } from './routes/auth/setup'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
 import { Route as SearchIndexRouteImport } from './routes/search/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as HomeAllCollectionsCollectionChar123idChar125RouteImport } from './routes/_home/all-collections/collection-{$id}'
+import { Route as HomeGenreChar123genre_nameChar125IndexRouteImport } from './routes/_home/genre-{$genre_name}/index'
 import { Route as HomeProfileIndexRouteImport } from './routes/_home/profile/index'
 import { Route as HomeTitleChar123idChar125IndexRouteImport } from './routes/_home/title-{$id}/index'
-import { Route as HomeCollectionChar123idChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/collection-{$id}/title-{$id}/index'
+import { Route as HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/collection-{$col_id}/title-{$id}/index'
+import { Route as HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/genre-{$genre_name}/title-{$id}/index'
 import { Route as HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/all-collections/collection-{$id}/title-{$id}/index'
 
 const HomeRouteRoute = HomeRouteRouteImport.update({
@@ -44,10 +47,16 @@ const HomeAllCollectionsRoute = HomeAllCollectionsRouteImport.update({
   path: '/all-collections',
   getParentRoute: () => HomeRouteRoute,
 } as any)
-const HomeCollectionChar123idChar125RouteRoute =
-  HomeCollectionChar123idChar125RouteRouteImport.update({
-    id: '/collection-{$id}',
-    path: '/collection-{$id}',
+const HomeCollectionChar123col_idChar125RouteRoute =
+  HomeCollectionChar123col_idChar125RouteRouteImport.update({
+    id: '/collection-{$col_id}',
+    path: '/collection-{$col_id}',
+    getParentRoute: () => HomeRouteRoute,
+  } as any)
+const HomeGenreChar123genre_nameChar125RouteRoute =
+  HomeGenreChar123genre_nameChar125RouteRouteImport.update({
+    id: '/genre-{$genre_name}',
+    path: '/genre-{$genre_name}',
     getParentRoute: () => HomeRouteRoute,
   } as any)
 const AuthLoginRoute = AuthLoginRouteImport.update({
@@ -81,6 +90,12 @@ const HomeAllCollectionsCollectionChar123idChar125Route =
     path: '/collection-{$id}',
     getParentRoute: () => HomeAllCollectionsRoute,
   } as any)
+const HomeGenreChar123genre_nameChar125IndexRoute =
+  HomeGenreChar123genre_nameChar125IndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => HomeGenreChar123genre_nameChar125RouteRoute,
+  } as any)
 const HomeProfileIndexRoute = HomeProfileIndexRouteImport.update({
   id: '/profile/',
   path: '/profile/',
@@ -92,12 +107,22 @@ const HomeTitleChar123idChar125IndexRoute =
     path: '/title-{$id}/',
     getParentRoute: () => HomeRouteRoute,
   } as any)
-const HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute =
-  HomeCollectionChar123idChar125TitleChar123idChar125IndexRouteImport.update({
-    id: '/title-{$id}/',
-    path: '/title-{$id}/',
-    getParentRoute: () => HomeCollectionChar123idChar125RouteRoute,
-  } as any)
+const HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute =
+  HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRouteImport.update(
+    {
+      id: '/title-{$id}/',
+      path: '/title-{$id}/',
+      getParentRoute: () => HomeCollectionChar123col_idChar125RouteRoute,
+    } as any,
+  )
+const HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute =
+  HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRouteImport.update(
+    {
+      id: '/title-{$id}/',
+      path: '/title-{$id}/',
+      getParentRoute: () => HomeGenreChar123genre_nameChar125RouteRoute,
+    } as any,
+  )
 const HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute =
   HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRouteImport.update(
     {
@@ -110,7 +135,8 @@ const HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRout
 export interface FileRoutesByFullPath {
   '/': typeof HomeIndexRoute
   '/play': typeof PlayRoute
-  '/collection-{$id}': typeof HomeCollectionChar123idChar125RouteRouteWithChildren
+  '/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
+  '/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
   '/all-collections': typeof HomeAllCollectionsRouteWithChildren
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
@@ -118,14 +144,16 @@ export interface FileRoutesByFullPath {
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
+  '/genre-{$genre_name}/': typeof HomeGenreChar123genre_nameChar125IndexRoute
   '/profile/': typeof HomeProfileIndexRoute
   '/title-{$id}/': typeof HomeTitleChar123idChar125IndexRoute
-  '/collection-{$id}/title-{$id}/': typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute
+  '/collection-{$col_id}/title-{$id}/': typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
+  '/genre-{$genre_name}/title-{$id}/': typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
   '/all-collections/collection-{$id}/title-{$id}/': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
 }
 export interface FileRoutesByTo {
   '/play': typeof PlayRoute
-  '/collection-{$id}': typeof HomeCollectionChar123idChar125RouteRouteWithChildren
+  '/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
   '/all-collections': typeof HomeAllCollectionsRouteWithChildren
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
@@ -134,16 +162,19 @@ export interface FileRoutesByTo {
   '/search': typeof SearchIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
+  '/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125IndexRoute
   '/profile': typeof HomeProfileIndexRoute
   '/title-{$id}': typeof HomeTitleChar123idChar125IndexRoute
-  '/collection-{$id}/title-{$id}': typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute
+  '/collection-{$col_id}/title-{$id}': typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
+  '/genre-{$genre_name}/title-{$id}': typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
   '/all-collections/collection-{$id}/title-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_home': typeof HomeRouteRouteWithChildren
   '/play': typeof PlayRoute
-  '/_home/collection-{$id}': typeof HomeCollectionChar123idChar125RouteRouteWithChildren
+  '/_home/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
+  '/_home/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
   '/_home/all-collections': typeof HomeAllCollectionsRouteWithChildren
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
@@ -152,9 +183,11 @@ export interface FileRoutesById {
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/_home/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
+  '/_home/genre-{$genre_name}/': typeof HomeGenreChar123genre_nameChar125IndexRoute
   '/_home/profile/': typeof HomeProfileIndexRoute
   '/_home/title-{$id}/': typeof HomeTitleChar123idChar125IndexRoute
-  '/_home/collection-{$id}/title-{$id}/': typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute
+  '/_home/collection-{$col_id}/title-{$id}/': typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
+  '/_home/genre-{$genre_name}/title-{$id}/': typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
   '/_home/all-collections/collection-{$id}/title-{$id}/': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
 }
 export interface FileRouteTypes {
@@ -162,7 +195,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/play'
-    | '/collection-{$id}'
+    | '/collection-{$col_id}'
+    | '/genre-{$genre_name}'
     | '/all-collections'
     | '/auth/login'
     | '/auth/setup'
@@ -170,14 +204,16 @@ export interface FileRouteTypes {
     | '/search/'
     | '/settings/'
     | '/all-collections/collection-{$id}'
+    | '/genre-{$genre_name}/'
     | '/profile/'
     | '/title-{$id}/'
-    | '/collection-{$id}/title-{$id}/'
+    | '/collection-{$col_id}/title-{$id}/'
+    | '/genre-{$genre_name}/title-{$id}/'
     | '/all-collections/collection-{$id}/title-{$id}/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/play'
-    | '/collection-{$id}'
+    | '/collection-{$col_id}'
     | '/all-collections'
     | '/auth/login'
     | '/auth/setup'
@@ -186,15 +222,18 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/all-collections/collection-{$id}'
+    | '/genre-{$genre_name}'
     | '/profile'
     | '/title-{$id}'
-    | '/collection-{$id}/title-{$id}'
+    | '/collection-{$col_id}/title-{$id}'
+    | '/genre-{$genre_name}/title-{$id}'
     | '/all-collections/collection-{$id}/title-{$id}'
   id:
     | '__root__'
     | '/_home'
     | '/play'
-    | '/_home/collection-{$id}'
+    | '/_home/collection-{$col_id}'
+    | '/_home/genre-{$genre_name}'
     | '/_home/all-collections'
     | '/auth/login'
     | '/auth/setup'
@@ -203,9 +242,11 @@ export interface FileRouteTypes {
     | '/search/'
     | '/settings/'
     | '/_home/all-collections/collection-{$id}'
+    | '/_home/genre-{$genre_name}/'
     | '/_home/profile/'
     | '/_home/title-{$id}/'
-    | '/_home/collection-{$id}/title-{$id}/'
+    | '/_home/collection-{$col_id}/title-{$id}/'
+    | '/_home/genre-{$genre_name}/title-{$id}/'
     | '/_home/all-collections/collection-{$id}/title-{$id}/'
   fileRoutesById: FileRoutesById
 }
@@ -249,11 +290,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HomeAllCollectionsRouteImport
       parentRoute: typeof HomeRouteRoute
     }
-    '/_home/collection-{$id}': {
-      id: '/_home/collection-{$id}'
-      path: '/collection-{$id}'
-      fullPath: '/collection-{$id}'
-      preLoaderRoute: typeof HomeCollectionChar123idChar125RouteRouteImport
+    '/_home/collection-{$col_id}': {
+      id: '/_home/collection-{$col_id}'
+      path: '/collection-{$col_id}'
+      fullPath: '/collection-{$col_id}'
+      preLoaderRoute: typeof HomeCollectionChar123col_idChar125RouteRouteImport
+      parentRoute: typeof HomeRouteRoute
+    }
+    '/_home/genre-{$genre_name}': {
+      id: '/_home/genre-{$genre_name}'
+      path: '/genre-{$genre_name}'
+      fullPath: '/genre-{$genre_name}'
+      preLoaderRoute: typeof HomeGenreChar123genre_nameChar125RouteRouteImport
       parentRoute: typeof HomeRouteRoute
     }
     '/auth/login': {
@@ -298,6 +346,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HomeAllCollectionsCollectionChar123idChar125RouteImport
       parentRoute: typeof HomeAllCollectionsRoute
     }
+    '/_home/genre-{$genre_name}/': {
+      id: '/_home/genre-{$genre_name}/'
+      path: '/'
+      fullPath: '/genre-{$genre_name}/'
+      preLoaderRoute: typeof HomeGenreChar123genre_nameChar125IndexRouteImport
+      parentRoute: typeof HomeGenreChar123genre_nameChar125RouteRoute
+    }
     '/_home/profile/': {
       id: '/_home/profile/'
       path: '/profile'
@@ -312,12 +367,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HomeTitleChar123idChar125IndexRouteImport
       parentRoute: typeof HomeRouteRoute
     }
-    '/_home/collection-{$id}/title-{$id}/': {
-      id: '/_home/collection-{$id}/title-{$id}/'
+    '/_home/collection-{$col_id}/title-{$id}/': {
+      id: '/_home/collection-{$col_id}/title-{$id}/'
       path: '/title-{$id}'
-      fullPath: '/collection-{$id}/title-{$id}/'
-      preLoaderRoute: typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRouteImport
-      parentRoute: typeof HomeCollectionChar123idChar125RouteRoute
+      fullPath: '/collection-{$col_id}/title-{$id}/'
+      preLoaderRoute: typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRouteImport
+      parentRoute: typeof HomeCollectionChar123col_idChar125RouteRoute
+    }
+    '/_home/genre-{$genre_name}/title-{$id}/': {
+      id: '/_home/genre-{$genre_name}/title-{$id}/'
+      path: '/title-{$id}'
+      fullPath: '/genre-{$genre_name}/title-{$id}/'
+      preLoaderRoute: typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRouteImport
+      parentRoute: typeof HomeGenreChar123genre_nameChar125RouteRoute
     }
     '/_home/all-collections/collection-{$id}/title-{$id}/': {
       id: '/_home/all-collections/collection-{$id}/title-{$id}/'
@@ -329,19 +391,37 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface HomeCollectionChar123idChar125RouteRouteChildren {
-  HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute: typeof HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute
+interface HomeCollectionChar123col_idChar125RouteRouteChildren {
+  HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute: typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
 }
 
-const HomeCollectionChar123idChar125RouteRouteChildren: HomeCollectionChar123idChar125RouteRouteChildren =
+const HomeCollectionChar123col_idChar125RouteRouteChildren: HomeCollectionChar123col_idChar125RouteRouteChildren =
   {
-    HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute:
-      HomeCollectionChar123idChar125TitleChar123idChar125IndexRoute,
+    HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute:
+      HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute,
   }
 
-const HomeCollectionChar123idChar125RouteRouteWithChildren =
-  HomeCollectionChar123idChar125RouteRoute._addFileChildren(
-    HomeCollectionChar123idChar125RouteRouteChildren,
+const HomeCollectionChar123col_idChar125RouteRouteWithChildren =
+  HomeCollectionChar123col_idChar125RouteRoute._addFileChildren(
+    HomeCollectionChar123col_idChar125RouteRouteChildren,
+  )
+
+interface HomeGenreChar123genre_nameChar125RouteRouteChildren {
+  HomeGenreChar123genre_nameChar125IndexRoute: typeof HomeGenreChar123genre_nameChar125IndexRoute
+  HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute: typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
+}
+
+const HomeGenreChar123genre_nameChar125RouteRouteChildren: HomeGenreChar123genre_nameChar125RouteRouteChildren =
+  {
+    HomeGenreChar123genre_nameChar125IndexRoute:
+      HomeGenreChar123genre_nameChar125IndexRoute,
+    HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute:
+      HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute,
+  }
+
+const HomeGenreChar123genre_nameChar125RouteRouteWithChildren =
+  HomeGenreChar123genre_nameChar125RouteRoute._addFileChildren(
+    HomeGenreChar123genre_nameChar125RouteRouteChildren,
   )
 
 interface HomeAllCollectionsCollectionChar123idChar125RouteChildren {
@@ -372,7 +452,8 @@ const HomeAllCollectionsRouteWithChildren =
   HomeAllCollectionsRoute._addFileChildren(HomeAllCollectionsRouteChildren)
 
 interface HomeRouteRouteChildren {
-  HomeCollectionChar123idChar125RouteRoute: typeof HomeCollectionChar123idChar125RouteRouteWithChildren
+  HomeCollectionChar123col_idChar125RouteRoute: typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
+  HomeGenreChar123genre_nameChar125RouteRoute: typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
   HomeAllCollectionsRoute: typeof HomeAllCollectionsRouteWithChildren
   HomeIndexRoute: typeof HomeIndexRoute
   HomeProfileIndexRoute: typeof HomeProfileIndexRoute
@@ -380,8 +461,10 @@ interface HomeRouteRouteChildren {
 }
 
 const HomeRouteRouteChildren: HomeRouteRouteChildren = {
-  HomeCollectionChar123idChar125RouteRoute:
-    HomeCollectionChar123idChar125RouteRouteWithChildren,
+  HomeCollectionChar123col_idChar125RouteRoute:
+    HomeCollectionChar123col_idChar125RouteRouteWithChildren,
+  HomeGenreChar123genre_nameChar125RouteRoute:
+    HomeGenreChar123genre_nameChar125RouteRouteWithChildren,
   HomeAllCollectionsRoute: HomeAllCollectionsRouteWithChildren,
   HomeIndexRoute: HomeIndexRoute,
   HomeProfileIndexRoute: HomeProfileIndexRoute,

@@ -120,8 +120,9 @@ export const GenresSection = memo(function GenresSection({
     const handleSelect = (genre: string) => {
         saveCurrentHomeScroll(getGenreFocusKey(genre))
         navigate({
-            to: '.',
-            search: (prev) => ({ ...prev, genre_name: genre, fromTrigger }),
+            to: '/genre-{$genre_name}',
+            params: { genre_name: genre },
+            search: (prev) => ({ ...prev, fromTrigger }),
         })
     }
 

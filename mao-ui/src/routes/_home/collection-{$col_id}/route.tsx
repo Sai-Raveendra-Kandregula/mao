@@ -4,10 +4,10 @@ import { CollectionPreview } from '../-collection'
 import { useState } from 'react'
 import { FocusDrilldownContext } from '#components/focus-drill-down-context'
 
-export const Route = createFileRoute('/_home/collection-{$id}')({
+export const Route = createFileRoute('/_home/collection-{$col_id}')({
   component: RouteComponent,
-  loader: ({ params: { id } }) => {
-    const id_num = Number(id)
+  loader: ({ params: { col_id } }) => {
+    const id_num = Number(col_id)
     return {
       id: Number.isNaN(id_num) ? 0 : id_num
     }

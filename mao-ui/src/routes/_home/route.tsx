@@ -2,7 +2,6 @@ import { createFileRoute, Outlet, useChildMatches } from '@tanstack/react-router
 import { useDocumentTitle } from '#hooks/use-document-title'
 import z from 'zod'
 import { ShowPreview } from './-show'
-import { GenrePreview } from './-genre'
 import { PersonPreview } from './-person'
 import { ViewAllPreview } from './-view-all'
 import { doesFocusableExist, getCurrentFocusKey, setFocus, SpatialFocusGroupContext } from '#lib/spatial-navigation'
@@ -12,7 +11,6 @@ import { useEffect } from 'react'
 
 const qParams = z.object({
   show_id: z.int().optional(),
-  genre_name: z.string().optional(),
   person_id: z.int().optional(),
   view_all_sort: z.enum(['recently_added', 'recently_released', 'rating', 'title_asc', 'title_desc']).optional(),
   fromTrigger: z.string().default("").catch("").optional(),
@@ -28,7 +26,7 @@ function Index() {
 
   const { focusKey: savedFocus } = getSavedHomeScroll()
 
-  const { show_id, genre_name, person_id, view_all_sort } = Route.useSearch()
+  const { show_id, person_id, view_all_sort } = Route.useSearch()
   const childRoutes = useChildMatches({
     select(matches) {
       if (matches.length > 0 && matches.at(0)?.routeId === "/_home/") {
@@ -89,17 +87,10 @@ function Index() {
   ])
 
   return <>
-    <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: (childRoutes.length === 0) && !show_id && !genre_name && !person_id && !view_all_sort }}>
+    <SpatialFocusGroupContext.Provider key="home-outlet" value={{ focusable: (childRoutes.length === 0) && !show_id && !person_id && !view_all_sort }}>
       <HomePage />
     </SpatialFocusGroupContext.Provider>
     <Outlet />
-    {
-      genre_name && (
-        <SpatialFocusGroupContext.Provider key="genre-overlay" value={{ focusable: !show_id && !person_id }}>
-          <GenrePreview />
-        </SpatialFocusGroupContext.Provider>
-      )
-    }
     {
       view_all_sort && (
         <SpatialFocusGroupContext.Provider key="view-all-overlay" value={{ focusable: !show_id && !person_id }}>

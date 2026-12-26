@@ -97,12 +97,17 @@ export function TitleGroup({
     }, [stage, groupKey])
 
     const prevTitleOpenRef = useRef(hasTitleOpen)
+    const pendingRestoreRef = useRef(false)
     useEffect(() => {
         const wasTitleOpen = prevTitleOpenRef.current
         prevTitleOpenRef.current = hasTitleOpen
+        if (wasTitleOpen && !hasTitleOpen) {
+            pendingRestoreRef.current = true
+        }
         const targetId = focusedMovieId ?? movies[0]?.id
-        if (wasTitleOpen && !hasTitleOpen && targetId) {
+        if (pendingRestoreRef.current && !hasTitleOpen && targetId) {
             const focusTimer = setTimeout(() => {
+                pendingRestoreRef.current = false
                 SpatialNavigation.updateAllLayouts()
                 setFocus(`MOVIE_${trigger.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${targetId}`)
             }, 50)

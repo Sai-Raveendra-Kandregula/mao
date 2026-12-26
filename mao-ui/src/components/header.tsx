@@ -131,7 +131,6 @@ export function HeaderBar({
     const hasActiveRouteOverlay = Boolean(
         searchParams?.title_id ||
         searchParams?.collection_id ||
-        searchParams?.genre_name ||
         searchParams?.person_id ||
         searchParams?.view_all_sort ||
         searchParams?.collections_all

@@ -7,15 +7,19 @@ import { getMovies } from '../../api/generated/clients/getMovies'
 import { getMoviesInfiniteQueryKey } from '../../api/generated/hooks/useGetMoviesInfinite'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
 
-export function GenrePreview() {
-    const navigate = useNavigate()
-    const { genre_name, fromTrigger, title_id } = useSearch({
+export function GenrePreview({ genre_name, hasTitleOpen = false }: {
+    genre_name: string
+    hasTitleOpen?: boolean
+}) {
+    const navigate = useNavigate({
+        from: '/genre-{$genre_name}'
+    })
+    const { fromTrigger } = useSearch({
         from: '/_home',
     })
-    const selectedGenre = genre_name || ''
+    const selectedGenre = genre_name
     useDocumentTitle(selectedGenre || 'Genre')
     const trigger = fromTrigger || 'home_genre'
-    const hasTitleOpen = Boolean(title_id)
 
     const queryParams = useMemo(
         () => ({
@@ -89,6 +93,14 @@ export function GenrePreview() {
             isFetchingNextPage={isFetchingNextPage}
             onLoadMore={fetchNextPage}
             onClose={handleClose}
+            onTitleSelect={(m) => {
+                navigate({
+                    to: "/genre-{$genre_name}/title-{$id}",
+                    params: {
+                        id: `${m.id}`
+                    }
+                })
+            }}
         />
     )
 }
