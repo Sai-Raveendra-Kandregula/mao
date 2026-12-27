@@ -235,7 +235,7 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                                                         {file.resolution}
                                                     </span>
                                                 )}
-                                                {(file.video_codec || []).map((vt) => (
+                                                {(file.video_tracks || []).map((vt) => (
                                                     <span key={vt.id} className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-xs font-mono text-zinc-300">
                                                         {vt.codec}
                                                         {vt.bitrate ? ` • ${(vt.bitrate / 1000000).toFixed(1)} Mbps` : ''}
@@ -246,7 +246,7 @@ export function TitleInfoDialog({ open, onOpenChange, movie }: TitleInfoDialogPr
                                                         {file.hdr_format}
                                                     </span>
                                                 )}
-                                                {(file.audio_codec || []).map((at) => (
+                                                {(file.audio_tracks || []).map((at) => (
                                                     <span key={at.id} className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-300">
                                                         {at.codec} {at.channels ? `(${at.channels})` : ''}
                                                         {at.bitrate ? ` • ${(at.bitrate / 1000).toFixed(0)} kbps` : ''}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"mime"
@@ -18,6 +19,13 @@ import (
 	"mao/internal/mediainfo"
 	"mao/internal/stream"
 )
+
+func hlsSessionErrorStatus(err error) int {
+	if errors.Is(err, stream.ErrSessionTimeout) {
+		return http.StatusGatewayTimeout
+	}
+	return http.StatusInternalServerError
+}
 
 func getMediaMimeType(filePath string) string {
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -173,7 +181,7 @@ func (s *Server) handleMediaHls(c *gin.Context) {
 
 	session, err := s.streamMgr.GetOrCreateSession(clientKey, mf.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, mf.FilePath, audioStreamIndex, startSeconds, duration, mf.VideoCodec, stream.ResolveTranscodePlan(mf.VideoCodec, "", 0, mf.FilePath, nil))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
+		c.JSON(hlsSessionErrorStatus(err), gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
 	}
 
@@ -288,7 +296,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	ext := strings.ToLower(filepath.Ext(activeMF.FilePath))
 	if ext != ".mkv" && ext != ".mp4" && ext != ".m4v" && plan.VideoCopy && plan.AudioCopy {
 		chapters := extractChaptersFromMediaFile(*activeMF)
-		segments, creditsStart, creditsEnd, _, _ := s.resolveOrScheduleSegments(c.Request.Context(), id, activeMF, false)
+		segments, _, _, _, _ := s.resolveOrScheduleSegments(c.Request.Context(), id, activeMF, false)
 		vTrans := false
 		aTrans := false
 		copyStr := "copy"
@@ -306,8 +314,6 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 			AudioTranscoding:    &aTrans,
 			TargetVideoCodec:    &copyStr,
 			TargetAudioCodec:    &copyStr,
-			CreditsStartSeconds: creditsStart,
-			CreditsEndSeconds:   creditsEnd,
 			Segments:            &segments,
 		})
 		return
@@ -357,7 +363,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 			IPAddress:   ptrOrNil(ip),
 			Details:     &errMsg,
 		})
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
+		c.JSON(hlsSessionErrorStatus(err), ErrorResponse{
 			Error: fmt.Sprintf("Failed to start playback session: %v", err),
 		})
 		return
@@ -374,7 +380,7 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		targetACh = &ch
 	}
 	actualStart := float32(session.ActualStartSeconds)
-	segments, creditsStart, creditsEnd, _, _ := s.resolveOrScheduleSegments(c.Request.Context(), id, activeMF, false)
+	segments, _, _, _, _ := s.resolveOrScheduleSegments(c.Request.Context(), id, activeMF, false)
 	resp := PlaybackSessionResponse{
 		StreamId:            session.ID,
 		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
@@ -391,8 +397,6 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 		TargetVideoCodec:    &targetV,
 		TargetAudioCodec:    &targetA,
 		TargetAudioChannels: targetACh,
-		CreditsStartSeconds: creditsStart,
-		CreditsEndSeconds:   creditsEnd,
 		Segments:            &segments,
 	}
 
@@ -459,7 +463,7 @@ func (s *Server) handleMovieHls(c *gin.Context) {
 
 	session, err := s.streamMgr.GetOrCreateSession(clientKey, primary.ID, movieID, profileID, audioTrackIDPtr, subTrackIDPtr, primary.FilePath, audioStreamIndex, startSeconds, duration, primary.VideoCodec, stream.ResolveTranscodePlan(primary.VideoCodec, "", 0, primary.FilePath, nil))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
+		c.JSON(hlsSessionErrorStatus(err), gin.H{"error": fmt.Sprintf("Failed to start HLS session: %v", err)})
 		return
 	}
 

@@ -1,9 +1,13 @@
 package api
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
 	"testing"
 
 	"mao/internal/db"
+	"mao/internal/stream"
 )
 
 func TestPlaybackAndTrackHelpers(t *testing.T) {
@@ -51,7 +55,7 @@ func TestPlaybackAndTrackHelpers(t *testing.T) {
 	}
 
 	item := toMediaFileItem(mf)
-	if len(item.VideoCodec) != 1 || len(item.AudioCodec) != 2 || item.SubtitleTracks == nil || len(*item.SubtitleTracks) != 3 {
+	if len(item.VideoTracks) != 1 || len(item.AudioTracks) != 2 || item.SubtitleTracks == nil || len(*item.SubtitleTracks) != 3 {
 		t.Fatalf("unexpected extracted tracks: %+v", item)
 	}
 	if item.Chapters == nil || len(*item.Chapters) != 1 {
@@ -121,5 +125,17 @@ func TestPlaybackAndTrackHelpers(t *testing.T) {
 		if got := getMediaMimeType(ext); got != want {
 			t.Fatalf("getMediaMimeType(%q) = %q, want %q", ext, got, want)
 		}
+	}
+}
+
+func TestHlsSessionErrorStatus(t *testing.T) {
+	if got := hlsSessionErrorStatus(stream.ErrSessionTimeout); got != http.StatusGatewayTimeout {
+		t.Fatalf("timeout status = %d, want %d", got, http.StatusGatewayTimeout)
+	}
+	if got := hlsSessionErrorStatus(fmt.Errorf("wrap: %w", stream.ErrSessionTimeout)); got != http.StatusGatewayTimeout {
+		t.Fatalf("wrapped timeout status = %d, want %d", got, http.StatusGatewayTimeout)
+	}
+	if got := hlsSessionErrorStatus(errors.New("ffmpeg exited")); got != http.StatusInternalServerError {
+		t.Fatalf("other error status = %d, want %d", got, http.StatusInternalServerError)
 	}
 }

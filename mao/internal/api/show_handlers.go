@@ -633,7 +633,7 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 	if audioTrackID >= 0 {
 		audioTrackIDPtr = &audioTrackID
 	}
-	segments, creditsStart, creditsEnd, _, _ := s.resolveOrScheduleSegments(ctx, ep.ShowID, activeMF, false)
+	segments, _, _, _, _ := s.resolveOrScheduleSegments(ctx, ep.ShowID, activeMF, false)
 	caps := toStreamCapabilities(req.Capabilities)
 	plan := stream.ResolveTranscodePlan(activeMF.VideoCodec, audioCodec, audioChannels, activeMF.FilePath, caps)
 
@@ -657,8 +657,6 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 			DurationSeconds:     float32(duration),
 			Chapters:            &chapters,
 			Segments:            &segments,
-			CreditsStartSeconds: creditsStart,
-			CreditsEndSeconds:   creditsEnd,
 			VideoTranscoding:    &vTrans,
 			AudioTranscoding:    &aTrans,
 			TargetVideoCodec:    &copyStr,
@@ -686,7 +684,7 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		plan,
 	)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("Failed to start episode playback session: %v", err)})
+		c.JSON(hlsSessionErrorStatus(err), ErrorResponse{Error: fmt.Sprintf("Failed to start episode playback session: %v", err)})
 		return
 	}
 	chapters := extractChaptersFromMediaFile(*activeMF)
@@ -705,8 +703,6 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		DurationSeconds:     float32(duration),
 		Chapters:            &chapters,
 		Segments:            &segments,
-		CreditsStartSeconds: creditsStart,
-		CreditsEndSeconds:   creditsEnd,
 		VideoTranscoding:    &vTrans,
 		AudioTranscoding:    &aTrans,
 		TargetVideoCodec:    &targetV,

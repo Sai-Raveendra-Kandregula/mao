@@ -28,19 +28,10 @@ export type MediaFileItem = {
   parsed_year?: number | null;
   movie_id?: number | null;
   match_status: MediaFileItemMatchStatusEnumKey;
-  video_codec: VideoTrackInfo[];
-  audio_codec: AudioTrackInfo[];
-  video_tracks?: VideoTrackInfo[];
-  audio_tracks?: AudioTrackInfo[];
+  video_tracks: VideoTrackInfo[];
+  audio_tracks: AudioTrackInfo[];
   subtitle_tracks?: SubtitleTrackInfo[];
-  subtitles?: SubtitleTrackInfo[];
   chapters?: ChapterInfo[];
-  /**
-   * @description Direct stream URL for this media file
-   * @example /api/media/1/stream
-   * @type string | undefined
-   */
-  stream_url?: string | null;
   resolution?: string | null;
   resolution_label?: string | null;
   hdr_format?: string | null;

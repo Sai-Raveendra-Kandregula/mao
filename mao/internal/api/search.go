@@ -125,6 +125,10 @@ func (s *Server) SearchMovies(c *gin.Context, params SearchMoviesParams) {
 		if err := json.Unmarshal([]byte(rm.DataJSON), &details); err != nil {
 			continue
 		}
+		var meta struct {
+			Keywords []string `json:"keywords"`
+		}
+		_ = json.Unmarshal([]byte(rm.DataJSON), &meta)
 
 		bestScore := 0
 		checkField := func(tierWeight int, value string, displayLabel string) {
@@ -178,10 +182,8 @@ func (s *Server) SearchMovies(c *gin.Context, params SearchMoviesParams) {
 		}
 
 		// 4. Tags: TMDB keywords + derived tags (priority 4)
-		if details.Keywords != nil {
-			for _, kw := range *details.Keywords {
-				checkField(4_000_000, kw, kw)
-			}
+		for _, kw := range meta.Keywords {
+			checkField(4_000_000, kw, kw)
 		}
 		if details.Tags != nil {
 			for _, tag := range *details.Tags {

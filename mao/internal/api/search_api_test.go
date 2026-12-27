@@ -85,7 +85,7 @@ func TestSearchMoviesEndpointAndPriority(t *testing.T) {
 				Title:            "Tag Match Movie",
 				OriginalLanguage: ptr("en"),
 				Genres:           []Genre{{Id: 1, Name: "Drama"}},
-				Keywords:         &[]string{"matrix"},
+				Tags:             &[]string{"matrix"},
 				Images:           MovieImages{},
 			},
 		},
@@ -171,12 +171,12 @@ func TestSearchMoviesEndpointAndPriority(t *testing.T) {
 			Id:       m.id,
 			Title:    "Keyword Movie",
 			Genres:   []Genre{{Id: 1, Name: "Sci-Fi"}},
-			Keywords: &m.kws,
 			Images:   MovieImages{},
 		}
 		rawBytes, _ := json.Marshal(details)
 		var rawMap map[string]interface{}
 		_ = json.Unmarshal(rawBytes, &rawMap)
+		rawMap["keywords"] = m.kws
 		if err := database.SaveMovie(ctx, m.id, rawMap); err != nil {
 			t.Fatalf("SaveMovie(%d) failed: %v", m.id, err)
 		}

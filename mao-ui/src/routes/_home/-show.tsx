@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { setPlaybackMediaId } from '../../utils/playback-helpers'
 import { Check, PlayIcon, PlusIcon, Tv } from 'lucide-react'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea, useMaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
@@ -590,12 +591,12 @@ export function ShowPreview({
   }
 
   const handlePlayEpisode = (episodeId: number, mediaFileId?: number) => {
+    setPlaybackMediaId(mediaFileId)
     void navigate({
       to: '/play',
       search: {
         title_id: showId ?? 0,
         episode_id: episodeId,
-        ...(mediaFileId ? { mediaId: mediaFileId } : {}),
       },
     })
   }

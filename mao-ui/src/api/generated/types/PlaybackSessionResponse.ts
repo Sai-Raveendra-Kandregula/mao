@@ -94,20 +94,6 @@ export type PlaybackSessionResponse = {
    */
   target_audio_channels?: number | null;
   /**
-   * @description Detected start timestamp of end credits in seconds
-   *
-   * Format: `float`
-   * @type number | undefined
-   */
-  credits_start_seconds?: number | null;
-  /**
-   * @description Detected end timestamp of end credits in seconds
-   *
-   * Format: `float`
-   * @type number | undefined
-   */
-  credits_end_seconds?: number | null;
-  /**
    * @description Skip timestamps (intro, credits, recap, preview) for movies and TV episodes
    * @type array | undefined
    */

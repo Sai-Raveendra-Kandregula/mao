@@ -119,9 +119,6 @@ describe('MovieItem', () => {
       to: '/play',
       search: {
         title_id: 78,
-        mediaId: 9,
-        audio: 2,
-        sub: 4,
       },
     })
 

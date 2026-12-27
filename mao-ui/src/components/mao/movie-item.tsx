@@ -82,9 +82,6 @@ export const MovieItem = memo(function MovieItem({
                 to: '/play',
                 search: {
                     title_id: movie.id,
-                    mediaId: progress.media_file_id ?? undefined,
-                    audio: progress.audio_track_id ?? undefined,
-                    sub: progress.subtitle_track_id ?? undefined,
                 },
             })
             return

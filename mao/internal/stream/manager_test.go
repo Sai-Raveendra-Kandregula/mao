@@ -3,6 +3,7 @@ package stream
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -196,5 +197,31 @@ func TestParseKeyframePTSOutput(t *testing.T) {
 	}
 	if got := parseKeyframePTSOutput("", 1200.0); got != -1 {
 		t.Fatalf("expected -1 for empty output, got %v", got)
+	}
+}
+
+func TestGetOrCreateSessionTimeout(t *testing.T) {
+	if DefaultReadyTimeout < 30*time.Second {
+		t.Fatalf("DefaultReadyTimeout = %v, want >= 30s", DefaultReadyTimeout)
+	}
+
+	// Fake ffmpeg that stalls so initial readiness times out.
+	binDir := t.TempDir()
+	fakeFFmpeg := filepath.Join(binDir, "ffmpeg")
+	script := "#!/bin/sh\nsleep 5\n"
+	if err := os.WriteFile(fakeFFmpeg, []byte(script), 0755); err != nil {
+		t.Fatalf("write fake ffmpeg: %v", err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	mgr := NewManager()
+	mgr.readyTimeout = 80 * time.Millisecond
+
+	_, err := mgr.GetOrCreateSession("client-timeout", 999, 1, 1, nil, nil, "/tmp/dummy.mkv", 0, 0, 100, "hevc", TranscodePlan{UseFMP4: true})
+	if err == nil {
+		t.Fatalf("expected timeout error, got nil")
+	}
+	if !errors.Is(err, ErrSessionTimeout) {
+		t.Fatalf("expected ErrSessionTimeout, got: %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { PlayIcon } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
+import { setPlaybackMediaId, setPlaybackStartAt } from '../../utils/playback-helpers'
 import { cn } from 'cn'
 import type { ChapterInfo } from '../../api/generated/types/ChapterInfo'
 import { formatTime } from '../../lib/player-formatting'
@@ -19,12 +20,12 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId }:
     const actuallyHasChapterTitle = Number.isNaN(parseInt(chapter.title.replace("Chapter","").trim()))
 
     const handlePlayChapter = () => {
+        setPlaybackMediaId(mediaFileId)
+        setPlaybackStartAt(chapter.start_seconds)
         navigate({
             to: '/play',
             search: {
                 title_id: titleId,
-                mediaId: mediaFileId,
-                start_at: chapter.start_seconds,
             },
         })
     }

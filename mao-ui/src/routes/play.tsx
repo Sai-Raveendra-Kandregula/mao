@@ -29,17 +29,17 @@ import { useGetMediaFileCredits } from '../api/generated/hooks/useGetMediaFileCr
 import { formatSubtitleTrackLabel, formatTime, resolveStreamStartTime, selectForcedSubtitleTrack } from '#lib/player-formatting'
 import { usePlaybackActivity } from '../hooks/player/use-playback-activity'
 import { useHlsPlayer } from '../hooks/player/use-hls-player'
-import { getPlaybackFromStartOptionAtomic } from '../utils/playback-helpers'
+import {
+  getPlaybackFromStartOptionAtomic,
+  getPlaybackMediaIdAtomic,
+  getPlaybackStartAtAtomic,
+} from '../utils/playback-helpers'
 import type { CreatePlaybackSessionRequest } from '../api/generated/types/CreatePlaybackSessionRequest'
 import { onMaoEvent } from '#lib/events'
 
 const playSearchSchema = z.object({
   title_id: z.coerce.number(),
   episode_id: z.coerce.number().optional(),
-  mediaId: z.coerce.number().optional(),
-  audio: z.coerce.number().optional(),
-  sub: z.coerce.number().optional(),
-  start_at: z.coerce.number().optional(),
 })
 
 function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
@@ -238,7 +238,9 @@ function RouteComponent() {
   const [isBackgroundBuffering, setIsBackgroundBuffering] = useState(false)
   const [playbackError, setPlaybackError] = useState<{ title: string; message: string; details?: string } | null>(null)
   const progressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const fromStartRef = useRef<boolean | null>(null);
+  const fromStartRef = useRef<boolean | null>(null)
+  const startAtRef = useRef<number | null | undefined>(undefined)
+  const mediaIdRef = useRef<number | null | undefined>(undefined)
 
   useEffect(() => {
     let cancelled = false
@@ -250,16 +252,20 @@ function RouteComponent() {
 
     const startSession = async () => {
       if (fromStartRef.current === null) {
-        fromStartRef.current = getPlaybackFromStartOptionAtomic(); // your atomic read+clear
+        fromStartRef.current = getPlaybackFromStartOptionAtomic()
+      }
+      if (startAtRef.current === undefined) {
+        startAtRef.current = getPlaybackStartAtAtomic()
+      }
+      if (mediaIdRef.current === undefined) {
+        mediaIdRef.current = getPlaybackMediaIdAtomic()
       }
       try {
         const body: CreatePlaybackSessionRequest = {
           capabilities: await getClientPlaybackCapabilities(),
         }
-        if (search.mediaId) body.media_file_id = Number(search.mediaId)
-        if (search.audio !== undefined) body.audio_track_id = Number(search.audio)
-        if (search.sub !== undefined) body.subtitle_track_id = Number(search.sub)
-        if (search.start_at !== undefined) body.start_seconds = Number(search.start_at)
+        if (mediaIdRef.current !== null) body.media_file_id = mediaIdRef.current
+        if (startAtRef.current !== null) body.start_seconds = startAtRef.current
         if (fromStartRef.current) {
           console.log("From the beginning!")
           body.from_start = true
@@ -295,7 +301,7 @@ function RouteComponent() {
     return () => {
       cancelled = true
     }
-  }, [search.title_id, search.episode_id, search.mediaId, search.audio, search.sub, search.start_at])
+  }, [search.title_id, search.episode_id])
 
   const isWaitingOnData = (isBuffering || isSeeking) && !hasUserPausedRef.current && !playbackError
   const showCenterBuffering = isWaitingOnData && !isPlaybackRunning
@@ -334,7 +340,7 @@ function RouteComponent() {
   // Derived selection state: media file ID and track IDs
   const mediaFiles = (isEpisode ? episodeInfo.data?.media_files : movieInfo.data?.media_files) || []
   const activeMediaFile = (playbackSession?.media_file_id ? mediaFiles.find((m) => m.id === playbackSession.media_file_id) : undefined) || mediaFiles[0]
-  const selectedMediaId = activeMediaFile?.id || playbackSession?.media_file_id || search.mediaId
+  const selectedMediaId = activeMediaFile?.id || playbackSession?.media_file_id || mediaIdRef.current || undefined
   const selectedMediaIdRef = useRef(selectedMediaId)
   selectedMediaIdRef.current = selectedMediaId
 
@@ -350,7 +356,7 @@ function RouteComponent() {
         enabled: Boolean(
           selectedMediaId &&
           playbackSession &&
-          (playbackSession.segments == null || playbackSession.credits_start_seconds == null)
+          playbackSession.segments == null
         ),
         refetchInterval: (query) => (query.state.data?.status === 'pending' ? 5000 : false),
       },
@@ -362,12 +368,10 @@ function RouteComponent() {
   const creditsSegment = segments.find((s) => s.type === 'credits')
   const creditsStartSeconds =
     creditsSegment?.start_seconds ??
-    playbackSession?.credits_start_seconds ??
     creditsQuery.data?.credits_start_seconds ??
     null
   const creditsEndSeconds =
     creditsSegment?.end_seconds ??
-    playbackSession?.credits_end_seconds ??
     creditsQuery.data?.credits_end_seconds ??
     null
 
@@ -377,7 +381,7 @@ function RouteComponent() {
     token,
   })
 
-  const selectedAudioTrackId = playbackSession?.audio_track_id ?? activeMediaFile?.audio_codec?.[0]?.id
+  const selectedAudioTrackId = playbackSession?.audio_track_id ?? activeMediaFile?.audio_tracks?.[0]?.id
 
   const [selectedSubTrackId, setSelectedSubTrackId] = useState<number | undefined>(() => {
     return (playbackSession?.subtitle_track_id !== null && playbackSession?.subtitle_track_id !== undefined && playbackSession.subtitle_track_id > 0)
@@ -570,7 +574,7 @@ function RouteComponent() {
   }, [queryClient])
 
   const { activeProfile } = useAuth()
-  const selectedAudio = activeMediaFile?.audio_codec?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_codec?.[0]
+  const selectedAudio = activeMediaFile?.audio_tracks?.find((a) => a.id === selectedAudioTrackId) || activeMediaFile?.audio_tracks?.[0]
   const rawSelectedSubtitle = activeMediaFile?.subtitle_tracks?.find((s) => s.id === selectedSubTrackId)
   const selectedSubtitle = rawSelectedSubtitle && !rawSelectedSubtitle.is_forced ? rawSelectedSubtitle : undefined
   const activeForcedSubtitle = useMemo(

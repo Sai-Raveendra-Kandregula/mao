@@ -29,7 +29,6 @@ export type MovieDetails = {
   watch_progress?: WatchProgressItem | (null | null);
   cast: CastMember[];
   crew: CrewMember[];
-  synced_at?: string;
   /**
    * @example ["4K UHD","Dolby Vision","HDR10","TrueHD Atmos","Atmos","DTS-HD","5.1"]
    * @type array | undefined
@@ -41,18 +40,6 @@ export type MovieDetails = {
    * @type string | undefined
    */
   original_language?: string | null;
-  /**
-   * @description TMDB keywords/tags associated with this movie
-   * @example ["time travel","heist","dream"]
-   * @type array | undefined
-   */
-  keywords?: string[] | null;
-  /**
-   * @description Direct stream URL for the primary media file of this movie
-   * @example /api/movies/27205/stream
-   * @type string | undefined
-   */
-  stream_url?: string | null;
   media_files?: MediaFileItem[];
   collections?: CollectionSummary[];
   user_reaction?: MovieReactionKey | (null | null);

@@ -2303,8 +2303,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CrewMember'
-        synced_at:
-          type: string
         tags:
           type: array
           items:
@@ -2315,18 +2313,6 @@ components:
           nullable: true
           description: ISO 639-1 original language code from TMDB
           example: "en"
-        keywords:
-          type: array
-          items:
-            type: string
-          nullable: true
-          description: TMDB keywords/tags associated with this movie
-          example: ["time travel", "heist", "dream"]
-        stream_url:
-          type: string
-          nullable: true
-          description: Direct stream URL for the primary media file of this movie
-          example: "/api/movies/27205/stream"
         media_files:
           type: array
           items:
@@ -2623,8 +2609,8 @@ components:
         - file_size
         - extension
         - match_status
-        - video_codec
-        - audio_codec
+        - video_tracks
+        - audio_tracks
       properties:
         id:
           type: integer
@@ -2650,14 +2636,6 @@ components:
         match_status:
           type: string
           enum: [matched, unmatched, ignored, pending]
-        video_codec:
-          type: array
-          items:
-            $ref: '#/components/schemas/VideoTrackInfo'
-        audio_codec:
-          type: array
-          items:
-            $ref: '#/components/schemas/AudioTrackInfo'
         video_tracks:
           type: array
           items:
@@ -2670,19 +2648,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SubtitleTrackInfo'
-        subtitles:
-          type: array
-          items:
-            $ref: '#/components/schemas/SubtitleTrackInfo'
         chapters:
           type: array
           items:
             $ref: '#/components/schemas/ChapterInfo'
-        stream_url:
-          type: string
-          nullable: true
-          description: Direct stream URL for this media file
-          example: "/api/media/1/stream"
         resolution:
           type: string
           nullable: true
@@ -3313,16 +3282,6 @@ components:
           type: integer
           nullable: true
           description: Target audio channel count when audio is transcoded (e.g. 6 for 5.1, 2 for 2.0)
-        credits_start_seconds:
-          type: number
-          format: float
-          nullable: true
-          description: Detected start timestamp of end credits in seconds
-        credits_end_seconds:
-          type: number
-          format: float
-          nullable: true
-          description: Detected end timestamp of end credits in seconds
         segments:
           type: array
           description: Skip timestamps (intro, credits, recap, preview) for movies and TV episodes

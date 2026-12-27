@@ -478,7 +478,7 @@ export function PlayerControlsOverlay({
                         open={audioDialogOpen}
                         onOpenChange={setAudioDialogOpen}
                         containerRef={containerRef}
-                        audioTracks={activeMediaFile?.audio_codec}
+                        audioTracks={activeMediaFile?.audio_tracks}
                         selectedAudioTrackId={selectedAudioTrackId}
                         onSelect={onSelectAudio}
                       />

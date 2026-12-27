@@ -487,7 +487,6 @@ func (s *Server) GetMovieById(c *gin.Context, id int) {
 			}
 			s.attachMediaFileLabels(c.Request.Context(), items)
 			movie.MediaFiles = &items
-			movie.StreamUrl = ptr(fmt.Sprintf("/api/movies/%d/stream", id))
 		}
 		tags := mediainfo.DeriveDisplayTags(mfs)
 		movie.Tags = &tags
@@ -744,7 +743,6 @@ func (s *Server) SyncMovieById(c *gin.Context, id int) {
 		}
 		s.attachMediaFileLabels(c.Request.Context(), items)
 		movie.MediaFiles = &items
-		movie.StreamUrl = ptr(fmt.Sprintf("/api/movies/%d/stream", id))
 	}
 	tags := mediainfo.DeriveDisplayTags(mfs)
 	movie.Tags = &tags
@@ -1031,16 +1029,16 @@ func (s *Server) SyncMovie(ctx context.Context, id int) error {
 		VoteAverage:      ptr(float32(fetched.Detail.VoteAverage)),
 		VoteCount:        ptr(fetched.Detail.VoteCount),
 		Genres:           genres,
-		Keywords:         &keywords,
 		Images:           movieImages,
 		Cast:             cast,
 		Crew:             crew,
-		SyncedAt:         ptr(time.Now().UTC().Format(time.RFC3339)),
 	}
 
 	var rawMap map[string]interface{}
 	bytes, _ := json.Marshal(movie)
 	_ = json.Unmarshal(bytes, &rawMap)
+	rawMap["keywords"] = keywords
+	rawMap["synced_at"] = time.Now().UTC().Format(time.RFC3339)
 	rawMap["credits"] = map[string]interface{}{
 		"cast": cast,
 		"crew": crew,

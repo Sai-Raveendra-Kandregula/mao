@@ -36,12 +36,12 @@ describe('ChaptersSection', () => {
     expect(screen.getByText('00:30:00')).toBeInTheDocument()
 
     fireEvent.click(screen.getByText(/Climax/))
+    expect(sessionStorage.getItem('PLAY_MEDIA_ID')).toBe('5')
+    expect(sessionStorage.getItem('PLAY_START_AT')).toBe('1800')
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/play',
       search: {
         title_id: 10,
-        mediaId: 5,
-        start_at: 1800,
       },
     })
   })

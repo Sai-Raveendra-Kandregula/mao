@@ -201,10 +201,10 @@ function MediaFileMetadataCard({
         })
     }
 
-    const audioTracks = mf.audio_tracks ?? mf.audio_codec ?? []
-    const subtitleTracks = mf.subtitle_tracks ?? mf.subtitles ?? []
+    const audioTracks = mf.audio_tracks ?? []
+    const subtitleTracks = mf.subtitle_tracks ?? []
     const chapters = mf.chapters ?? []
-    const primaryVideoCodec = mf.video_tracks?.[0]?.codec ?? mf.video_codec?.[0]?.codec
+    const primaryVideoCodec = mf.video_tracks?.[0]?.codec
     const primaryAudioCodec = audioTracks[0]?.codec
 
     return (

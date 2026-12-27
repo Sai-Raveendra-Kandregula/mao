@@ -158,8 +158,8 @@ describe('TV Shows UI', () => {
       file_size: 1024,
       extension: 'mkv',
       match_status: 'unmatched',
-      video_codec: [],
-      audio_codec: [],
+      video_tracks: [],
+      audio_tracks: [],
     }
 
     render(
@@ -199,8 +199,8 @@ describe('TV Shows UI', () => {
       file_size: 1024,
       extension: 'mkv',
       match_status: 'unmatched',
-      video_codec: [],
-      audio_codec: [],
+      video_tracks: [],
+      audio_tracks: [],
     }
 
     render(

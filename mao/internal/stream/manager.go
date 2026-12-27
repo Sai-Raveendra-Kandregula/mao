@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -50,16 +51,25 @@ type Session struct {
 
 type ProgressCallback func(ctx context.Context, profileID, movieID, mediaFileID int, audioTrackID, subTrackID *int, positionSeconds, durationSeconds int)
 
+// DefaultReadyTimeout is how long GetOrCreateSession waits for FFmpeg to
+// emit the initial playlist and first media segment before aborting.
+const DefaultReadyTimeout = 30 * time.Second
+
+// ErrSessionTimeout is returned when FFmpeg does not produce initial HLS
+// segments within the session startup timeout.
+var ErrSessionTimeout = errors.New("timed out waiting for HLS stream generation")
+
 // Manager manages active HLS streaming sessions and subtitle extractions.
 type Manager struct {
-	sessions    map[string]*Session
-	mu          sync.Mutex
-	baseDir     string
-	vttDir      string
-	vttMu       sync.Mutex
-	vttLocks    map[string]*sync.Mutex
-	vttInflight map[string]bool
-	progressCb  ProgressCallback
+	sessions     map[string]*Session
+	mu           sync.Mutex
+	baseDir      string
+	vttDir       string
+	vttMu        sync.Mutex
+	vttLocks     map[string]*sync.Mutex
+	vttInflight  map[string]bool
+	progressCb   ProgressCallback
+	readyTimeout time.Duration
 }
 
 func (m *Manager) SetProgressCallback(cb ProgressCallback) {
@@ -76,11 +86,12 @@ func NewManager() *Manager {
 	_ = os.MkdirAll(vttDir, 0755)
 
 	m := &Manager{
-		sessions:    make(map[string]*Session),
-		baseDir:     baseDir,
-		vttDir:      vttDir,
-		vttLocks:    make(map[string]*sync.Mutex),
-		vttInflight: make(map[string]bool),
+		sessions:     make(map[string]*Session),
+		baseDir:      baseDir,
+		vttDir:       vttDir,
+		vttLocks:     make(map[string]*sync.Mutex),
+		vttInflight:  make(map[string]bool),
+		readyTimeout: DefaultReadyTimeout,
 	}
 
 	go m.cleanupLoop()
@@ -195,7 +206,11 @@ func (m *Manager) GetOrCreateSession(
 	// Launch FFmpeg
 	go m.startFfmpeg(ctx, session)
 
-	// Wait up to 15 seconds for initial HLS artifacts to be generated
+	// Wait for initial HLS artifacts to be generated
+	readyTimeout := m.readyTimeout
+	if readyTimeout <= 0 {
+		readyTimeout = DefaultReadyTimeout
+	}
 	select {
 	case <-session.Ready:
 		if session.Err != nil {
@@ -203,14 +218,15 @@ func (m *Manager) GetOrCreateSession(
 		}
 		<-probeDone
 		return session, nil
-	case <-time.After(15 * time.Second):
+	case <-time.After(readyTimeout):
 		// Check if initial segment exists despite timeout
 		fmp4 := plan.UseFMP4 || isMKV(filePath)
-		checkPath := filepath.Join(sessionDir, "segment_0000.ts")
+		m3u8OK := fileExists(filepath.Join(sessionDir, "stream.m3u8"))
+		readyOK := m3u8OK && fileExists(filepath.Join(sessionDir, "segment_0000.ts"))
 		if fmp4 {
-			checkPath = filepath.Join(sessionDir, "init.mp4")
+			readyOK = m3u8OK && fileExists(filepath.Join(sessionDir, "init.mp4")) && fileExists(filepath.Join(sessionDir, "segment_0000.m4s"))
 		}
-		if fileExists(checkPath) && fileExists(filepath.Join(sessionDir, "stream.m3u8")) {
+		if readyOK {
 			<-probeDone
 			return session, nil
 		}
@@ -221,7 +237,7 @@ func (m *Manager) GetOrCreateSession(
 		}
 		m.mu.Unlock()
 		_ = os.RemoveAll(sessionDir)
-		return nil, fmt.Errorf("timed out waiting for HLS stream generation")
+		return nil, ErrSessionTimeout
 	}
 }
 
@@ -365,7 +381,7 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 			seg0Path = filepath.Join(s.Dir, "segment_0000.m4s")
 		}
 
-		for i := 0; i < 150; i++ {
+		for {
 			ready := fileExists(m3u8Path) && fileExists(seg0Path) && (!fmp4 || fileExists(initPath))
 			if ready {
 				fi2, err2 := os.Stat(m3u8Path)
@@ -386,6 +402,8 @@ func (m *Manager) startFfmpeg(ctx context.Context, s *Session) {
 			}
 			select {
 			case <-ctx.Done():
+				return
+			case <-s.Ready:
 				return
 			case <-time.After(100 * time.Millisecond):
 			}

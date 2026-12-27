@@ -20,7 +20,6 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 
 	videoTracks, audioTracks, subtitleTracks := extractTracksFromMediaFile(mf)
 	chapters := extractChaptersFromMediaFile(mf)
-	streamURL := fmt.Sprintf("/api/media/%d/stream", mf.ID)
 	fileTags := mediainfo.DeriveVideoTags(mf)
 
 	return MediaFileItem{
@@ -34,14 +33,10 @@ func toMediaFileItem(mf db.MediaFile) MediaFileItem {
 		ParsedYear:      mf.ParsedYear,
 		MovieId:         mf.MovieID,
 		MatchStatus:     MediaFileItemMatchStatus(mf.MatchStatus),
-		VideoCodec:      videoTracks,
-		VideoTracks:     &videoTracks,
-		AudioCodec:      audioTracks,
-		AudioTracks:     &audioTracks,
+		VideoTracks:     videoTracks,
+		AudioTracks:     audioTracks,
 		SubtitleTracks:  &subtitleTracks,
-		Subtitles:       &subtitleTracks,
 		Chapters:        &chapters,
-		StreamUrl:       &streamURL,
 		Resolution:      ptrOrNil(mf.Resolution),
 		ResolutionLabel: ptrOrNil(mf.ResolutionLabel),
 		HdrFormat:       ptrOrNil(mf.HDRFormat),
