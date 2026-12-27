@@ -4,6 +4,8 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { AnimatePresence, motion } from 'motion/react'
 import { markMovieItemClick } from '#components/mao/movie-item'
+import { onMaoEvent } from '#lib/events'
+import { useIsWebOS } from '#lib/platform'
 import { getSavedHomeScroll, saveCurrentHomeScroll } from '#lib/scroll-memory'
 import { SpatialFocusGroupContext, setFocus } from '#lib/spatial-navigation'
 import { getCachedImageUrl, preloadImages } from '#lib/image-cache'
@@ -119,25 +121,47 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
         }
     }, [movies])
 
+    const isTV = useIsWebOS()
+
     // Fade & hide fixed backdrop on scroll without React re-renders
     useEffect(() => {
         const el = backdropWrapRef.current
         if (!el) return
+
+        const applyScrollState = (scrollTop: number) => {
+            const wrap = backdropWrapRef.current
+            if (!wrap) return
+            const fadeDist = Math.max(1, window.innerHeight * 0.55)
+            const opacity = Math.max(0, Math.min(1, 1 - scrollTop / fadeDist))
+            wrap.style.opacity = opacity <= 0.01 ? '0' : String(opacity)
+            wrap.style.visibility = opacity <= 0.01 ? 'hidden' : 'visible'
+            if (isTV) {
+                wrap.style.transition =
+                    'transform 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94)'
+                wrap.style.transform = `translate3d(0, ${scrollTop}px, 0)`
+            }
+        }
+
+        if (isTV) {
+            const tvScroller =
+                (el.closest('[data-mao-scroll="true"]') as HTMLElement | null) ??
+                (document.querySelector('[data-mao-scroll="true"]') as HTMLElement | null)
+            applyScrollState(Number(tvScroller?.dataset.scrollOffset ?? 0))
+            return onMaoEvent('mao:root-scroll', (e) => {
+                applyScrollState(e.detail.scrollTop)
+            })
+        }
+
         const scroller =
-            el.closest('[data-slot="scroll-area-viewport"]') as HTMLElement | null ??
+            (el.closest('[data-slot="scroll-area-viewport"]') as HTMLElement | null) ??
             (document.querySelector('[data-slot="scroll-area-viewport"]') as HTMLElement | null)
         const target: EventTarget = scroller ?? window
 
         let rafId = 0
         const update = () => {
             rafId = 0
-            const wrap = backdropWrapRef.current
-            if (!wrap) return
             const scrollTop = scroller ? scroller.scrollTop : window.scrollY
-            const fadeDist = Math.max(1, window.innerHeight * 0.55)
-            const opacity = Math.max(0, Math.min(1, 1 - scrollTop / fadeDist))
-            wrap.style.opacity = opacity <= 0.01 ? '0' : String(opacity)
-            wrap.style.visibility = opacity <= 0.01 ? 'hidden' : 'visible'
+            applyScrollState(scrollTop)
         }
         const onScroll = () => {
             if (!rafId) rafId = requestAnimationFrame(update)
@@ -149,7 +173,7 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
             target.removeEventListener('scroll', onScroll)
             if (rafId) cancelAnimationFrame(rafId)
         }
-    }, [hasActiveMovie])
+    }, [hasActiveMovie, isTV])
 
     if (!activeMovie) {
         return null

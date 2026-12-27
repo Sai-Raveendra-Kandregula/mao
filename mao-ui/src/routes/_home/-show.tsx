@@ -637,6 +637,7 @@ export function ShowPreview({
       className="box-border bg-popover p-0 transition-[padding] duration-300 ease-out"
     >
       <MaoScrollArea
+        id="show-preview-scroll"
         viewportRef={scrollContainerRef}
         className="mx-auto h-full w-full max-w-full bg-popover text-foreground"
         contentClassName="min-h-full"

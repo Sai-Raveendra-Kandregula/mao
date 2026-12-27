@@ -84,4 +84,47 @@ describe('MaoScrollArea', () => {
     tvBtn.click()
     vi.restoreAllMocks()
   })
+
+  it('guards mao:root-scroll behind rootScroller and tracks/restores data-scroll-offset on TV', () => {
+    vi.mocked(useIsWebOS).mockReturnValue(true)
+    const rootScrollEvents: number[] = []
+    const onRootScroll = (e: Event) => {
+      rootScrollEvents.push((e as CustomEvent<{ scrollTop: number }>).detail.scrollTop)
+    }
+    window.addEventListener('mao:root-scroll', onRootScroll)
+
+    const { rerender } = render(
+      <MaoScrollArea id="tv-nested" rootScroller={false}>
+        <ScrollProbe />
+      </MaoScrollArea>
+    )
+    const nestedRoot = document.getElementById('tv-nested')!
+    const nestedContent = nestedRoot.firstElementChild as HTMLElement
+    Object.defineProperty(nestedRoot, 'clientHeight', { value: 600, configurable: true })
+    Object.defineProperty(nestedContent, 'scrollHeight', { value: 1400, configurable: true })
+
+    screen.getByText('By').click()
+    expect(nestedRoot.dataset.scrollOffset).toBe('120')
+    expect(rootScrollEvents).toEqual([])
+
+    nestedRoot.dispatchEvent(new CustomEvent('mao:scroll-restore', { detail: { top: 240 } }))
+    expect(nestedRoot.dataset.scrollOffset).toBe('240')
+    expect(nestedContent.style.transition).toBe('none')
+    expect(nestedContent.style.transform).toBe('translate3d(0, -240px, 0)')
+
+    rerender(
+      <MaoScrollArea id="tv-root" rootScroller={true}>
+        <ScrollProbe />
+      </MaoScrollArea>
+    )
+    const tvRoot = document.getElementById('tv-root')!
+    const tvContent = tvRoot.firstElementChild as HTMLElement
+    Object.defineProperty(tvRoot, 'clientHeight', { value: 600, configurable: true })
+    Object.defineProperty(tvContent, 'scrollHeight', { value: 1400, configurable: true })
+
+    screen.getByText('By').click()
+    expect(rootScrollEvents.length).toBeGreaterThan(0)
+
+    window.removeEventListener('mao:root-scroll', onRootScroll)
+  })
 })

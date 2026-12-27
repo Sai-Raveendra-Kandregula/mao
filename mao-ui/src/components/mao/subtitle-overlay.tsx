@@ -51,6 +51,12 @@ function SubtitleOverlayBase({
   const enabled = Boolean(mediaFileId && subtitleTrackId && subtitleTrackId > 0)
   const startParam = !isDirectStream && actualStreamStartTime > 0 ? Math.floor(actualStreamStartTime) : 0
 
+  // Clear streamed cues immediately when track or HLS seek offset changes to avoid flashing stale cues
+  useEffect(() => {
+    setStreamedCues(null)
+    lastCueKeyRef.current = ''
+  }, [mediaFileId, subtitleTrackId, startParam])
+
   const { data: queryCues = [] } = useQuery({
     queryKey: ['subtitle-vtt', mediaFileId, subtitleTrackId, startParam],
     queryFn: async ({ signal }) => {

@@ -315,4 +315,61 @@ describe('focus-memory', () => {
 
     scroller.remove()
   })
+
+  it('saves data-scroll-offset and restores TV MaoScrollArea via mao:scroll-restore', () => {
+    const tvScroller = document.createElement('div')
+    tvScroller.id = 'tv-route-scroll'
+    tvScroller.setAttribute('data-mao-scroll', 'true')
+    tvScroller.dataset.scrollOffset = '540'
+    Object.defineProperty(tvScroller, 'scrollTop', { value: 0, writable: true, configurable: true })
+
+    const btn = document.createElement('button')
+    btn.setAttribute('data-focus-key', 'SHOW_EP_12')
+    tvScroller.appendChild(btn)
+    document.body.appendChild(tvScroller)
+
+    clearRouteFocus('/show-7')
+
+    const { unmount } = renderHook(() =>
+      useRouteFocusMemory({
+        routeKey: '/show-7',
+        scrollContainerId: 'tv-route-scroll',
+        ready: true,
+      })
+    )
+
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    unmount()
+
+    expect(getRouteFocusState('/show-7')).toEqual({
+      focusKey: 'SHOW_EP_12',
+      scrollTop: 540,
+    })
+
+    // Simulate remount where TV scroller starts at 0
+    tvScroller.dataset.scrollOffset = '0'
+    const restoredTops: number[] = []
+    tvScroller.addEventListener('mao:scroll-restore', (e) => {
+      const top = (e as CustomEvent<{ top: number }>).detail.top
+      restoredTops.push(top)
+      tvScroller.dataset.scrollOffset = String(top)
+    })
+
+    renderHook(() =>
+      useRouteFocusMemory({
+        routeKey: '/show-7',
+        scrollContainerId: 'tv-route-scroll',
+        ready: true,
+      })
+    )
+
+    act(() => {
+      vi.advanceTimersByTime(60)
+    })
+
+    expect(restoredTops).toEqual([540])
+    expect(setFocusMock).toHaveBeenCalledWith('SHOW_EP_12')
+
+    tvScroller.remove()
+  })
 })

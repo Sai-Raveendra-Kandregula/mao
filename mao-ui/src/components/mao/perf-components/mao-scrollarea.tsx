@@ -1,5 +1,5 @@
 import { ScrollArea } from "#components/ui/scroll-area";
-import { dispatchMaoEvent } from "#lib/events";
+import { dispatchMaoEvent, onMaoEvent } from "#lib/events";
 import { useIsWebOS } from "#lib/platform";
 import { cn } from "cn";
 import {
@@ -49,6 +49,44 @@ function getOffsetTopRelativeTo(el: HTMLElement, ancestor: HTMLElement): number 
     return top;
 }
 
+function computeTargetScrollOffset({
+    elTop,
+    elHeight,
+    viewportHeight,
+    currentOffset,
+    block,
+    padTop,
+    padBottom,
+    maxScroll,
+}: {
+    elTop: number;
+    elHeight: number;
+    viewportHeight: number;
+    currentOffset: number;
+    block: "start" | "center" | "end" | "nearest";
+    padTop: number;
+    padBottom: number;
+    maxScroll: number;
+}): number {
+    let targetOffset = currentOffset;
+    if (block === "center") {
+        targetOffset = elTop - (viewportHeight - elHeight) / 2;
+    } else if (block === "start") {
+        targetOffset = elTop - padTop;
+    } else if (block === "end") {
+        targetOffset = elTop + elHeight - (viewportHeight - padBottom);
+    } else {
+        const visibleTop = targetOffset + padTop;
+        const visibleBottom = targetOffset + viewportHeight - padBottom;
+        if (elTop < visibleTop) {
+            targetOffset = elTop - padTop;
+        } else if (elTop + elHeight > visibleBottom) {
+            targetOffset = elTop + elHeight - (viewportHeight - padBottom);
+        }
+    }
+    return Math.max(0, Math.min(targetOffset, maxScroll));
+}
+
 export function MaoScrollArea({
     id,
     viewportRef: externalViewportRef,
@@ -62,7 +100,6 @@ export function MaoScrollArea({
     const viewportRef = externalViewportRef ?? internalViewportRef;
     const contentRef = useRef<HTMLDivElement>(null);
     const currentOffsetRef = useRef(0);
-    const activeElementRef = useRef<HTMLElement | null>(null);
     const metricsRef = useRef({
         viewportHeight: 0,
         maxScroll: 0,
@@ -93,8 +130,11 @@ export function MaoScrollArea({
         const { maxScroll } = metricsRef.current;
         const clamped = Math.max(0, Math.min(nextOffset, maxScroll));
 
-        if (Math.abs(clamped - currentOffsetRef.current) < 1 && !instant) return;
+        if (Math.abs(clamped - currentOffsetRef.current) < 2 && !instant) return;
         currentOffsetRef.current = clamped;
+        if (viewportRef.current) {
+            viewportRef.current.dataset.scrollOffset = String(Math.round(clamped));
+        }
 
         const targetTransition = instant
             ? "none"
@@ -109,9 +149,11 @@ export function MaoScrollArea({
         }
         content.style.transform = `translate3d(0, ${-clamped}px, 0)`;
 
-        dispatchMaoEvent("mao:root-scroll", {
-            scrollTop: clamped
-        })
+        if (rootScroller) {
+            dispatchMaoEvent("mao:root-scroll", {
+                scrollTop: clamped
+            })
+        }
     }, [rootScroller]);
 
     const getDesktopScroller = useCallback(() => {
@@ -136,34 +178,34 @@ export function MaoScrollArea({
 
             const block = options?.block ?? "center";
             const instant = options?.instant ?? false;
-            activeElementRef.current = el;
 
             if (!isTV) {
                 const scroller = getDesktopScroller();
                 if (!scroller) return;
+
+                const styles = getComputedStyle(scroller);
+                const padTop =
+                    parseFloat(styles.scrollPaddingTop) || parseFloat(styles.paddingTop) || 0;
+                const padBottom =
+                    parseFloat(styles.scrollPaddingBottom) || parseFloat(styles.paddingBottom) || 0;
 
                 const scrollerRect = scroller.getBoundingClientRect();
                 const elRect = el.getBoundingClientRect();
                 const elTop = elRect.top - scrollerRect.top + scroller.scrollTop;
                 const elHeight = elRect.height;
                 const viewportH = scroller.clientHeight;
+                const maxScroll = Math.max(0, scroller.scrollHeight - viewportH);
 
-                let targetTop = scroller.scrollTop;
-                if (block === "start") {
-                    targetTop = elTop;
-                } else if (block === "center") {
-                    targetTop = elTop - (viewportH - elHeight) / 2;
-                } else if (block === "end") {
-                    targetTop = elTop + elHeight - viewportH;
-                } else {
-                    if (elTop < scroller.scrollTop) {
-                        targetTop = elTop;
-                    } else if (elTop + elHeight > scroller.scrollTop + viewportH) {
-                        targetTop = elTop + elHeight - viewportH;
-                    }
-                }
-
-                const nextTop = Math.max(0, targetTop);
+                const nextTop = computeTargetScrollOffset({
+                    elTop,
+                    elHeight,
+                    viewportHeight: viewportH,
+                    currentOffset: scroller.scrollTop,
+                    block,
+                    padTop,
+                    padBottom,
+                    maxScroll: maxScroll > 0 ? maxScroll : Math.max(elTop + elHeight, scroller.scrollTop),
+                });
                 if (Math.abs(nextTop - scroller.scrollTop) < 2) return;
                 scroller.scrollTo({
                     top: nextTop,
@@ -184,33 +226,22 @@ export function MaoScrollArea({
                 measure();
             }
 
-            const { viewportHeight, padTop, padBottom } = metricsRef.current;
+            const { viewportHeight, maxScroll, padTop, padBottom } = metricsRef.current;
             if (viewportHeight <= 0) return;
 
-            // const contentRect = content.getBoundingClientRect();
-            // const elRect = el.getBoundingClientRect();
-            // const elTop = elRect.top - contentRect.top;
-            // const elHeight = elRect.height;
             const elTop = getOffsetTopRelativeTo(el, content);
             const elHeight = el.offsetHeight;
 
-            let targetOffset = currentOffsetRef.current;
-
-            if (block === "center") {
-                targetOffset = elTop - (viewportHeight - elHeight) / 2;
-            } else if (block === "start") {
-                targetOffset = elTop - padTop;
-            } else if (block === "end") {
-                targetOffset = elTop + elHeight - (viewportHeight - padBottom);
-            } else {
-                const visibleTop = targetOffset + padTop;
-                const visibleBottom = targetOffset + viewportHeight - padBottom;
-                if (elTop < visibleTop) {
-                    targetOffset = elTop - padTop;
-                } else if (elTop + elHeight > visibleBottom) {
-                    targetOffset = elTop + elHeight - (viewportHeight - padBottom);
-                }
-            }
+            const targetOffset = computeTargetScrollOffset({
+                elTop,
+                elHeight,
+                viewportHeight,
+                currentOffset: currentOffsetRef.current,
+                block,
+                padTop,
+                padBottom,
+                maxScroll,
+            });
 
             applyTvOffset(targetOffset, instant);
         },
@@ -219,7 +250,6 @@ export function MaoScrollArea({
 
     const scrollToTop = useCallback(
         (instant = false) => {
-            activeElementRef.current = null;
             if (!isTV) {
                 getDesktopScroller()?.scrollTo({
                     top: 0,
@@ -252,11 +282,32 @@ export function MaoScrollArea({
     useEffect(() => {
         if (!isTV) return;
         const content = contentRef.current;
+        if (viewportRef.current && viewportRef.current.dataset.scrollOffset === undefined) {
+            viewportRef.current.dataset.scrollOffset = "0";
+        }
         if (!content) return;
 
         content.style.transition = "transform 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94)";
         content.style.transform = "translate3d(0, 0, 0)";
     }, [isTV]);
+
+    // Restore TV transform scroll offset immediately when focus-memory restores a route
+    useEffect(() => {
+        if (!isTV) return;
+        const viewport = viewportRef.current;
+        if (!viewport) return;
+
+        const handleRestore = (e: CustomEvent<{ top: number }>) => {
+            const top = e.detail?.top;
+            if (typeof top !== "number" || !Number.isFinite(top)) return;
+            if (metricsRef.current.viewportHeight === 0 || metricsRef.current.maxScroll === 0) {
+                measure();
+            }
+            applyTvOffset(top, true);
+        };
+
+        return onMaoEvent("mao:scroll-restore", handleRestore, undefined, viewport);
+    }, [isTV, measure, applyTvOffset]);
 
     useEffect(() => {
         if (!isTV) return;

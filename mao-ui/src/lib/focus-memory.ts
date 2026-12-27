@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { dispatchMaoEvent } from '#lib/events'
 import { SpatialNavigation, doesFocusableExist, getCurrentFocusKey, setFocus } from '#lib/spatial-navigation'
 
 export interface SavedRouteFocus {
@@ -113,10 +114,15 @@ export function useRouteFocusMemory({
                         carouselOffsets[el.id] = offset
                     }
                 })
+                const savedScrollTop = scroller
+                    ? scroller.hasAttribute('data-mao-scroll')
+                        ? Number(scroller.dataset.scrollOffset ?? 0)
+                        : scroller.scrollTop
+                    : undefined
                 saveRouteFocus(
                     routeKey,
                     fk,
-                    scroller ? scroller.scrollTop : undefined,
+                    Number.isFinite(savedScrollTop) ? savedScrollTop : undefined,
                     Object.keys(carouselOffsets).length > 0 ? carouselOffsets : undefined
                 )
             }
@@ -147,8 +153,16 @@ export function useRouteFocusMemory({
                 rawScroller?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ??
                 rawScroller
 
-            if (saved?.scrollTop !== undefined && scroller && typeof scroller.scrollTo === 'function') {
-                scroller.scrollTo({ top: saved.scrollTop, behavior: 'instant' })
+            if (saved?.scrollTop !== undefined && scroller) {
+                if (scroller.hasAttribute('data-mao-scroll')) {
+                    const targetTop = Math.round(saved.scrollTop)
+                    const currentTop = Math.round(Number(scroller.dataset.scrollOffset ?? 0))
+                    if (currentTop !== targetTop) {
+                        dispatchMaoEvent('mao:scroll-restore', { top: targetTop }, undefined, scroller)
+                    }
+                } else if (typeof scroller.scrollTo === 'function') {
+                    scroller.scrollTo({ top: saved.scrollTop, behavior: 'instant' })
+                }
             }
 
             if (saved?.carouselOffsets) {
@@ -161,9 +175,7 @@ export function useRouteFocusMemory({
                     if (!el) continue
                     const current = Math.round(Number(el.dataset.carouselOffset ?? 0))
                     if (current !== targetOffset) {
-                        el.dispatchEvent(
-                            new CustomEvent('mao:carousel-restore', { detail: { offset: targetOffset } })
-                        )
+                        dispatchMaoEvent('mao:carousel-restore', { offset: targetOffset }, undefined, el)
                     }
                 }
             }

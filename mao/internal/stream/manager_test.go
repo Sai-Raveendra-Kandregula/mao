@@ -186,3 +186,15 @@ func TestStreamManagerServeSessionAndVTT(t *testing.T) {
 		t.Fatalf("expected WEBVTT output without cache, got %q", buf.String())
 	}
 }
+
+func TestParseKeyframePTSOutput(t *testing.T) {
+	if got := parseKeyframePTSOutput("N/A\n1180.500,\n1196.250,\n1204.000\n", 1200.0); got != 1196.25 {
+		t.Fatalf("expected 1196.25, got %v", got)
+	}
+	if got := parseKeyframePTSOutput("N/A\n1205.0\n", 1200.0); got != -1 {
+		t.Fatalf("expected -1 when no keyframe <= startSeconds, got %v", got)
+	}
+	if got := parseKeyframePTSOutput("", 1200.0); got != -1 {
+		t.Fatalf("expected -1 for empty output, got %v", got)
+	}
+}

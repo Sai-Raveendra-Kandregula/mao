@@ -1,4 +1,5 @@
 import { FocusContext, useFocusable } from "#lib/spatial-navigation";
+import { onMaoEvent } from "#lib/events";
 import { useIsWebOS } from "#lib/platform";
 import { useMaoScrollArea } from "./mao-scrollarea";
 import { cn } from "cn";
@@ -379,8 +380,8 @@ export function MaoCarousel({
         const win = windowRef.current;
         if (!win) return;
 
-        const handleRestore = (e: Event) => {
-            const offset = (e as CustomEvent<{ offset?: number }>).detail?.offset;
+        const handleRestore = (e: CustomEvent<{ offset: number }>) => {
+            const offset = e.detail?.offset;
             if (typeof offset !== "number" || !Number.isFinite(offset)) return;
             if (metricsRef.current.windowWidth === 0 || metricsRef.current.maxScroll === 0) {
                 measureContainer();
@@ -388,8 +389,7 @@ export function MaoCarousel({
             applyOffset(offset, true);
         };
 
-        win.addEventListener("mao:carousel-restore", handleRestore);
-        return () => win.removeEventListener("mao:carousel-restore", handleRestore);
+        return onMaoEvent("mao:carousel-restore", handleRestore, undefined, win);
     }, [applyOffset, measureContainer, windowRef]);
 
     const virtualItems = virtualizer.getVirtualItems();

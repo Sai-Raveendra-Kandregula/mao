@@ -181,7 +181,7 @@ func (m *Manager) GetOrCreateSession(
 	if startSeconds > 0 {
 		go func() {
 			defer close(probeDone)
-			probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
+			probeCtx, probeCancel := context.WithTimeout(ctx, 4*time.Second)
 			defer probeCancel()
 			actual := probeActualStartSeconds(probeCtx, filePath, startSeconds)
 			session.mu.Lock()
@@ -583,11 +583,25 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 	http.ServeFile(c.Writer, c.Request, targetPath)
 }
 
-func probeActualStartSeconds(ctx context.Context, filePath string, startSeconds float64) float64 {
-	if startSeconds <= 0 {
-		return 0
+func parseKeyframePTSOutput(out string, startSeconds float64) float64 {
+	best := -1.0
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, ","))
+		if line == "" || line == "N/A" {
+			continue
+		}
+		pts, err := strconv.ParseFloat(line, 64)
+		if err != nil {
+			continue
+		}
+		if pts <= startSeconds && pts > best {
+			best = pts
+		}
 	}
-	windowStart := startSeconds - 15
+	return best
+}
+
+func probeKeyframePTSWindow(ctx context.Context, filePath string, windowStart, startSeconds float64) float64 {
 	if windowStart < 0 {
 		windowStart = 0
 	}
@@ -603,24 +617,23 @@ func probeActualStartSeconds(ctx context.Context, filePath string, startSeconds 
 	)
 	out, err := cmd.Output()
 	if err != nil {
-		return startSeconds
+		return -1
 	}
-	best := -1.0
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		line = strings.TrimSpace(strings.TrimSuffix(line, ","))
-		if line == "" || line == "N/A" {
-			continue
-		}
-		pts, err := strconv.ParseFloat(line, 64)
-		if err != nil {
-			continue
-		}
-		if pts <= startSeconds && pts > best {
-			best = pts
-		}
+	return parseKeyframePTSOutput(string(out), startSeconds)
+}
+
+func probeActualStartSeconds(ctx context.Context, filePath string, startSeconds float64) float64 {
+	if startSeconds <= 0 {
+		return 0
 	}
-	if best >= 0 {
+	if best := probeKeyframePTSWindow(ctx, filePath, startSeconds-15, startSeconds); best >= 0 {
 		return best
+	}
+	// Widen lookback for long-GOP HEVC/x265 encodes (>15s between keyframes)
+	if startSeconds > 15 {
+		if best := probeKeyframePTSWindow(ctx, filePath, startSeconds-60, startSeconds); best >= 0 {
+			return best
+		}
 	}
 	return startSeconds
 }

@@ -16,6 +16,7 @@ function RouteComponent() {
   const { id } = Route.useLoaderData()
   const { isRestored } = useRouteFocusMemory({
     routeKey: `/person-${id}`,
+    scrollContainerId: 'person-results-scroll',
   })
   return (
     <div className={`transition-opacity duration-200 ${isRestored ? 'opacity-100' : 'opacity-0'}`}>

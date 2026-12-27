@@ -2,6 +2,12 @@ export interface MaoEventMap {
   "mao:root-scroll" : {
     scrollTop : number
   };
+  "mao:scroll-restore": {
+    top: number;
+  };
+  "mao:carousel-restore": {
+    offset: number;
+  };
   "mao:close-dialog": undefined;
   "mao:player-back": undefined;
   "mao:request-exit": undefined;
@@ -21,23 +27,25 @@ type EventArgs<K extends keyof MaoEventMap> = undefined extends MaoEventMap[K] ?
 export function dispatchMaoEvent<K extends keyof MaoEventMap>(
   type: K,
   detail: EventArgs<K>,
-  eventArgs ?: Omit<CustomEventInit<EventArgs<K>>, "detail">
+  eventArgs?: Omit<CustomEventInit<EventArgs<K>>, "detail">,
+  target: EventTarget = window
 ) {
-    const event = new CustomEvent(type, { ...eventArgs, detail: detail, })
-  window.dispatchEvent(event);
-  return event
+  const event = new CustomEvent(type, { ...eventArgs, detail });
+  target.dispatchEvent(event);
+  return event;
 }
 
 export function onMaoEvent<K extends keyof MaoEventMap>(
   type: K,
   listener: (event: CustomEvent<MaoEventMap[K]>) => void,
-  options?: AddEventListenerOptions | boolean
+  options?: AddEventListenerOptions | boolean,
+  target: EventTarget = window
 ) {
   const handler: EventListener = (event) => {
     listener(event as CustomEvent<MaoEventMap[K]>);
   };
-  window.addEventListener(type, handler, options);
+  target.addEventListener(type, handler, options);
   return () => {
-    window.removeEventListener(type, handler, options);
+    target.removeEventListener(type, handler, options);
   };
 }

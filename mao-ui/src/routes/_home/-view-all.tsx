@@ -123,6 +123,7 @@ export function ViewAllPreview({ sort }: { sort?: keyof typeof SORT_TITLES }) {
             className="flex flex-col animate-in fade-in duration-200"
         >
             <MaoScrollArea
+                id="view-all-preview-scroll"
                 className={`min-h-0 flex-1 transition-opacity duration-200 ${isRestored ? 'opacity-100' : 'opacity-0'}`}
                 contentClassName="px-8 pt-28 pb-16 lg:px-16"
             >

@@ -56,9 +56,14 @@ export function saveCurrentHomeScroll(focusKey?: string | null) {
   const container =
     document.getElementById('home-scroll-container') ||
     document.querySelector('[data-slot="scroll-area-viewport"]') ||
+    document.querySelector('[data-mao-scroll="true"]') ||
     document.querySelector('main')?.parentElement
   if (container) {
-    setSavedHomeScroll(container.scrollTop, focusKey)
+    const scrollTop =
+      container instanceof HTMLElement && container.hasAttribute('data-mao-scroll')
+        ? Number(container.dataset.scrollOffset ?? 0)
+        : container.scrollTop
+    setSavedHomeScroll(Number.isFinite(scrollTop) ? scrollTop : 0, focusKey)
   } else if (focusKey !== undefined) {
     setSavedHomeScroll(0, focusKey)
   }
