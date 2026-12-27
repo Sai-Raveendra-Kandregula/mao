@@ -39,7 +39,7 @@ describe('FocusingButton', () => {
             Plain Hero
           </FocusingButton>
         </div>
-        <FocusingButton focusKey="PLAIN_BTN" onClick={onClick}>
+        <FocusingButton focusKey="PLAIN_BTN" blockScrollPosition="center" onClick={onClick}>
           Plain Btn
         </FocusingButton>
       </>

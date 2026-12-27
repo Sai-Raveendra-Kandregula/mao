@@ -60,18 +60,17 @@ vi.mock('#components/mao/title-grid', () => ({
 describe('PersonPreview', () => {
   it('returns null when person_id is 0 and renders person details + filmography when set', async () => {
     const qc = new QueryClient()
-    mockSearch = { person_id: 0 }
+    mockSearch = {}
     const { container, rerender } = render(
       <QueryClientProvider client={qc}>
-        <PersonPreview />
+        <PersonPreview id={0} />
       </QueryClientProvider>
     )
     expect(container.firstChild).toBeNull()
 
-    mockSearch = { person_id: 9 }
     rerender(
       <QueryClientProvider client={qc}>
-        <PersonPreview />
+        <PersonPreview id={9} />
       </QueryClientProvider>
     )
 
@@ -101,7 +100,7 @@ describe('PersonPreview', () => {
     mockPersonState = { isLoading: true, data: undefined }
     rerender(
       <QueryClientProvider client={qc}>
-        <PersonPreview />
+        <PersonPreview id={9} />
       </QueryClientProvider>
     )
     expect(screen.getAllByRole('button').length).toBeGreaterThan(0)

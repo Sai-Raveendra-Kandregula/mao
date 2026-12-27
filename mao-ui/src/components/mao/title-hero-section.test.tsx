@@ -47,8 +47,6 @@ describe('TitleHeroSection', () => {
   it('renders movie metadata, action buttons, watchlist toggle, and play/info/director actions', () => {
     navigateMock.mockReset()
     addWatchlistMutate.mockReset()
-    const onPlay = vi.fn()
-    const onRestart = vi.fn()
     const onInfo = vi.fn()
     const qc = new QueryClient()
 
@@ -75,8 +73,6 @@ describe('TitleHeroSection', () => {
             cast: [{ id: 1, name: 'Ryan Gosling', character: 'K', popularity: 90 }],
             crew: [{ id: 2, name: 'Denis Villeneuve', job: 'Director', popularity: 80 }],
           } as any}
-          onPlay={onPlay}
-          onRestart={onRestart}
           onInfo={onInfo}
         />
       </QueryClientProvider>
@@ -87,10 +83,21 @@ describe('TitleHeroSection', () => {
     expect(screen.getByText('Denis Villeneuve')).toBeInTheDocument()
 
     fireEvent.click(screen.getByText(/Continue Watching/i))
-    expect(onPlay).toHaveBeenCalledTimes(1)
+    expect(navigateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/play',
+        search: expect.objectContaining({ title_id: 42 }),
+      })
+    )
 
+    navigateMock.mockReset()
     fireEvent.click(screen.getByText(/Watch from Beginning/i))
-    expect(onRestart).toHaveBeenCalledTimes(1)
+    expect(navigateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/play',
+        search: expect.objectContaining({ title_id: 42 }),
+      })
+    )
 
     fireEvent.click(screen.getByLabelText(/Add to Watchlist/i))
     expect(addWatchlistMutate).toHaveBeenCalledWith({ path: { id: 42 } }, expect.any(Object))
@@ -134,7 +141,6 @@ describe('TitleHeroSection', () => {
             cast: [],
             crew: [],
           } as any}
-          onPlay={vi.fn()}
         />
       </QueryClientProvider>
     )

@@ -21,6 +21,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
       return r
     },
     useSearch: () => ({}),
+    useChildMatches: () => [],
   }
 })
 
@@ -64,7 +65,7 @@ vi.mock('#lib/spatial-navigation', () => ({
   getCurrentFocusKey: () => null,
 }))
 
-import { Route } from './index'
+import { HomePage } from './-home-page'
 
 describe('HomePage', () => {
   beforeEach(() => {
@@ -76,7 +77,6 @@ describe('HomePage', () => {
   })
 
   it('renders spotlight and curated sections after mount timer, and empty state when library is empty', () => {
-    const HomePage = (Route as any).options?.component || (Route as any).component
     expect(HomePage).toBeTypeOf('function')
     const qc = new QueryClient()
 
@@ -86,6 +86,12 @@ describe('HomePage', () => {
       </QueryClientProvider>
     )
 
+    act(() => {
+      vi.advanceTimersByTime(150)
+    })
+    act(() => {
+      vi.advanceTimersByTime(150)
+    })
     act(() => {
       vi.advanceTimersByTime(150)
     })

@@ -25,7 +25,8 @@ describe('GenresSection', () => {
 
     fireEvent.click(screen.getByText('Action'))
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '.',
+      to: '/genre-{$genre_name}',
+      params: { genre_name: 'Action' },
       search: expect.any(Function),
     })
   })

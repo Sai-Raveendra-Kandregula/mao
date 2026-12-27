@@ -160,10 +160,13 @@ export function MaoCarousel({
     const notifyOffset = useCallback(
         (clamped: number, maxScroll: number) => {
             currentOffsetRef.current = clamped;
+            if (windowRef.current) {
+                windowRef.current.dataset.carouselOffset = String(Math.round(clamped));
+            }
             offsetListenerRef.current?.(clamped, false);
             syncButtonState(clamped, maxScroll);
         },
-        [syncButtonState]
+        [syncButtonState, windowRef]
     );
 
     const applyOffset = useCallback(
@@ -367,6 +370,24 @@ export function MaoCarousel({
         win.addEventListener("wheel", handleWheel, { passive: false });
         return () => win.removeEventListener("wheel", handleWheel);
     }, [applyOffset, isTV, measureContainer, windowRef]);
+
+    // Restore horizontal offset immediately when focus-memory restores a route
+    useEffect(() => {
+        const win = windowRef.current;
+        if (!win) return;
+
+        const handleRestore = (e: Event) => {
+            const offset = (e as CustomEvent<{ offset?: number }>).detail?.offset;
+            if (typeof offset !== "number" || !Number.isFinite(offset)) return;
+            if (metricsRef.current.windowWidth === 0 || metricsRef.current.maxScroll === 0) {
+                measureContainer();
+            }
+            applyOffset(offset, true);
+        };
+
+        win.addEventListener("mao:carousel-restore", handleRestore);
+        return () => win.removeEventListener("mao:carousel-restore", handleRestore);
+    }, [applyOffset, measureContainer, windowRef]);
 
     const virtualItems = virtualizer.getVirtualItems();
     const totalSize = virtualizer.getTotalSize();

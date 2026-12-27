@@ -11,7 +11,6 @@ import { getCachedImageUrl, preloadImages } from "#lib/image-cache"
 import { MotionLink } from "#components/motion-components"
 import { FocusableCard } from "./focusable-div"
 import { formatDuration } from "../../utils/time"
-import { useFocusDrilldownContext } from "#components/focus-drill-down-context"
 
 let lastMovieClick: { id: number; from: string; time: number } | null = null
 
@@ -64,7 +63,6 @@ export const MovieItem = memo(function MovieItem({
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const itemFocusKey = `MOVIE_${from.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}_${movie.id}`
-    const focusDDCtx = useFocusDrilldownContext()
     const lastNavRef = useRef(0)
 
 
@@ -92,7 +90,6 @@ export const MovieItem = memo(function MovieItem({
             })
             return
         }
-        focusDDCtx?.setPreNavigationFocusKey(itemFocusKey)
         preloadImages([pUrlRaw, backdropUrl, logoUrl], { priority: 'high' })
         queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
         markMovieItemClick(movie.id, from)
@@ -100,7 +97,7 @@ export const MovieItem = memo(function MovieItem({
             onSelect(movie)
         }
         else {
-            navigate({ to: linkTo, search: (prev) => ({ ...prev, fromTrigger: from }) })
+            navigate({ to: "/title-{$id}", params: { id: `${movie.id}` }, search: (prev) => ({ ...prev, fromTrigger: from }) })
         }
     }
 

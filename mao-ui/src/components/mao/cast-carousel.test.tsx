@@ -46,10 +46,10 @@ describe('CastCarousel & CrewCarousel', () => {
     expect(screen.queryByText('Ignored Grip')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Denis Villeneuve'))
-    expect(navigateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        search: expect.any(Function),
-      })
-    )
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/person-{$id}',
+      params: { id: '2' },
+      search: { fromTrigger: 'person_2' },
+    })
   })
 })

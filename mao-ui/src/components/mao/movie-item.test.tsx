@@ -98,7 +98,8 @@ describe('MovieItem', () => {
 
     fireEvent.click(screen.getByAltText('Inception').closest('a')!)
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '.',
+      to: '/title-{$id}',
+      params: { id: '77' },
       search: expect.any(Function),
     })
     const searchFn = navigateMock.mock.calls[0][0].search
@@ -125,7 +126,6 @@ describe('MovieItem', () => {
         mediaId: 9,
         audio: 2,
         sub: 4,
-        from_start: false,
       },
     })
 

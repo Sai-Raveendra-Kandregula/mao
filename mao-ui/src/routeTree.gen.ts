@@ -13,24 +13,18 @@ import { Route as HomeRouteRouteImport } from './routes/_home/route'
 import { Route as PlayRouteImport } from './routes/play'
 import { Route as HomeIndexRouteImport } from './routes/_home/index'
 import { Route as HomeAllCollectionsRouteImport } from './routes/_home/all-collections'
-import { Route as HomeCollectionChar123col_idChar125RouteRouteImport } from './routes/_home/collection-{$col_id}/route'
-import { Route as HomeGenreChar123genre_nameChar125RouteRouteImport } from './routes/_home/genre-{$genre_name}/route'
+import { Route as HomeCollectionChar123col_idChar125RouteImport } from './routes/_home/collection-{$col_id}'
+import { Route as HomeGenreChar123genre_nameChar125RouteImport } from './routes/_home/genre-{$genre_name}'
 import { Route as HomePersonChar123idChar125RouteImport } from './routes/_home/person-{$id}'
-import { Route as HomeShowChar123show_idChar125RouteRouteImport } from './routes/_home/show-{$show_id}/route'
+import { Route as HomeShowChar123show_idChar125RouteImport } from './routes/_home/show-{$show_id}'
+import { Route as HomeTitleChar123idChar125RouteImport } from './routes/_home/title-{$id}'
 import { Route as HomeViewAllChar123sortChar125RouteImport } from './routes/_home/view-all-{$sort}'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthSetupRouteImport } from './routes/auth/setup'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles/index'
 import { Route as SearchIndexRouteImport } from './routes/search/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
-import { Route as HomeAllCollectionsCollectionChar123idChar125RouteImport } from './routes/_home/all-collections/collection-{$id}'
-import { Route as HomeGenreChar123genre_nameChar125IndexRouteImport } from './routes/_home/genre-{$genre_name}/index'
 import { Route as HomeProfileIndexRouteImport } from './routes/_home/profile/index'
-import { Route as HomeShowChar123show_idChar125IndexRouteImport } from './routes/_home/show-{$show_id}/index'
-import { Route as HomeTitleChar123idChar125IndexRouteImport } from './routes/_home/title-{$id}/index'
-import { Route as HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/collection-{$col_id}/title-{$id}/index'
-import { Route as HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/genre-{$genre_name}/title-{$id}/index'
-import { Route as HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRouteImport } from './routes/_home/all-collections/collection-{$id}/title-{$id}/index'
 
 const HomeRouteRoute = HomeRouteRouteImport.update({
   id: '/_home',
@@ -51,14 +45,14 @@ const HomeAllCollectionsRoute = HomeAllCollectionsRouteImport.update({
   path: '/all-collections',
   getParentRoute: () => HomeRouteRoute,
 } as any)
-const HomeCollectionChar123col_idChar125RouteRoute =
-  HomeCollectionChar123col_idChar125RouteRouteImport.update({
+const HomeCollectionChar123col_idChar125Route =
+  HomeCollectionChar123col_idChar125RouteImport.update({
     id: '/collection-{$col_id}',
     path: '/collection-{$col_id}',
     getParentRoute: () => HomeRouteRoute,
   } as any)
-const HomeGenreChar123genre_nameChar125RouteRoute =
-  HomeGenreChar123genre_nameChar125RouteRouteImport.update({
+const HomeGenreChar123genre_nameChar125Route =
+  HomeGenreChar123genre_nameChar125RouteImport.update({
     id: '/genre-{$genre_name}',
     path: '/genre-{$genre_name}',
     getParentRoute: () => HomeRouteRoute,
@@ -69,10 +63,16 @@ const HomePersonChar123idChar125Route =
     path: '/person-{$id}',
     getParentRoute: () => HomeRouteRoute,
   } as any)
-const HomeShowChar123show_idChar125RouteRoute =
-  HomeShowChar123show_idChar125RouteRouteImport.update({
+const HomeShowChar123show_idChar125Route =
+  HomeShowChar123show_idChar125RouteImport.update({
     id: '/show-{$show_id}',
     path: '/show-{$show_id}',
+    getParentRoute: () => HomeRouteRoute,
+  } as any)
+const HomeTitleChar123idChar125Route =
+  HomeTitleChar123idChar125RouteImport.update({
+    id: '/title-{$id}',
+    path: '/title-{$id}',
     getParentRoute: () => HomeRouteRoute,
   } as any)
 const HomeViewAllChar123sortChar125Route =
@@ -106,88 +106,37 @@ const SettingsIndexRoute = SettingsIndexRouteImport.update({
   path: '/settings/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const HomeAllCollectionsCollectionChar123idChar125Route =
-  HomeAllCollectionsCollectionChar123idChar125RouteImport.update({
-    id: '/collection-{$id}',
-    path: '/collection-{$id}',
-    getParentRoute: () => HomeAllCollectionsRoute,
-  } as any)
-const HomeGenreChar123genre_nameChar125IndexRoute =
-  HomeGenreChar123genre_nameChar125IndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => HomeGenreChar123genre_nameChar125RouteRoute,
-  } as any)
 const HomeProfileIndexRoute = HomeProfileIndexRouteImport.update({
   id: '/profile/',
   path: '/profile/',
   getParentRoute: () => HomeRouteRoute,
 } as any)
-const HomeShowChar123show_idChar125IndexRoute =
-  HomeShowChar123show_idChar125IndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => HomeShowChar123show_idChar125RouteRoute,
-  } as any)
-const HomeTitleChar123idChar125IndexRoute =
-  HomeTitleChar123idChar125IndexRouteImport.update({
-    id: '/title-{$id}/',
-    path: '/title-{$id}/',
-    getParentRoute: () => HomeRouteRoute,
-  } as any)
-const HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute =
-  HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRouteImport.update(
-    {
-      id: '/title-{$id}/',
-      path: '/title-{$id}/',
-      getParentRoute: () => HomeCollectionChar123col_idChar125RouteRoute,
-    } as any,
-  )
-const HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute =
-  HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRouteImport.update(
-    {
-      id: '/title-{$id}/',
-      path: '/title-{$id}/',
-      getParentRoute: () => HomeGenreChar123genre_nameChar125RouteRoute,
-    } as any,
-  )
-const HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute =
-  HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRouteImport.update(
-    {
-      id: '/title-{$id}/',
-      path: '/title-{$id}/',
-      getParentRoute: () => HomeAllCollectionsCollectionChar123idChar125Route,
-    } as any,
-  )
 
 export interface FileRoutesByFullPath {
   '/': typeof HomeIndexRoute
   '/play': typeof PlayRoute
-  '/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
-  '/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
-  '/show-{$show_id}': typeof HomeShowChar123show_idChar125RouteRouteWithChildren
-  '/all-collections': typeof HomeAllCollectionsRouteWithChildren
+  '/all-collections': typeof HomeAllCollectionsRoute
+  '/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125Route
+  '/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125Route
   '/person-{$id}': typeof HomePersonChar123idChar125Route
+  '/show-{$show_id}': typeof HomeShowChar123show_idChar125Route
+  '/title-{$id}': typeof HomeTitleChar123idChar125Route
   '/view-all-{$sort}': typeof HomeViewAllChar123sortChar125Route
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
   '/profiles/': typeof ProfilesIndexRoute
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
-  '/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
-  '/genre-{$genre_name}/': typeof HomeGenreChar123genre_nameChar125IndexRoute
   '/profile/': typeof HomeProfileIndexRoute
-  '/show-{$show_id}/': typeof HomeShowChar123show_idChar125IndexRoute
-  '/title-{$id}/': typeof HomeTitleChar123idChar125IndexRoute
-  '/collection-{$col_id}/title-{$id}/': typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
-  '/genre-{$genre_name}/title-{$id}/': typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
-  '/all-collections/collection-{$id}/title-{$id}/': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
 }
 export interface FileRoutesByTo {
   '/play': typeof PlayRoute
-  '/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
-  '/all-collections': typeof HomeAllCollectionsRouteWithChildren
+  '/all-collections': typeof HomeAllCollectionsRoute
+  '/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125Route
+  '/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125Route
   '/person-{$id}': typeof HomePersonChar123idChar125Route
+  '/show-{$show_id}': typeof HomeShowChar123show_idChar125Route
+  '/title-{$id}': typeof HomeTitleChar123idChar125Route
   '/view-all-{$sort}': typeof HomeViewAllChar123sortChar125Route
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
@@ -195,24 +144,18 @@ export interface FileRoutesByTo {
   '/profiles': typeof ProfilesIndexRoute
   '/search': typeof SearchIndexRoute
   '/settings': typeof SettingsIndexRoute
-  '/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
-  '/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125IndexRoute
   '/profile': typeof HomeProfileIndexRoute
-  '/show-{$show_id}': typeof HomeShowChar123show_idChar125IndexRoute
-  '/title-{$id}': typeof HomeTitleChar123idChar125IndexRoute
-  '/collection-{$col_id}/title-{$id}': typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
-  '/genre-{$genre_name}/title-{$id}': typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
-  '/all-collections/collection-{$id}/title-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_home': typeof HomeRouteRouteWithChildren
   '/play': typeof PlayRoute
-  '/_home/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
-  '/_home/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
-  '/_home/show-{$show_id}': typeof HomeShowChar123show_idChar125RouteRouteWithChildren
-  '/_home/all-collections': typeof HomeAllCollectionsRouteWithChildren
+  '/_home/all-collections': typeof HomeAllCollectionsRoute
+  '/_home/collection-{$col_id}': typeof HomeCollectionChar123col_idChar125Route
+  '/_home/genre-{$genre_name}': typeof HomeGenreChar123genre_nameChar125Route
   '/_home/person-{$id}': typeof HomePersonChar123idChar125Route
+  '/_home/show-{$show_id}': typeof HomeShowChar123show_idChar125Route
+  '/_home/title-{$id}': typeof HomeTitleChar123idChar125Route
   '/_home/view-all-{$sort}': typeof HomeViewAllChar123sortChar125Route
   '/auth/login': typeof AuthLoginRoute
   '/auth/setup': typeof AuthSetupRoute
@@ -220,45 +163,35 @@ export interface FileRoutesById {
   '/profiles/': typeof ProfilesIndexRoute
   '/search/': typeof SearchIndexRoute
   '/settings/': typeof SettingsIndexRoute
-  '/_home/all-collections/collection-{$id}': typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
-  '/_home/genre-{$genre_name}/': typeof HomeGenreChar123genre_nameChar125IndexRoute
   '/_home/profile/': typeof HomeProfileIndexRoute
-  '/_home/show-{$show_id}/': typeof HomeShowChar123show_idChar125IndexRoute
-  '/_home/title-{$id}/': typeof HomeTitleChar123idChar125IndexRoute
-  '/_home/collection-{$col_id}/title-{$id}/': typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
-  '/_home/genre-{$genre_name}/title-{$id}/': typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
-  '/_home/all-collections/collection-{$id}/title-{$id}/': typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/play'
+    | '/all-collections'
     | '/collection-{$col_id}'
     | '/genre-{$genre_name}'
-    | '/show-{$show_id}'
-    | '/all-collections'
     | '/person-{$id}'
+    | '/show-{$show_id}'
+    | '/title-{$id}'
     | '/view-all-{$sort}'
     | '/auth/login'
     | '/auth/setup'
     | '/profiles/'
     | '/search/'
     | '/settings/'
-    | '/all-collections/collection-{$id}'
-    | '/genre-{$genre_name}/'
     | '/profile/'
-    | '/show-{$show_id}/'
-    | '/title-{$id}/'
-    | '/collection-{$col_id}/title-{$id}/'
-    | '/genre-{$genre_name}/title-{$id}/'
-    | '/all-collections/collection-{$id}/title-{$id}/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/play'
-    | '/collection-{$col_id}'
     | '/all-collections'
+    | '/collection-{$col_id}'
+    | '/genre-{$genre_name}'
     | '/person-{$id}'
+    | '/show-{$show_id}'
+    | '/title-{$id}'
     | '/view-all-{$sort}'
     | '/auth/login'
     | '/auth/setup'
@@ -266,23 +199,17 @@ export interface FileRouteTypes {
     | '/profiles'
     | '/search'
     | '/settings'
-    | '/all-collections/collection-{$id}'
-    | '/genre-{$genre_name}'
     | '/profile'
-    | '/show-{$show_id}'
-    | '/title-{$id}'
-    | '/collection-{$col_id}/title-{$id}'
-    | '/genre-{$genre_name}/title-{$id}'
-    | '/all-collections/collection-{$id}/title-{$id}'
   id:
     | '__root__'
     | '/_home'
     | '/play'
+    | '/_home/all-collections'
     | '/_home/collection-{$col_id}'
     | '/_home/genre-{$genre_name}'
-    | '/_home/show-{$show_id}'
-    | '/_home/all-collections'
     | '/_home/person-{$id}'
+    | '/_home/show-{$show_id}'
+    | '/_home/title-{$id}'
     | '/_home/view-all-{$sort}'
     | '/auth/login'
     | '/auth/setup'
@@ -290,14 +217,7 @@ export interface FileRouteTypes {
     | '/profiles/'
     | '/search/'
     | '/settings/'
-    | '/_home/all-collections/collection-{$id}'
-    | '/_home/genre-{$genre_name}/'
     | '/_home/profile/'
-    | '/_home/show-{$show_id}/'
-    | '/_home/title-{$id}/'
-    | '/_home/collection-{$col_id}/title-{$id}/'
-    | '/_home/genre-{$genre_name}/title-{$id}/'
-    | '/_home/all-collections/collection-{$id}/title-{$id}/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -344,14 +264,14 @@ declare module '@tanstack/react-router' {
       id: '/_home/collection-{$col_id}'
       path: '/collection-{$col_id}'
       fullPath: '/collection-{$col_id}'
-      preLoaderRoute: typeof HomeCollectionChar123col_idChar125RouteRouteImport
+      preLoaderRoute: typeof HomeCollectionChar123col_idChar125RouteImport
       parentRoute: typeof HomeRouteRoute
     }
     '/_home/genre-{$genre_name}': {
       id: '/_home/genre-{$genre_name}'
       path: '/genre-{$genre_name}'
       fullPath: '/genre-{$genre_name}'
-      preLoaderRoute: typeof HomeGenreChar123genre_nameChar125RouteRouteImport
+      preLoaderRoute: typeof HomeGenreChar123genre_nameChar125RouteImport
       parentRoute: typeof HomeRouteRoute
     }
     '/_home/person-{$id}': {
@@ -365,7 +285,14 @@ declare module '@tanstack/react-router' {
       id: '/_home/show-{$show_id}'
       path: '/show-{$show_id}'
       fullPath: '/show-{$show_id}'
-      preLoaderRoute: typeof HomeShowChar123show_idChar125RouteRouteImport
+      preLoaderRoute: typeof HomeShowChar123show_idChar125RouteImport
+      parentRoute: typeof HomeRouteRoute
+    }
+    '/_home/title-{$id}': {
+      id: '/_home/title-{$id}'
+      path: '/title-{$id}'
+      fullPath: '/title-{$id}'
+      preLoaderRoute: typeof HomeTitleChar123idChar125RouteImport
       parentRoute: typeof HomeRouteRoute
     }
     '/_home/view-all-{$sort}': {
@@ -410,20 +337,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_home/all-collections/collection-{$id}': {
-      id: '/_home/all-collections/collection-{$id}'
-      path: '/collection-{$id}'
-      fullPath: '/all-collections/collection-{$id}'
-      preLoaderRoute: typeof HomeAllCollectionsCollectionChar123idChar125RouteImport
-      parentRoute: typeof HomeAllCollectionsRoute
-    }
-    '/_home/genre-{$genre_name}/': {
-      id: '/_home/genre-{$genre_name}/'
-      path: '/'
-      fullPath: '/genre-{$genre_name}/'
-      preLoaderRoute: typeof HomeGenreChar123genre_nameChar125IndexRouteImport
-      parentRoute: typeof HomeGenreChar123genre_nameChar125RouteRoute
-    }
     '/_home/profile/': {
       id: '/_home/profile/'
       path: '/profile'
@@ -431,144 +344,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HomeProfileIndexRouteImport
       parentRoute: typeof HomeRouteRoute
     }
-    '/_home/show-{$show_id}/': {
-      id: '/_home/show-{$show_id}/'
-      path: '/'
-      fullPath: '/show-{$show_id}/'
-      preLoaderRoute: typeof HomeShowChar123show_idChar125IndexRouteImport
-      parentRoute: typeof HomeShowChar123show_idChar125RouteRoute
-    }
-    '/_home/title-{$id}/': {
-      id: '/_home/title-{$id}/'
-      path: '/title-{$id}'
-      fullPath: '/title-{$id}/'
-      preLoaderRoute: typeof HomeTitleChar123idChar125IndexRouteImport
-      parentRoute: typeof HomeRouteRoute
-    }
-    '/_home/collection-{$col_id}/title-{$id}/': {
-      id: '/_home/collection-{$col_id}/title-{$id}/'
-      path: '/title-{$id}'
-      fullPath: '/collection-{$col_id}/title-{$id}/'
-      preLoaderRoute: typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRouteImport
-      parentRoute: typeof HomeCollectionChar123col_idChar125RouteRoute
-    }
-    '/_home/genre-{$genre_name}/title-{$id}/': {
-      id: '/_home/genre-{$genre_name}/title-{$id}/'
-      path: '/title-{$id}'
-      fullPath: '/genre-{$genre_name}/title-{$id}/'
-      preLoaderRoute: typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRouteImport
-      parentRoute: typeof HomeGenreChar123genre_nameChar125RouteRoute
-    }
-    '/_home/all-collections/collection-{$id}/title-{$id}/': {
-      id: '/_home/all-collections/collection-{$id}/title-{$id}/'
-      path: '/title-{$id}'
-      fullPath: '/all-collections/collection-{$id}/title-{$id}/'
-      preLoaderRoute: typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRouteImport
-      parentRoute: typeof HomeAllCollectionsCollectionChar123idChar125Route
-    }
   }
 }
-
-interface HomeCollectionChar123col_idChar125RouteRouteChildren {
-  HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute: typeof HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute
-}
-
-const HomeCollectionChar123col_idChar125RouteRouteChildren: HomeCollectionChar123col_idChar125RouteRouteChildren =
-  {
-    HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute:
-      HomeCollectionChar123col_idChar125TitleChar123idChar125IndexRoute,
-  }
-
-const HomeCollectionChar123col_idChar125RouteRouteWithChildren =
-  HomeCollectionChar123col_idChar125RouteRoute._addFileChildren(
-    HomeCollectionChar123col_idChar125RouteRouteChildren,
-  )
-
-interface HomeGenreChar123genre_nameChar125RouteRouteChildren {
-  HomeGenreChar123genre_nameChar125IndexRoute: typeof HomeGenreChar123genre_nameChar125IndexRoute
-  HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute: typeof HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute
-}
-
-const HomeGenreChar123genre_nameChar125RouteRouteChildren: HomeGenreChar123genre_nameChar125RouteRouteChildren =
-  {
-    HomeGenreChar123genre_nameChar125IndexRoute:
-      HomeGenreChar123genre_nameChar125IndexRoute,
-    HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute:
-      HomeGenreChar123genre_nameChar125TitleChar123idChar125IndexRoute,
-  }
-
-const HomeGenreChar123genre_nameChar125RouteRouteWithChildren =
-  HomeGenreChar123genre_nameChar125RouteRoute._addFileChildren(
-    HomeGenreChar123genre_nameChar125RouteRouteChildren,
-  )
-
-interface HomeShowChar123show_idChar125RouteRouteChildren {
-  HomeShowChar123show_idChar125IndexRoute: typeof HomeShowChar123show_idChar125IndexRoute
-}
-
-const HomeShowChar123show_idChar125RouteRouteChildren: HomeShowChar123show_idChar125RouteRouteChildren =
-  {
-    HomeShowChar123show_idChar125IndexRoute:
-      HomeShowChar123show_idChar125IndexRoute,
-  }
-
-const HomeShowChar123show_idChar125RouteRouteWithChildren =
-  HomeShowChar123show_idChar125RouteRoute._addFileChildren(
-    HomeShowChar123show_idChar125RouteRouteChildren,
-  )
-
-interface HomeAllCollectionsCollectionChar123idChar125RouteChildren {
-  HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute: typeof HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute
-}
-
-const HomeAllCollectionsCollectionChar123idChar125RouteChildren: HomeAllCollectionsCollectionChar123idChar125RouteChildren =
-  {
-    HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute:
-      HomeAllCollectionsCollectionChar123idChar125TitleChar123idChar125IndexRoute,
-  }
-
-const HomeAllCollectionsCollectionChar123idChar125RouteWithChildren =
-  HomeAllCollectionsCollectionChar123idChar125Route._addFileChildren(
-    HomeAllCollectionsCollectionChar123idChar125RouteChildren,
-  )
-
-interface HomeAllCollectionsRouteChildren {
-  HomeAllCollectionsCollectionChar123idChar125Route: typeof HomeAllCollectionsCollectionChar123idChar125RouteWithChildren
-}
-
-const HomeAllCollectionsRouteChildren: HomeAllCollectionsRouteChildren = {
-  HomeAllCollectionsCollectionChar123idChar125Route:
-    HomeAllCollectionsCollectionChar123idChar125RouteWithChildren,
-}
-
-const HomeAllCollectionsRouteWithChildren =
-  HomeAllCollectionsRoute._addFileChildren(HomeAllCollectionsRouteChildren)
 
 interface HomeRouteRouteChildren {
-  HomeCollectionChar123col_idChar125RouteRoute: typeof HomeCollectionChar123col_idChar125RouteRouteWithChildren
-  HomeGenreChar123genre_nameChar125RouteRoute: typeof HomeGenreChar123genre_nameChar125RouteRouteWithChildren
-  HomeShowChar123show_idChar125RouteRoute: typeof HomeShowChar123show_idChar125RouteRouteWithChildren
-  HomeAllCollectionsRoute: typeof HomeAllCollectionsRouteWithChildren
+  HomeAllCollectionsRoute: typeof HomeAllCollectionsRoute
+  HomeCollectionChar123col_idChar125Route: typeof HomeCollectionChar123col_idChar125Route
+  HomeGenreChar123genre_nameChar125Route: typeof HomeGenreChar123genre_nameChar125Route
   HomePersonChar123idChar125Route: typeof HomePersonChar123idChar125Route
+  HomeShowChar123show_idChar125Route: typeof HomeShowChar123show_idChar125Route
+  HomeTitleChar123idChar125Route: typeof HomeTitleChar123idChar125Route
   HomeViewAllChar123sortChar125Route: typeof HomeViewAllChar123sortChar125Route
   HomeIndexRoute: typeof HomeIndexRoute
   HomeProfileIndexRoute: typeof HomeProfileIndexRoute
-  HomeTitleChar123idChar125IndexRoute: typeof HomeTitleChar123idChar125IndexRoute
 }
 
 const HomeRouteRouteChildren: HomeRouteRouteChildren = {
-  HomeCollectionChar123col_idChar125RouteRoute:
-    HomeCollectionChar123col_idChar125RouteRouteWithChildren,
-  HomeGenreChar123genre_nameChar125RouteRoute:
-    HomeGenreChar123genre_nameChar125RouteRouteWithChildren,
-  HomeShowChar123show_idChar125RouteRoute:
-    HomeShowChar123show_idChar125RouteRouteWithChildren,
-  HomeAllCollectionsRoute: HomeAllCollectionsRouteWithChildren,
+  HomeAllCollectionsRoute: HomeAllCollectionsRoute,
+  HomeCollectionChar123col_idChar125Route:
+    HomeCollectionChar123col_idChar125Route,
+  HomeGenreChar123genre_nameChar125Route:
+    HomeGenreChar123genre_nameChar125Route,
   HomePersonChar123idChar125Route: HomePersonChar123idChar125Route,
+  HomeShowChar123show_idChar125Route: HomeShowChar123show_idChar125Route,
+  HomeTitleChar123idChar125Route: HomeTitleChar123idChar125Route,
   HomeViewAllChar123sortChar125Route: HomeViewAllChar123sortChar125Route,
   HomeIndexRoute: HomeIndexRoute,
   HomeProfileIndexRoute: HomeProfileIndexRoute,
-  HomeTitleChar123idChar125IndexRoute: HomeTitleChar123idChar125IndexRoute,
 }
 
 const HomeRouteRouteWithChildren = HomeRouteRoute._addFileChildren(

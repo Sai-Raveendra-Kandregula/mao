@@ -155,7 +155,7 @@ describe('ManageTitleDetail', () => {
       body: { label: 'IMAX' },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^edit credits$/i }))
     const saveButtons = screen.getAllByRole('button', { name: /^save$/i })
     fireEvent.click(saveButtons[saveButtons.length - 1])
     expect(updateCreditsMutate).toHaveBeenCalledWith({

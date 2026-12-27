@@ -48,12 +48,14 @@ export function FocusableCarouselItem({
         cloneElement(render, {
             ref,
             'data-focused': focused ? 'true' : undefined,
+            'data-focus-key': focusKey,
             className: cn(mergedInnerClassName, render.props.className),
             children: render.props.children ?? children,
         })
     ) : (
         <button
             ref={ref}
+            data-focus-key={focusKey}
             type="button"
             data-mao-role="focusable-button"
             data-focused={focused ? 'true' : undefined}

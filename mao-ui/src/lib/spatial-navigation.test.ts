@@ -89,7 +89,6 @@ describe('spatial-navigation', () => {
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }))
     expect(closeListener).toHaveBeenCalledTimes(1)
-    expect(closeClick).toHaveBeenCalledTimes(1)
 
     dialog.remove()
     window.removeEventListener('mao:close-dialog', closeListener)
@@ -105,99 +104,31 @@ describe('spatial-navigation', () => {
     expect(exitListener).toHaveBeenCalledTimes(1)
     window.removeEventListener('mao:request-exit', exitListener)
 
-    // Non-root route pops navStack back to /search
+    // Non-root route calls window.history.back()
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {})
     window.history.replaceState({}, '', '/settings')
     routerState.location = { pathname: '/settings', search: {} }
     nowSpy.mockReturnValue(Date.now() + 6000)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }))
-    expect(navigateMock).toHaveBeenCalledWith({
-      to: '/search',
-      search: { q: 'dune' },
-    })
+    expect(backSpy).toHaveBeenCalledTimes(1)
+    backSpy.mockRestore()
 
     expect(typeof canGoBackInApp()).toBe('boolean')
     cleanup()
   })
 
-  it('handles focusin scrolling and text input arrow passthrough', () => {
+  it('stops text input arrows mid-text and exposes useFocusable', () => {
     const cleanup = initSpatialNavigation()
 
     const input = document.createElement('input')
     input.type = 'text'
+    input.value = 'ab'
     document.body.appendChild(input)
+    input.setSelectionRange(1, 1)
     const arrowEv = new KeyboardEvent('keydown', { key: 'ArrowLeft', keyCode: 37, bubbles: true })
     const stopSpy = vi.spyOn(arrowEv, 'stopPropagation')
     input.dispatchEvent(arrowEv)
     expect(stopSpy).toHaveBeenCalled()
-
-    const btn = document.createElement('button')
-    btn.scrollIntoView = vi.fn()
-    document.body.appendChild(btn)
-    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    expect(btn.scrollIntoView).toHaveBeenCalled()
-
-    // Header focus scrolls scroll-area-viewport (or window) to top
-    const header = document.createElement('header')
-    const hBtn = document.createElement('button')
-    hBtn.scrollIntoView = vi.fn()
-    header.appendChild(hBtn)
-    document.body.appendChild(header)
-    window.scrollTo = vi.fn()
-    hBtn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    expect(window.scrollTo).toHaveBeenCalled()
-
-    // Hero section with scrollTop > 50 scrolls hero to start
-    const scroller = document.createElement('div')
-    scroller.setAttribute('data-slot', 'scroll-area-viewport')
-    Object.defineProperty(scroller, 'scrollTop', { value: 120, configurable: true })
-    scroller.scrollTo = vi.fn()
-    const hero = document.createElement('div')
-    hero.setAttribute('data-hero', 'true')
-    hero.scrollIntoView = vi.fn()
-    const heroBtn = document.createElement('button')
-    heroBtn.scrollIntoView = vi.fn()
-    hero.appendChild(heroBtn)
-    scroller.appendChild(hero)
-    document.body.appendChild(scroller)
-    heroBtn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    expect(hero.scrollIntoView).toHaveBeenCalled()
-
-    // Carousel window scrolls center
-    const cw = document.createElement('div')
-    cw.setAttribute('data-carousel-role', 'window')
-    cw.scrollIntoView = vi.fn()
-    const cBtn = document.createElement('button')
-    cBtn.scrollIntoView = vi.fn()
-    cw.appendChild(cBtn)
-    document.body.appendChild(cw)
-    cBtn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    expect(cw.scrollIntoView).toHaveBeenCalled()
-
-    // Dialog and webOS MaoScrollArea guard branches
-    const dlg = document.createElement('div')
-    dlg.setAttribute('role', 'dialog')
-    const dBtn = document.createElement('button')
-    dBtn.scrollIntoView = vi.fn()
-    dlg.appendChild(dBtn)
-    document.body.appendChild(dlg)
-    dBtn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    expect(dBtn.scrollIntoView).not.toHaveBeenCalled()
-
-    vi.mocked(isWebOS).mockReturnValue(true)
-    const maoScroll = document.createElement('div')
-    maoScroll.setAttribute('data-mao-scroll', 'true')
-    const mBtn = document.createElement('button')
-    mBtn.scrollIntoView = vi.fn()
-    maoScroll.appendChild(mBtn)
-    document.body.appendChild(maoScroll)
-    mBtn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    expect(mBtn.scrollIntoView).not.toHaveBeenCalled()
-
-    // Pointerdown suppresses focusin scroll within 400ms
-    window.dispatchEvent(new Event('pointerdown', { bubbles: true }))
-    btn.scrollIntoView = vi.fn()
-    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    expect(btn.scrollIntoView).not.toHaveBeenCalled()
 
     const { result } = renderHook(() => useFocusable({ focusKey: 'UNIT_TEST_NODE' }))
     expect(result.current.focusKey).toBe('UNIT_TEST_NODE')

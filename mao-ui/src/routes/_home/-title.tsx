@@ -9,6 +9,7 @@ import { CollectionMoviesRow } from '#components/mao/collections-section'
 import { CastCarousel, CrewCarousel } from '#components/mao/cast-carousel'
 import { MoreLikeThisRow, YouMayAlsoLikeRow } from '#components/mao/title-recommendation-rows'
 import { OverlayContainer } from '#components/mao/overlay-container'
+import { getRouteFocusState, useRouteFocusMemory } from '#lib/focus-memory'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleHeroSection } from '#components/mao/title-hero-section'
 import { TitleInfoDialog } from '#components/mao/title-info-dialog'
@@ -63,14 +64,16 @@ export function TitlePreview({id} : {
         path: { id: id }
     })
 
-    useDocumentTitle(movie?.title || `Title ${id}`)
+    const hasSavedFocus = Boolean(getRouteFocusState(`/title-${id}`))
 
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setFocus('TITLE_ACTION_PLAY')
-        }, 50)
-        return () => clearTimeout(timer)
-    }, [id])
+    const { isRestored } = useRouteFocusMemory({
+        routeKey: `/title-${id}`,
+        defaultFocusKey: 'TITLE_ACTION_PLAY',
+        ready: Boolean(movie) && stage >= 2,
+        scrollContainerId: 'title-preview-scroll',
+    })
+
+    useDocumentTitle(movie?.title || `Title ${id}`)
 
     useEffect(() => {
         if (stage < 2) return
@@ -206,8 +209,9 @@ export function TitlePreview({id} : {
             className="box-border bg-popover transition-[padding] duration-300 ease-out p-0"
         >
             <MaoScrollArea
+                id="title-preview-scroll"
                 viewportRef={scrollContainerRef}
-                className="mx-auto h-full w-full max-w-full bg-popover"
+                className={`mx-auto h-full w-full max-w-full bg-popover transition-opacity duration-200 ${isRestored ? 'opacity-100' : 'opacity-0'}`}
                 contentClassName="min-h-full"
             >
                 <div
@@ -221,6 +225,7 @@ export function TitlePreview({id} : {
                         fromTrigger={fromTrigger}
                         isFromOverlay={isFromOverlay}
                         isReady={stage >= 1}
+                        focusPlayOnMount={!hasSavedFocus}
                         scrollY={scrollY}
                         onInfo={() => setInfoOpen(true)}
                     />

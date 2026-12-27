@@ -351,11 +351,21 @@ function ShowEpisodesGrid({
       void setFocus('SHOW_SEASONS')
       return false
     }
-    if (direction === 'up' && idx === 0 && doesFocusableExist('SHOW_ACTIONS')) {
-      void setFocus('SHOW_ACTIONS')
-      return false
+    if (direction === 'up') {
+      if (idx > 0) {
+        void setFocus(`SHOW_EP_${episodes[idx - 1].id}`)
+        return false
+      }
+      if (doesFocusableExist('SHOW_ACTIONS')) {
+        void setFocus('SHOW_ACTIONS')
+        return false
+      }
     }
-    if (direction === 'down' && idx === episodes.length - 1) {
+    if (direction === 'down') {
+      if (idx < episodes.length - 1) {
+        void setFocus(`SHOW_EP_${episodes[idx + 1].id}`)
+        return false
+      }
       if (doesFocusableExist('TITLE_CAST_SECTION')) {
         void setFocus('TITLE_CAST_SECTION')
         return false

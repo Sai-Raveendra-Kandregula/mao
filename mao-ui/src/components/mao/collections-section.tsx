@@ -11,7 +11,6 @@ import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieB
 import { MovieItem } from './movie-item'
 import { MaoCarousel } from './perf-components/CSSCarousel'
 import { FocusableCard } from './focusable-div'
-import { useFocusDrilldownContext } from '#components/focus-drill-down-context'
 
 const MAX_HOME_COLLECTIONS = 25
 
@@ -33,7 +32,6 @@ export const CollectionCard = memo(function CollectionCard({
     const imgUrl = getCachedImageUrl(rawImgUrl)
 
     const fk = `${focusKeyPrefix}${collection.id}`
-    const focusDDCtx = useFocusDrilldownContext()
 
     useEffect(() => {
         if (!rawImgUrl && !collection.backdrop_url) return
@@ -71,7 +69,6 @@ export const CollectionCard = memo(function CollectionCard({
         <FocusableCard
             focusKey={fk}
             onEnterPress={() => {
-                focusDDCtx?.setPreNavigationFocusKey(fk)
                 onSelect(collection.id)
             }}
         >
@@ -206,9 +203,9 @@ export const CollectionsSection = memo(function CollectionsSection({
     const handleSelect = (id: number) => {
         saveCurrentHomeScroll(`COLLECTION_CARD_${id}`)
         navigate({
-            to: "/collection-{$id}",
+            to: "/collection-{$col_id}",
             params: {
-                id: `${id}`
+                col_id: `${id}`
             },
             search: (prev) => ({ ...prev, fromTrigger }),
         })

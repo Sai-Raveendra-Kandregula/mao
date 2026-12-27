@@ -36,7 +36,7 @@ describe('ChaptersSection', () => {
     expect(screen.getByAltText('Intro')).toHaveAttribute('src', '/c/1.jpg')
     expect(screen.getByText('00:30:00')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByText('Climax'))
+    fireEvent.click(screen.getByText(/Climax/))
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/play',
       search: {

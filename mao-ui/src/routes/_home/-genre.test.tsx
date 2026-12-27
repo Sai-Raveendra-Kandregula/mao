@@ -36,18 +36,17 @@ vi.mock('#components/mao/title-group', () => ({
 describe('GenrePreview', () => {
   it('returns null when genre_name is empty and loads movies for selected genre', async () => {
     const qc = new QueryClient()
-    mockSearch = { genre_name: '' }
+    mockSearch = {}
     const { container, rerender } = render(
       <QueryClientProvider client={qc}>
-        <GenrePreview />
+        <GenrePreview genre_name="" />
       </QueryClientProvider>
     )
     expect(container.firstChild).toBeNull()
 
-    mockSearch = { genre_name: 'Action' }
     rerender(
       <QueryClientProvider client={qc}>
-        <GenrePreview />
+        <GenrePreview genre_name="Action" />
       </QueryClientProvider>
     )
 
@@ -58,6 +57,5 @@ describe('GenrePreview', () => {
 
     fireEvent.click(screen.getByText('CloseGenre'))
     expect(navigateMock).toHaveBeenCalled()
-    expect(navigateMock.mock.calls[0][0].search({ genre_name: 'Action', x: 2 })).toEqual({ x: 2 })
   })
 })

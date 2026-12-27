@@ -33,18 +33,9 @@ vi.mock('#components/mao/collections-section', () => ({
 }))
 
 describe('CollectionsAllPreview', () => {
-  it('returns null when inactive and renders collection cards when open', () => {
+  it('renders collection cards, navigates to collection route, and handles loading/empty states', () => {
     const qc = new QueryClient()
-    mockSearch = { collections_all: false }
-    const { container, rerender } = render(
-      <QueryClientProvider client={qc}>
-        <CollectionsAllPreview />
-      </QueryClientProvider>
-    )
-    expect(container.firstChild).toBeNull()
-
-    mockSearch = { collections_all: true }
-    rerender(
+    const { rerender } = render(
       <QueryClientProvider client={qc}>
         <CollectionsAllPreview />
       </QueryClientProvider>
@@ -52,19 +43,18 @@ describe('CollectionsAllPreview', () => {
     expect(screen.getByText('Collections')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Marvel'))
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '.',
+      to: '/collection-{$col_id}',
+      params: { col_id: '1' },
       search: expect.any(Function),
     })
-    expect(navigateMock.mock.calls[0][0].search({ collections_all: true })).toEqual({
-      collections_all: true,
-      collection_id: 1,
+    expect(navigateMock.mock.calls[0][0].search({})).toEqual({
       fromTrigger: 'home_collections_all',
     })
 
     // Close via back button
+    const backSpy = vi.spyOn(history, 'back').mockImplementation(() => {})
     fireEvent.click(screen.getAllByRole('button')[0])
-    expect(navigateMock).toHaveBeenCalledTimes(2)
-    expect(navigateMock.mock.calls[1][0].search({ collections_all: true, keep: 1 })).toEqual({ keep: 1 })
+    backSpy.mockRestore()
 
     // Loading & empty states
     const orig = mockCollectionsState

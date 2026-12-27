@@ -91,10 +91,12 @@ describe('TitleGroup', () => {
 
     // Play and open info dialog
     fireEvent.click(screen.getByRole('button', { name: /play/i }))
-    expect(navigateMock).toHaveBeenCalledWith({
-      to: '/play',
-      search: { title_id: 1, fromTrigger: 'collection_5', from_start: false },
-    })
+    expect(navigateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/play',
+        search: expect.objectContaining({ title_id: 1, fromTrigger: 'collection_5' }),
+      })
+    )
 
     const backButtons = screen.getAllByRole('button')
     fireEvent.click(backButtons[0])

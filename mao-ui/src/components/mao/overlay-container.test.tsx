@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { OverlayContainer } from './overlay-container'
 
 describe('OverlayContainer', () => {
-  it('renders title, description, back button, and handles click & mao:close-dialog', () => {
+  it('renders title, description, back button, and handles click & Escape/Back key', () => {
     const onClose = vi.fn()
 
-    render(
+    const { container } = render(
       <OverlayContainer
         focusKey="TEST_OVERLAY"
         title="Collection"
@@ -17,7 +17,8 @@ describe('OverlayContainer', () => {
       </OverlayContainer>
     )
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const root = container.firstChild as HTMLElement
+    expect(root).toHaveAttribute('aria-modal', 'true')
     expect(screen.getByText('Collection')).toBeInTheDocument()
     expect(screen.getByText('Movies in series')).toBeInTheDocument()
     expect(screen.getByText('Body Content')).toBeInTheDocument()
@@ -25,14 +26,14 @@ describe('OverlayContainer', () => {
     fireEvent.click(screen.getByRole('button'))
     expect(onClose).toHaveBeenCalledTimes(1)
 
-    window.dispatchEvent(new CustomEvent('mao:close-dialog'))
+    fireEvent.keyDown(root, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
-  it('ignores mao:close-dialog when isDialogActive is false and hides back button when showBackButton is false', () => {
+  it('omits aria-modal when isDialogActive is false and hides back button when showBackButton is false', () => {
     const onClose = vi.fn()
 
-    render(
+    const { container } = render(
       <OverlayContainer
         focusKey="INACTIVE_OVERLAY"
         showBackButton={false}
@@ -43,10 +44,7 @@ describe('OverlayContainer', () => {
       </OverlayContainer>
     )
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(container.firstChild).not.toHaveAttribute('aria-modal')
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
-
-    window.dispatchEvent(new CustomEvent('mao:close-dialog'))
-    expect(onClose).not.toHaveBeenCalled()
   })
 })

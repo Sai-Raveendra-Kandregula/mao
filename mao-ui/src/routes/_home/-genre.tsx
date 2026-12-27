@@ -95,10 +95,10 @@ export function GenrePreview({ genre_name, hasTitleOpen = false }: {
             onClose={handleClose}
             onTitleSelect={(m) => {
                 navigate({
-                    to: "/genre-{$genre_name}/title-{$id}",
+                    to: '/title-{$id}',
                     params: {
-                        id: `${m.id}`
-                    }
+                        id: `${m.id}`,
+                    },
                 })
             }}
         />

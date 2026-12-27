@@ -61,6 +61,7 @@ export function FocusingButton({
   return (
     <Button
       ref={ref}
+      data-focus-key={focusKey}
       data-mao-scroll-preference-block={blockScrollPosition}
       {...(focused ? focusedProps : {})}
       className={[

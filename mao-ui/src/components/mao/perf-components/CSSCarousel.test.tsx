@@ -77,4 +77,30 @@ describe('MaoCarousel', () => {
     expect(arrowResults.length).toBeGreaterThanOrEqual(4)
     vi.restoreAllMocks()
   })
+
+  it('tracks data-carousel-offset and restores offset instantly on mao:carousel-restore', () => {
+    vi.mocked(useIsWebOS).mockReturnValue(false)
+    const { container } = render(
+      <MaoCarousel id="RESTORE_CAROUSEL" align="nearest">
+        <CarouselChild label="Card 1" />
+        <CarouselChild label="Card 2" />
+        <CarouselChild label="Card 3" />
+      </MaoCarousel>
+    )
+
+    const win = container.querySelector('[data-carousel-role="window"]') as HTMLElement
+    const itemContainer = container.querySelector('[data-carousel-role="item-container"]') as HTMLElement
+    Object.defineProperty(itemContainer, 'scrollWidth', { value: 2000, configurable: true })
+    Object.defineProperty(win, 'clientWidth', { value: 800, configurable: true })
+
+    fireEvent.wheel(win, { deltaX: 150 })
+    expect(win.dataset.carouselOffset).toBe('150')
+
+    win.dispatchEvent(new CustomEvent('mao:carousel-restore', { detail: { offset: 320 } }))
+    expect(win.dataset.carouselOffset).toBe('320')
+    expect(itemContainer.style.transition).toBe('none')
+    expect(itemContainer.style.transform).toBe('translate3d(-320px, 0, 0)')
+
+    vi.restoreAllMocks()
+  })
 })

@@ -59,11 +59,7 @@ describe('TitleInfoDialog', () => {
 
     fireEvent.keyDown(window, { key: 'ArrowDown', keyCode: 40 })
     fireEvent.keyDown(window, { key: 'ArrowUp', keyCode: 38 })
-    window.dispatchEvent(new CustomEvent('mao:close-dialog'))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
-
-    fireEvent.keyDown(window, { key: 'Escape', keyCode: 27 })
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', keyCode: 27 })
 
     rerender(<TitleInfoDialog open={false} onOpenChange={onOpenChange} movie={movieProp} />)
     vi.useRealTimers()

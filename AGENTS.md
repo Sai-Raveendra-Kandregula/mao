@@ -50,6 +50,7 @@ For **every** bug fix or feature request:
 - **Scanner/parser changes:** Check real `data/mao.db` rows before guessing filename/folder parser regexes.
 
 ### Frontend (`mao-ui/`)
+- **React `<StrictMode>` (`main.tsx`):** Always keep `<StrictMode>` double-invoke (`mount -> cleanup -> remount`) in mind when implementing/fixing effects, refs, subscriptions, timers, and state writes. Effect cleanups must be safe and idempotent when run immediately after mount before async work completes; tests should simulate mount -> cleanup -> remount when guarding effect/cleanup behavior (`vp test` does not double-invoke dev StrictMode automatically).
 - **Tailwind v4:** Use canonical classes (`aspect-2/3`, `bg-linear-to-*`, `shrink-0`). Never use `aspect-[2/3]` when shorthand exists.
 - **No `font-mono`:** Use default sans + `tabular-nums` for dynamic numbers (durations, timestamps, counts). Avoid oversized `min-w-[...ch]` that adds dead gaps when `tabular-nums` already locks digit width.
 - **No fixed tiny px text:** Avoid `text-[10px]`, `text-[11px]`, `text-[12px]`. Use `text-xs` / `text-sm` so webOS `vmax` root scaling works.
@@ -64,6 +65,7 @@ For **every** bug fix or feature request:
 
 ### TV / Spatial Navigation / Player
 - **Focus mounting:** Never call `useFocusable` in parent while DOM node is conditionally unmounted (`node: null` breaks layout measurement). Put conditional focusables in their own child component.
+- **Route focus memory + StrictMode:** Never save `{ focusKey, scrollTop, carouselOffsets }` in `useEffect` cleanup using stale global `getCurrentFocusKey()` before restore/focus happened. Only save when `activeFocusRef.current` is non-null (route actually focused/restored a node), so `<StrictMode>` mount->cleanup->remount never overwrites saved state with `scrollTop: 0` and stale keys.
 - **Focus flow & ancestors:** Check focus flow across all ancestors for any UI element introduced. Never get stuck in focus, never leave elements unreachable, never cause large layout jumps on focus change.
 - **Focus ring & scale clipping:** Keep focus/hover ring and scale effects unclipped (give scroll/parent containers enough inner padding or `overflow-visible`).
 - **Focus tests:**

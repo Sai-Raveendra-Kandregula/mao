@@ -63,8 +63,9 @@ describe('MovieSection', () => {
     expect(screen.getByText('Dune')).toBeInTheDocument()
     fireEvent.click(screen.getByText('View All').closest('a')!)
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '.',
-      search: expect.any(Function),
+      to: '/view-all-{$sort}',
+      params: { sort: 'rating' },
+      search: { fromTrigger: 'view_all_rating' },
     })
 
     // Trigger spatial focus/enter on View All

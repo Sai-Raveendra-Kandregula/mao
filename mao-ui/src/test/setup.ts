@@ -3,6 +3,28 @@ import { init } from '@noriginmedia/norigin-spatial-navigation'
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vite-plus/test'
 
+vi.mock('@tanstack/react-virtual', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-virtual')>()
+  return {
+    ...actual,
+    useVirtualizer: (options: Parameters<typeof actual.useVirtualizer>[0]) =>
+      actual.useVirtualizer({
+        initialRect: { width: 1280, height: 720 },
+        observeElementRect: (instance, cb) => {
+          const el = instance.scrollElement
+          const rect = el?.getBoundingClientRect()
+          if (rect && rect.width > 0) {
+            cb({ width: rect.width, height: rect.height || 720 })
+          } else {
+            cb({ width: 1280, height: 720 })
+          }
+          return () => {}
+        },
+        ...options,
+      }),
+  }
+})
+
 init({
   debug: false,
   visualDebug: false,

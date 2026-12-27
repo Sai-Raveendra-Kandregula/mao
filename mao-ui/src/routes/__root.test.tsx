@@ -18,23 +18,29 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
     useNavigate: () => navigateMock,
     useLocation: () => ({ pathname: mockPathname }),
     useRouterState: ({ select }: any) => select({ location: { pathname: mockPathname } }),
+    useMatches: () => [],
     useMatchRoute: () => ({ to }: any) => to === mockPathname,
     Outlet: () => <div data-testid="root-outlet" />,
     Link: ({ children, activeOptions: _ao, ...rest }: any) => <a href="#" {...rest}>{children}</a>,
   }
 })
 
-vi.mock('../lib/spatial-navigation', () => ({
-  initSpatialNavigation: () => () => {},
-  initNavigationTracking: vi.fn(),
-  useFocusable: (opts: any) => {
-    if (opts?.focusKey) focusableHandlers.set(opts.focusKey, opts)
-    return { ref: { current: null }, focused: false, focusKey: opts?.focusKey || 'MOCK' }
-  },
-  FocusContext: { Provider: ({ children }: any) => children },
-  setFocus: vi.fn(),
-  doesFocusableExist: () => true,
-}))
+vi.mock('../lib/spatial-navigation', async () => {
+  const { createContext } = await import('react')
+  return {
+    SpatialFocusGroupContext: createContext({ focusable: true }),
+    initSpatialNavigation: () => () => {},
+    initNavigationTracking: vi.fn(),
+    useFocusable: (opts: any) => {
+      if (opts?.focusKey) focusableHandlers.set(opts.focusKey, opts)
+      return { ref: { current: null }, focused: false, focusKey: opts?.focusKey || 'MOCK' }
+    },
+    FocusContext: { Provider: ({ children }: any) => children },
+    setFocus: vi.fn(),
+    doesFocusableExist: () => true,
+    getCurrentFocusKey: () => null,
+  }
+})
 
 let mockIsTV = false
 vi.mock('../lib/platform', () => ({
@@ -111,14 +117,9 @@ describe('RootRoute', () => {
       })
     })
 
-    // Open profile overlay, switch profile & sign out
+    // Profile button navigates to /profile
     fireEvent.click(screen.getByText('Wayne'))
-    expect(screen.getByTestId('profile-overlay-mock')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('SwitchProf'))
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/profiles' })
-    fireEvent.click(screen.getByText('SignOut'))
-    expect(logoutMock).toHaveBeenCalled()
-    fireEvent.click(screen.getByText('CloseOverlay'))
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/profile' })
 
     // /play route renders Outlet cleanly
     mockPathname = '/play'

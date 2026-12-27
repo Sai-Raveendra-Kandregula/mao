@@ -55,9 +55,9 @@ export function CollectionsAllPreview() {
     const handleSelect = (id: number) => {
         setFocusedCollectionId(id)
         void navigate({
-            to: './collection-{$id}',
+            to: '/collection-{$col_id}',
             params: {
-                id: `${id}`,
+                col_id: `${id}`,
             },
             search: (prev) => ({
                 ...prev,
