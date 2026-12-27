@@ -49,7 +49,6 @@ describe('CastCarousel & CrewCarousel', () => {
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/person-{$id}',
       params: { id: '2' },
-      search: { fromTrigger: 'person_2' },
     })
   })
 })

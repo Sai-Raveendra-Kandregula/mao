@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { TitleGroup } from '#components/mao/title-group'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { getMovies } from '../../api/generated/clients/getMovies'
@@ -14,12 +14,9 @@ export function GenrePreview({ genre_name, hasTitleOpen = false }: {
     const navigate = useNavigate({
         from: '/genre-{$genre_name}'
     })
-    const { fromTrigger } = useSearch({
-        from: '/_home',
-    })
     const selectedGenre = genre_name
     useDocumentTitle(selectedGenre || 'Genre')
-    const trigger = fromTrigger || 'home_genre'
+    const trigger = 'home_genre'
 
     const queryParams = useMemo(
         () => ({

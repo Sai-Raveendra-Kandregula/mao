@@ -264,7 +264,6 @@ export type TitleHeroMovie = GetMovieByIdStatus200 | MovieSummary
 
 export interface TitleHeroSectionProps {
     movie: TitleHeroMovie
-    fromTrigger?: string
     isFromOverlay?: boolean
     isReady?: boolean
     animateFromBelow?: boolean
@@ -282,7 +281,6 @@ export interface TitleHeroSectionProps {
 
 export function TitleHeroSection({
     movie,
-    fromTrigger,
     isFromOverlay = false,
     isReady = true,
     animateFromBelow = false,
@@ -505,7 +503,7 @@ export function TitleHeroSection({
                                     key={rawPosterUrl}
                                     src={posterUrl}
                                     alt={movie.title}
-                                    layoutId={isFromOverlay ? `title-${fromTrigger}-${movie.id}-backdrop` : undefined}
+                                    layoutId={isFromOverlay ? `title-${movie.id}-backdrop` : undefined}
                                     backdropSlideDirection={backdropSlideDirection}
                                     skipInitialFade={Boolean(isFromOverlay && showActions)}
                                 />
@@ -554,7 +552,7 @@ export function TitleHeroSection({
                                 <motion.div
                                     key={`info-${movie.id}`}
                                     layout={isFromOverlay && backdropSlideDirection === undefined ? 'y' : undefined}
-                                    layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${fromTrigger}-${movie.id}-info` : undefined}
+                                    layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${movie.id}-info` : undefined}
                                     initial={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 0, y: 14 } : undefined}
                                     animate={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 1, y: 0 } : undefined}
                                     transition={{ duration: 0.25, ease: 'easeOut' }}
@@ -620,7 +618,7 @@ export function TitleHeroSection({
                                         <motion.div
                                             ref={actionsRef}
                                             layout={isFromOverlay && backdropSlideDirection === undefined ? 'y' : undefined}
-                                            layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${fromTrigger}-${movie.id}-actions` : undefined}
+                                            layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${movie.id}-actions` : undefined}
                                             initial={false}
                                             animate={{ opacity: 1 }}
                                             transition={{
@@ -654,7 +652,7 @@ export function TitleHeroSection({
                                                                 focusOnMount={focusPlayOnMount}
                                                                 onArrowPress={undefined}
                                                                 onClick={() => {
-                                                                    play({ media_id: selectedMediaId, from_start: !hasSavedProgress, fromTrigger })
+                                                                    play({ media_id: selectedMediaId, from_start: !hasSavedProgress })
                                                                 }}
                                                                 size="lg"
                                                                 blockScrollPosition="end"
@@ -679,7 +677,7 @@ export function TitleHeroSection({
                                                                     focusKey="TITLE_ACTION_RESTART"
                                                                     onArrowPress={undefined}
                                                                     onClick={() => {
-                                                                        play({ media_id: selectedMediaId, from_start: true, fromTrigger })
+                                                                        play({ media_id: selectedMediaId, from_start: true })
                                                                     }}
                                                                     blockScrollPosition="end"
                                                                 >
@@ -772,7 +770,7 @@ export function TitleHeroSection({
                                 <motion.div
                                     key={`details-${movie.id}`}
                                     layout={isFromOverlay && backdropSlideDirection === undefined ? 'y' : undefined}
-                                    layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${fromTrigger}-${movie.id}-details` : undefined}
+                                    layoutId={isFromOverlay && backdropSlideDirection === undefined ? `title-${movie.id}-details` : undefined}
                                     initial={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 0, y: 16 } : undefined}
                                     animate={isFromOverlay && (!showActions || backdropSlideDirection !== undefined) ? { opacity: 1, y: 0 } : undefined}
                                     transition={{ duration: 0.25, ease: 'easeOut' }}

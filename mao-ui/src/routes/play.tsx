@@ -40,7 +40,6 @@ const playSearchSchema = z.object({
   audio: z.coerce.number().optional(),
   sub: z.coerce.number().optional(),
   start_at: z.coerce.number().optional(),
-  fromTrigger: z.string().optional(),
 })
 
 function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
@@ -56,16 +55,12 @@ function PlayErrorComponent({ error, reset }: ErrorComponentProps) {
     if (canGoBackInApp()) {
       window.history.back()
     } else {
-      const from = params.fromTrigger || ''
       navigate({
         to: '/title-{$id}',
         params: {
           id: `${params.title_id}`,
         },
         replace: true,
-        search: {
-          ...(from ? { fromTrigger: from } : {}),
-        },
       })
     }
   }
@@ -706,16 +701,12 @@ function RouteComponent() {
     if (canGoBackInApp()) {
       window.history.back()
     } else {
-      const from = search.fromTrigger || ''
       if (search.episode_id) {
         navigate({
           to: '/show-{$show_id}',
           replace: true,
           params: {
             show_id: `${search.title_id}`,
-          },
-          search: {
-            ...(from ? { fromTrigger: from } : {}),
           },
         })
       }
@@ -726,28 +717,21 @@ function RouteComponent() {
             id: `${search.title_id}`,
           },
           replace: true,
-          search: {
-            ...(from ? { fromTrigger: from } : {}),
-          },
         })
       }
     }
-  }, [navigate, search.title_id, search.episode_id, search.fromTrigger])
+  }, [navigate, search.title_id, search.episode_id])
 
   const replaceWithTitlePreview = useCallback(() => {
     markNavigatingBack()
-    const from = search.fromTrigger || ''
     navigate({
       to: '/title-{$id}',
       params: {
         id: `${search.title_id}`,
       },
       replace: true,
-      search: {
-        ...(from ? { fromTrigger: from } : {}),
-      },
     })
-  }, [navigate, search.title_id, search.episode_id, search.fromTrigger])
+  }, [navigate, search.title_id, search.episode_id])
 
   const ignoreActivityUntilRef = useRef(0)
 

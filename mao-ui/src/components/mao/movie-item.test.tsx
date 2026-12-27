@@ -100,11 +100,7 @@ describe('MovieItem', () => {
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/title-{$id}',
       params: { id: '77' },
-      search: expect.any(Function),
     })
-    const searchFn = navigateMock.mock.calls[0][0].search
-    expect(searchFn({})).toEqual({ fromTrigger: 'recently_added' })
-    expect(searchFn({})).not.toHaveProperty('title_id')
 
     // playOnEnter routes directly to /play when watch_progress exists (after 400ms nav debounce)
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)

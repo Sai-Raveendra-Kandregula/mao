@@ -117,7 +117,6 @@ export function HeaderBar({
     const navigate = useNavigate();
     const { type } = useHeaderContext()
     const pathname = useRouterState({ select: (s) => s.location.pathname })
-    const searchParams = useRouterState({ select: (s) => s.location.search as Record<string, unknown> })
     const cleanPath = pathname.replace(/\/+$/, '') || '/'
     const { user, activeProfile } = useAuth()
 

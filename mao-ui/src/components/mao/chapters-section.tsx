@@ -11,10 +11,9 @@ interface ChapterCardProps {
     chapter: ChapterInfo
     titleId: number
     mediaFileId?: number
-    fromTrigger?: string
 }
 
-const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, fromTrigger }: ChapterCardProps) {
+const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId }: ChapterCardProps) {
     const navigate = useNavigate()
 
     const actuallyHasChapterTitle = Number.isNaN(parseInt(chapter.title.replace("Chapter","").trim()))
@@ -26,7 +25,6 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
                 title_id: titleId,
                 mediaId: mediaFileId,
                 start_at: chapter.start_seconds,
-                fromTrigger,
             },
         })
     }
@@ -58,11 +56,11 @@ const ChapterCard = memo(function ChapterCard({ chapter, titleId, mediaFileId, f
                 )}
                 <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-transparent" />
                 <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                    <div className="flex size-10 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-xs">
+                    <div className="flex size-10 items-center justify-center rounded-full bg-black/80 text-white">
                         <PlayIcon className="size-4 fill-current translate-x-0.5" />
                     </div>
                 </div>
-                <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 text-xs tabular-nums text-zinc-200 backdrop-blur-xs">
+                <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-xs tabular-nums text-zinc-200">
                     {formatTime(Math.floor(chapter.start_seconds))}
                 </span>
             </div>
@@ -82,10 +80,9 @@ interface ChaptersSectionProps {
     chapters: ChapterInfo[]
     titleId: number
     mediaFileId?: number
-    fromTrigger?: string
 }
 
-export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId, mediaFileId, fromTrigger }: ChaptersSectionProps) {
+export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId, mediaFileId }: ChaptersSectionProps) {
     if (!chapters || chapters.length === 0) return null
 
     return (
@@ -109,7 +106,6 @@ export const ChaptersSection = memo(function ChaptersSection({ chapters, titleId
                             chapter={chapter}
                             titleId={titleId}
                             mediaFileId={mediaFileId}
-                            fromTrigger={fromTrigger}
                         />
                     ))}
                 </MaoCarousel>

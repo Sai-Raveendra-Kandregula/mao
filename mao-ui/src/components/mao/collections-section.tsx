@@ -1,13 +1,11 @@
 import { memo, useEffect, useMemo } from 'react'
 import { ChevronRight, Layers } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
 import { saveCurrentHomeScroll } from '#lib/scroll-memory'
 import { getCachedImageUrl, preloadImages } from '#lib/image-cache'
 import { cn } from 'cn'
 import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
-import { getCollectionByIdQueryOptions, useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
-import { getMovieByIdQueryOptions } from '../../api/generated/hooks/useGetMovieById'
+import { useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
 import { MovieItem } from './movie-item'
 import { MaoCarousel } from './perf-components/CSSCarousel'
 import { FocusableCard } from './focusable-div'
@@ -27,7 +25,6 @@ export const CollectionCard = memo(function CollectionCard({
     focusKeyPrefix = 'COLLECTION_CARD_',
     onSelect,
 }: CollectionCardProps) {
-    const queryClient = useQueryClient()
     const rawImgUrl = collection.poster_url || collection.backdrop_url
     const imgUrl = getCachedImageUrl(rawImgUrl)
 
@@ -51,19 +48,6 @@ export const CollectionCard = memo(function CollectionCard({
             }
         }
     }, [rawImgUrl, collection.backdrop_url])
-
-    const prefetchCollection = () => {
-        preloadImages([rawImgUrl, collection.backdrop_url], { priority: 'high' })
-        void queryClient
-            .query(getCollectionByIdQueryOptions({ path: { id: collection.id } }))
-            .then((detail) => {
-                const firstMovieId = detail?.movies?.[0]?.id
-                if (firstMovieId) {
-                    void queryClient.query(getMovieByIdQueryOptions({ path: { id: firstMovieId } }))
-                }
-            })
-            .catch(() => { })
-    }
 
     return (
         <FocusableCard
@@ -147,7 +131,6 @@ export const CollectionMoviesRow = memo(function CollectionMoviesRow({
 interface CollectionsSectionProps {
     collections: CollectionSummary[]
     hasMore?: boolean
-    fromTrigger: string
 }
 
 function ViewAllCollectionsCard({ onOpen }: { onOpen: () => void }) {
@@ -180,7 +163,6 @@ function ViewAllCollectionsCard({ onOpen }: { onOpen: () => void }) {
 export const CollectionsSection = memo(function CollectionsSection({
     collections,
     hasMore: externalHasMore,
-    fromTrigger,
 }: CollectionsSectionProps) {
     const navigate = useNavigate({
         from: '/'
@@ -207,7 +189,6 @@ export const CollectionsSection = memo(function CollectionsSection({
             params: {
                 col_id: `${id}`
             },
-            search: (prev) => ({ ...prev, fromTrigger }),
         })
     }
 

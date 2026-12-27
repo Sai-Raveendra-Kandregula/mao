@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, type ReactNode } from 'react'
 import { Compass, Sparkles } from 'lucide-react'
 import { MaoCarousel } from '#components/mao/perf-components/CSSCarousel'
 import { MovieItem } from '#components/mao/movie-item'
-import { SpatialNavigation } from '#lib/spatial-navigation'
+import { scheduleLayoutUpdate } from '#lib/spatial-navigation'
 import { useGetSimilarMovies } from '../../api/generated/hooks/useGetSimilarMovies'
 import { useGetRecommendedMovies } from '../../api/generated/hooks/useGetRecommendedMovies'
 import type { MovieSummary } from '../../api/generated/types/MovieSummary'
@@ -23,7 +23,7 @@ function TitleMovieCarouselRow({
     useEffect(() => {
         if (movies.length === 0) return
         const timer = window.setTimeout(() => {
-            SpatialNavigation.updateAllLayouts()
+            scheduleLayoutUpdate()
         }, 50)
         return () => window.clearTimeout(timer)
     }, [movies.length])

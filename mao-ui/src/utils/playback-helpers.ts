@@ -10,11 +10,9 @@ export function usePlayTitle(title_id?: number, mediaId?: number) {
     const play = useCallback(({
         media_id,
         from_start = false,
-        fromTrigger,
     } : {
         from_start?: boolean
         media_id?: number
-        fromTrigger?: string
     }) => {
         if (!title_id) {
             return
@@ -28,7 +26,6 @@ export function usePlayTitle(title_id?: number, mediaId?: number) {
             search: {
                 title_id,
                 mediaId: media_id || mediaId,
-                fromTrigger,
             },
         })
     }, [navigate, title_id, mediaId])

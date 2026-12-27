@@ -39,7 +39,7 @@ describe('ViewAllPreview', () => {
   it('renders sorted section title and TitleGrid movies, and closes on back', async () => {
     const qc = new QueryClient()
     mockSearch = {}
-    const { container, rerender } = render(
+    const { container } = render(
       <QueryClientProvider client={qc}>
         <HeaderProvider>
           <ViewAllPreview sort="rating" />

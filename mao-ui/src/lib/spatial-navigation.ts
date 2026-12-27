@@ -35,6 +35,24 @@ export function useFocusable<T = any>(
   })
 }
 
+let pendingLayoutRaf: number | null = null
+
+/**
+ * Coalesces multiple SpatialNavigation.updateAllLayouts() calls within the
+ * same animation frame into a single layout sweep.
+ */
+export function scheduleLayoutUpdate() {
+  if (typeof requestAnimationFrame === 'undefined') {
+    SpatialNavigation.updateAllLayouts()
+    return
+  }
+  if (pendingLayoutRaf !== null) return
+  pendingLayoutRaf = requestAnimationFrame(() => {
+    pendingLayoutRaf = null
+    SpatialNavigation.updateAllLayouts()
+  })
+}
+
 export {
   FocusContext,
   setFocus,
@@ -262,7 +280,7 @@ export function initSpatialNavigation(): () => void {
             to: currentPath,
             replace: true,
             search: (prev: any) => {
-              const { title_id: _tid, fromTrigger: _ft, ...rest } = prev || {}
+              const { title_id: _tid, ...rest } = prev || {}
               return rest
             },
           } as any)
@@ -327,102 +345,12 @@ export function initSpatialNavigation(): () => void {
         return
       }
     }
-
-    // Remote navigation fallback: If D-pad is pressed but no element is currently focused
-    const isNavigationKey =
-      keyCode === 37 ||
-      keyCode === 38 ||
-      keyCode === 39 ||
-      keyCode === 40 ||
-      keyCode === 13 ||
-      keyCode === 28 ||
-      e.key === 'ArrowLeft' ||
-      e.key === 'ArrowRight' ||
-      e.key === 'ArrowUp' ||
-      e.key === 'ArrowDown' ||
-      e.key === 'Left' ||
-      e.key === 'Right' ||
-      e.key === 'Up' ||
-      e.key === 'Down' ||
-      e.key === 'Enter'
-
-    // if (isNavigationKey && !getActiveDialog() && !getCurrentFocusKey()) {
-    //   if (doesFocusableExist('HERO_SPOTLIGHT')) {
-    //     setFocus('HERO_SPOTLIGHT')
-    //   } else if (doesFocusableExist('NAV_HOME')) {
-    //     setFocus('NAV_HOME')
-    //   } else {
-    //     setFocus(ROOT_FOCUS_KEY)
-    //   }
-    // }
   }
 
-  let lastPointerDownAt = 0
-
-  const handlePointerDown = () => {
-    lastPointerDownAt = Date.now()
-  }
-
-  // Universal handler: when ANY element receives keyboard/remote focus, scroll it into view centered
-  const handleFocusIn = (e: FocusEvent) => {
-    if (Date.now() - lastPointerDownAt < 400) return
-
-    const target = e.target as HTMLElement | null
-    if (!target || typeof target.scrollIntoView !== 'function') return
-
-    const currentPath = window.location.pathname || router.state.location?.pathname || '/'
-    if (currentPath.startsWith('/settings')) {
-      return
-    }
-
-    const scrollBehavior: ScrollBehavior = isWebOS() ? 'instant' : 'smooth'
-
-    // If inside dialog or modal, never scroll outer page
-    if (target.closest('[role="dialog"], [data-slot="dialog-content"]')) {
-      return
-    }
-
-    // MaoScrollArea handles TV scrolling via GPU transform; avoid native scrollIntoView fighting it
-    if (isWebOS() && target.closest('[data-mao-scroll="true"]')) {
-      return
-    }
-
-    if ("data-mao-role" in target.dataset) {
-      if (target.dataset["data-mao-role"] === "focusable-button") { // they handle scroll by themselves
-        return
-      }
-    }
-
-    if (target.closest('header')) {
-      const scrollContainer = document.querySelector('[data-slot="scroll-area-viewport"]') || document.querySelector('main')?.parentElement
-      if (scrollContainer && typeof scrollContainer.scrollTo === 'function') {
-        scrollContainer.scrollTo({ top: 0, behavior: scrollBehavior })
-      } else {
-        window.scrollTo({ top: 0, behavior: scrollBehavior })
-      }
-      return
-    }
-
-    const carouselWindow = target.closest<HTMLElement>('[data-carousel-role="window"]')
-    if (carouselWindow) {
-      return
-    }
-
-    target.scrollIntoView({
-      behavior: scrollBehavior,
-      block: 'center',
-      inline: 'nearest',
-    })
-  }
-
-  window.addEventListener('pointerdown', handlePointerDown, true)
   window.addEventListener('keydown', handleKeyDown, true)
-  // window.addEventListener('focusin', handleFocusIn, true)
 
   return () => {
-    window.removeEventListener('pointerdown', handlePointerDown, true)
     window.removeEventListener('keydown', handleKeyDown, true)
-    // window.removeEventListener('focusin', handleFocusIn, true)
     // Do NOT destroy Norigin engine here; it is a singleton across the SPA lifecycle.
   }
 }

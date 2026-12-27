@@ -103,4 +103,24 @@ describe('MaoCarousel', () => {
 
     vi.restoreAllMocks()
   })
+
+  it('scales auto-sized card width with root font-size for TV webOS vmax scaling', () => {
+    const prevFontSize = document.documentElement.style.fontSize
+    const prevWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { value: 1920, configurable: true })
+    document.documentElement.style.fontSize = '21.2px'
+
+    try {
+      const { container } = render(
+        <MaoCarousel id="TV_SCALE_CAROUSEL">
+          <CarouselChild label="Poster 1" />
+        </MaoCarousel>
+      )
+      const item = container.querySelector('[data-carousel-item="0"]') as HTMLElement
+      expect(item.style.width).toBe('318px')
+    } finally {
+      document.documentElement.style.fontSize = prevFontSize
+      Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true })
+    }
+  })
 })

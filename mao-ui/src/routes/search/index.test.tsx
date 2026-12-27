@@ -92,7 +92,6 @@ describe('SearchPage', () => {
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/title-{$id}',
       params: { id: '1' },
-      search: expect.any(Function),
     })
     fireEvent.click(screen.getByText('Attack on Titan'))
     expect(navigateMock).toHaveBeenCalledWith({

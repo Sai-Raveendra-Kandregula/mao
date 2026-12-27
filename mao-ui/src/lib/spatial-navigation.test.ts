@@ -137,14 +137,7 @@ describe('spatial-navigation', () => {
   })
 
   it('stops ArrowRight/ArrowLeft in text input only when cursor is not at boundary', () => {
-    const router = {
-      history: { canGoBack: () => false },
-      state: { location: { pathname: '/search', search: { q: 'dune' } } },
-      subscribe: vi.fn(() => () => {}),
-      navigate: vi.fn(),
-    } as any
-
-    const cleanup = initSpatialNavigation(router)
+    const cleanup = initSpatialNavigation()
     const input = document.createElement('input')
     input.type = 'text'
     input.value = 'dune'

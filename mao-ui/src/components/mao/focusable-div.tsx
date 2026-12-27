@@ -56,7 +56,8 @@ export function FocusableCard({
 
     const classNameWrapper = cn(
         'group block w-full select-none text-left focus:outline-none! cursor-pointer',
-        'will-change-transform transition-transform duration-250 ease-out transform-gpu',
+        'transition-transform duration-250 ease-out transform-gpu',
+        'focus:will-change-transform hover:will-change-transform data-[focused=true]:will-change-transform',
         'focus:scale-106 hover:scale-106',
         focused && 'scale-106',
         focused && focusRing && "ring-2 ring-white",

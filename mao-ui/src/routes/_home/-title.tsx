@@ -1,7 +1,7 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { useScroll } from 'motion/react'
 import { useGetMovieById } from '../../api/generated/hooks/useGetMovieById'
-import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
+import { scheduleLayoutUpdate, setFocus } from '#lib/spatial-navigation'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { ChaptersSection } from '#components/mao/chapters-section'
@@ -18,10 +18,6 @@ export function TitlePreview({id} : {
     id : number
 }) {
     const navigate = useNavigate();
-    const { fromTrigger } = useSearch({
-        from: '/_home'
-    })
-
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     // Track scroll progress of the modal container
@@ -29,12 +25,18 @@ export function TitlePreview({id} : {
         container: scrollContainerRef,
     });
 
-    const isFromOverlay = fromTrigger === 'home_collection' || fromTrigger === 'home_genre'
+    const hasSavedFocus = Boolean(getRouteFocusState(`/title-${id}`))
+
+    const { data: movie } = useGetMovieById({
+        path: { id: id }
+    })
+
+    const skipStageDelay = hasSavedFocus || Boolean(movie)
     const [infoOpen, setInfoOpen] = useState(false)
-    const [stage, setStage] = useState(() => (isFromOverlay ? 2 : 0))
+    const [stage, setStage] = useState(() => (skipStageDelay ? 2 : 0))
 
     useEffect(() => {
-        if (isFromOverlay) {
+        if (skipStageDelay) {
             setStage(2)
             return
         }
@@ -52,19 +54,7 @@ export function TitlePreview({id} : {
                 clearTimeout(innerTimer)
             }
         }
-    }, [id, isFromOverlay])
-
-    // const { ref: actionsRef, focusKey: actionsFocusKey, hasFocusedChild: actionsHasFocus } = useFocusable({
-    //     focusKey: 'TITLE_ACTIONS',
-    //     trackChildren: true,
-    //     saveLastFocusedChild: true,
-    // })
-
-    const { data: movie } = useGetMovieById({
-        path: { id: id }
-    })
-
-    const hasSavedFocus = Boolean(getRouteFocusState(`/title-${id}`))
+    }, [id, skipStageDelay])
 
     const { isRestored } = useRouteFocusMemory({
         routeKey: `/title-${id}`,
@@ -77,8 +67,8 @@ export function TitlePreview({id} : {
 
     useEffect(() => {
         if (stage < 2) return
-        const t1 = setTimeout(() => SpatialNavigation.updateAllLayouts(), 50)
-        const t2 = setTimeout(() => SpatialNavigation.updateAllLayouts(), 350)
+        const t1 = setTimeout(() => scheduleLayoutUpdate(), 50)
+        const t2 = setTimeout(() => scheduleLayoutUpdate(), 350)
         return () => {
             clearTimeout(t1)
             clearTimeout(t2)
@@ -107,7 +97,6 @@ export function TitlePreview({id} : {
                         chapters={chapters}
                         titleId={id}
                         mediaFileId={movie?.media_files?.[0]?.id}
-                        fromTrigger={fromTrigger}
                     />
                 ),
             })
@@ -157,7 +146,7 @@ export function TitlePreview({id} : {
         }
 
         return sections
-    }, [movie, id, fromTrigger])
+    }, [movie, id])
 
     const sectionKeys = useMemo(
         () => ['TITLE_NAV_BACK', 'TITLE_ACTIONS', ...bottomSections.map((section) => section.key)],
@@ -222,8 +211,6 @@ export function TitlePreview({id} : {
                 {movie && (
                     <TitleHeroSection
                         movie={movie}
-                        fromTrigger={fromTrigger}
-                        isFromOverlay={isFromOverlay}
                         isReady={stage >= 1}
                         focusPlayOnMount={!hasSavedFocus}
                         scrollY={scrollY}

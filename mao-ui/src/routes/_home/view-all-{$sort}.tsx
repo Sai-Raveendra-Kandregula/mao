@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { useRouteFocusMemory } from '#lib/focus-memory'
 import { ViewAllPreview } from './-view-all'
 
 export const Route = createFileRoute('/_home/view-all-{$sort}')({
@@ -7,5 +8,12 @@ export const Route = createFileRoute('/_home/view-all-{$sort}')({
 
 function RouteComponent() {
   const { sort } = Route.useParams()
-  return <ViewAllPreview sort={sort as any} />
+  const { isRestored } = useRouteFocusMemory({
+    routeKey: `/view-all-${sort}`,
+  })
+  return (
+    <div className={`transition-opacity duration-200 ${isRestored ? 'opacity-100' : 'opacity-0'}`}>
+      <ViewAllPreview key={`view-all-overlay-${sort}`} sort={sort as any} />
+    </div>
+  )
 }

@@ -38,7 +38,6 @@ export const ShowSection = memo(function ShowSection({ title, shows }: ShowSecti
               void navigate({
                 to: '/show-{$show_id}',
                 params: { show_id: `${show.id}`, },
-                search: { fromTrigger: itemFocusKey },
               })
             }
 
@@ -65,7 +64,7 @@ export const ShowSection = memo(function ShowSection({ title, shows }: ShowSecti
                       </div>
                     )}
                     {nextUp && (
-                      <div className="absolute bottom-2 left-2 rounded bg-black/80 px-2 py-0.5 text-xs font-medium text-white tabular-nums backdrop-blur-sm">
+                      <div className="absolute bottom-2 left-2 rounded bg-black/80 px-2 py-0.5 text-xs font-medium text-white tabular-nums">
                         {formatEpisodeTag(nextUp.season_number, nextUp.episode_number)}
                       </div>
                     )}

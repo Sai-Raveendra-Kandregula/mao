@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { FocusingButton } from '#components/focus-btn'
@@ -68,7 +68,7 @@ export function OverlayContainer({
                             size="icon-lg"
                             onArrowPress={onBackArrowPress}
                             onClick={onClose}
-                            className="pointer-events-auto rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-black/60"
+                            className="pointer-events-auto rounded-full bg-black/70 text-white hover:bg-black/85"
                         >
                             <ArrowLeft className="size-6" />
                         </FocusingButton>

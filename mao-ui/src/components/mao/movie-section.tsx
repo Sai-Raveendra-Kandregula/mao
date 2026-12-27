@@ -38,9 +38,6 @@ function ViewMoreCard({
         navigate({
             to: '/view-all-{$sort}',
             params: { sort: viewMoreSearch.sort || 'recently_added' },
-            search: {
-                fromTrigger: `view_all_${viewMoreSearch.sort || 'all'}`,
-            },
         })
     }
 
@@ -75,9 +72,6 @@ function ViewMoreCard({
                 // ref={ref}
                 to="/view-all-{$sort}"
                 params={{ sort: viewMoreSearch.sort || 'recently_added' }}
-                search={{
-                    fromTrigger: `view_all_${viewMoreSearch.sort || 'all'}`,
-                }}
                 onClick={(e) => {
                     e.preventDefault()
                     openViewAll()

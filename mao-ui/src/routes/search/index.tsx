@@ -208,10 +208,10 @@ function toSearchMovieSummary(entry: SearchResultItem): SearchMovieSummary {
         return {
             id: show.id,
             title: show.name,
-            overview: show.overview,
-            release_date: show.first_air_date,
+            overview: show.overview ?? '',
+            release_date: show.first_air_date ?? '',
             vote_average: show.vote_average,
-            images: show.images,
+            images: show.images ?? { poster_url: '', backdrop_url: '', logo_url: '' },
             _itemType: 'show',
         }
     }
@@ -584,7 +584,6 @@ function toSearchMovieSummary(entry: SearchResultItem): SearchMovieSummary {
                                         void navigate({
                                             to: '/title-{$id}',
                                             params: { id: String(entry.id) },
-                                            search: (prev) => ({ ...prev, fromTrigger: 'search' }),
                                         })
                                     }
                                 }}

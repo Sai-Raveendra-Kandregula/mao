@@ -45,10 +45,6 @@ describe('CollectionsAllPreview', () => {
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/collection-{$col_id}',
       params: { col_id: '1' },
-      search: expect.any(Function),
-    })
-    expect(navigateMock.mock.calls[0][0].search({})).toEqual({
-      fromTrigger: 'home_collections_all',
     })
 
     // Close via back button

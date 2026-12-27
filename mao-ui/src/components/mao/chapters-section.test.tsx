@@ -24,7 +24,6 @@ describe('ChaptersSection', () => {
       <ChaptersSection
         titleId={10}
         mediaFileId={5}
-        fromTrigger="title_10"
         chapters={[
           { index: 1, title: 'Intro', start_seconds: 0, end_seconds: 90, thumbnail_url: '/c/1.jpg' },
           { index: 2, title: 'Climax', start_seconds: 1800, end_seconds: 2400 },
@@ -43,7 +42,6 @@ describe('ChaptersSection', () => {
         title_id: 10,
         mediaId: 5,
         start_at: 1800,
-        fromTrigger: 'title_10',
       },
     })
   })

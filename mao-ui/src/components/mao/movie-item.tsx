@@ -3,7 +3,6 @@ import type { MovieSummary } from "../../api/generated/types/MovieSummary"
 import { cn } from "cn"
 import { Film, Star } from "lucide-react"
 import { memo, useEffect, useRef } from "react"
-import { motion } from "motion/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { getMovieByIdQueryOptions } from "../../api/generated/hooks/useGetMovieById"
 import { saveCurrentHomeScroll } from "#lib/scroll-memory"
@@ -97,7 +96,7 @@ export const MovieItem = memo(function MovieItem({
             onSelect(movie)
         }
         else {
-            navigate({ to: "/title-{$id}", params: { id: `${movie.id}` }, search: (prev) => ({ ...prev, fromTrigger: from }) })
+            navigate({ to: "/title-{$id}", params: { id: `${movie.id}` } })
         }
     }
 
@@ -109,29 +108,32 @@ export const MovieItem = memo(function MovieItem({
     const backdropUrl = movie.images?.backdrop_url || movie.images?.poster_url
     const logoUrl = movie.images?.logo_url
 
-    const preloadTimerID = useRef(-1)
+    const preloadTimerID = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-    useEffect(() => {
-        return () => {
-            if (preloadTimerID.current > 0) {
-                clearTimeout(preloadTimerID.current)
-            }
+    const cancelPrefetch = () => {
+        if (preloadTimerID.current !== null) {
+            clearTimeout(preloadTimerID.current)
+            preloadTimerID.current = null
         }
-    }, [])
+    }
+
+    const schedulePrefetch = (delayMs: number) => {
+        cancelPrefetch()
+        preloadTimerID.current = setTimeout(() => {
+            preloadTimerID.current = null
+            void queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
+            preloadImages([pUrlRaw, backdropUrl, logoUrl], { priority: 'low' })
+        }, delayMs)
+    }
+
+    useEffect(() => cancelPrefetch, [])
 
     return (
         <FocusableCard
             focusKey={itemFocusKey}
             onFocus={() => {
                 onHoverMovie?.(movie)
-                if (preloadTimerID.current > 0) {
-                    clearTimeout(preloadTimerID.current)
-                }
-                const timer = setTimeout(() => {
-                    void queryClient.prefetchQuery(getMovieByIdQueryOptions({ path: { id: movie.id } }))
-                    preloadImages([pUrlRaw, backdropUrl, logoUrl], { priority: 'high' })
-                }, 120)
-                preloadTimerID.current = timer
+                schedulePrefetch(120)
             }}
             onEnterPress={() => {
                 handleNavigate()
@@ -140,16 +142,16 @@ export const MovieItem = memo(function MovieItem({
         >
             <MotionLink
                 to={linkTo}
-                search={(prev) => ({ ...prev, fromTrigger: from })}
                 onClick={(e) => {
                     e.preventDefault()
                     handleNavigate()
                 }}
                 onMouseEnter={() => {
                     onHoverMovie?.(movie)
-                    preloadImages([pUrlRaw, backdropUrl, logoUrl], { priority: 'high' })
-                    queryClient.query(getMovieByIdQueryOptions({ path: { id: movie.id } }))
+                    schedulePrefetch(50)
                 }}
+                onMouseLeave={cancelPrefetch}
+                onBlur={cancelPrefetch}
                 preload={prefetch ? "intent" : prefetch}
                 className="min-h-0 h-full grid grid-cols-1 grid-rows-[1fr_auto] gap-1"
             >
@@ -163,11 +165,7 @@ export const MovieItem = memo(function MovieItem({
                     cardClassName
                 )}>
                     {posterUrl ? (
-                        <motion.img
-                            // layout={focused}
-                            // layoutId={`title-${from}-${movie.id}-bg`}
-                            key={`title-${from}-${movie.id}-bg`}
-                            transition={{ type: 'tween', duration: 0.6, ease: 'easeOut' }}
+                        <img
                             src={posterUrl}
                             alt={movie.title}
                             decoding="async"

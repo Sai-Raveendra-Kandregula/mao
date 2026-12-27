@@ -1,19 +1,13 @@
 import { createFileRoute, Outlet, useChildMatches } from '@tanstack/react-router'
 import { useDocumentTitle } from '#hooks/use-document-title'
-import z from 'zod'
 import { doesFocusableExist, getCurrentFocusKey, setFocus, SpatialFocusGroupContext } from '#lib/spatial-navigation'
 import { HomePage } from './-home-page'
 import { getHomeQueryOptions } from '../../api/generated/hooks/useGetHome'
 import { clearSavedHomeScroll, getSavedHomeScroll } from '#lib/scroll-memory'
 import { useEffect } from 'react'
 
-const qParams = z.object({
-  fromTrigger: z.string().default("").catch("").optional(),
-})
-
 export const Route = createFileRoute('/_home')({
   component: Index,
-  validateSearch: qParams,
   loader: ({ context }) => {
     void context.queryClient.query(getHomeQueryOptions())
   },

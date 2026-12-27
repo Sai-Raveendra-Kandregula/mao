@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { clearRouteFocus, getRouteFocusState, saveRouteFocus } from '#lib/focus-memory'
 
 const setFocusMock = vi.hoisted(() => vi.fn())
-const doesFocusableExistMock = vi.hoisted(() => vi.fn(() => true))
+const doesFocusableExistMock = vi.hoisted(() => vi.fn((_key: string) => true))
 const getCurrentFocusKeyMock = vi.hoisted(() => vi.fn<() => string | null>(() => null))
 const loaderDataMock = vi.hoisted(() => ({ id: 5, genre_name: 'Action' }))
 const navigateMock = vi.hoisted(() => vi.fn())
@@ -22,7 +22,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 
 vi.mock('#lib/spatial-navigation', () => ({
   setFocus: (...args: any[]) => setFocusMock(...args),
-  doesFocusableExist: (...args: any[]) => doesFocusableExistMock(...args),
+  doesFocusableExist: (key: string) => doesFocusableExistMock(key),
   getCurrentFocusKey: () => getCurrentFocusKeyMock(),
   SpatialNavigation: {
     updateAllLayouts: vi.fn(),

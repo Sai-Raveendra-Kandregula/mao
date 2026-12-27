@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { TitleGroup } from '#components/mao/title-group'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useGetCollectionById } from '../../api/generated/hooks/useGetCollectionById'
@@ -15,11 +15,7 @@ export function CollectionPreview({
     onTitleSelect ?: (m : MovieSummary) => void
 }) {
     const navigate = useNavigate()
-    const { fromTrigger } = useSearch({
-        from: '/_home',
-    })
-    
-    const trigger = fromTrigger || 'home_collection'
+    const trigger = 'home_collection'
 
     const { data: detail } = useGetCollectionById(
         { path: { id } },

@@ -42,11 +42,14 @@ export interface MaoCarouselProps {
 function getResponsiveCardWidth(): number {
     if (typeof window === "undefined") return 216;
     const w = window.innerWidth;
-    if (w >= 1536) return 240; // 2xl:w-60
-    if (w >= 1024) return 216; // lg:w-54
-    if (w >= 768) return 192;  // md:w-48
-    if (w >= 640) return 176;  // sm:w-44
-    return 144;                // w-36
+    const rootFontSize =
+        parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const rem = rootFontSize / 16;
+    if (w >= 1536) return Math.round(240 * rem); // 2xl:w-60 (15rem)
+    if (w >= 1024) return Math.round(216 * rem); // lg:w-54 (13.5rem)
+    if (w >= 768) return Math.round(192 * rem);  // md:w-48 (12rem)
+    if (w >= 640) return Math.round(176 * rem);  // sm:w-44 (11rem)
+    return Math.round(144 * rem);                // w-36 (9rem)
 }
 
 export function MaoCarousel({

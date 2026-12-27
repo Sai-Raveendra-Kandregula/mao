@@ -94,7 +94,7 @@ describe('TitleGroup', () => {
     expect(navigateMock).toHaveBeenCalledWith(
       expect.objectContaining({
         to: '/play',
-        search: expect.objectContaining({ title_id: 1, fromTrigger: 'collection_5' }),
+        search: expect.objectContaining({ title_id: 1 }),
       })
     )
 

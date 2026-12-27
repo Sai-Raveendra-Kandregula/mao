@@ -632,8 +632,8 @@ export function ManageTitleDetail({
                         </Button>
 
                         <Link
-                            to="/"
-                            search={{ title_id: movie.id }}
+                            to="/title-{$id}"
+                            params={{ id: String(movie.id) }}
                             className="inline-flex h-8 items-center gap-2 rounded-md bg-white px-3 text-xs font-semibold text-black transition-colors hover:bg-white/90"
                         >
                             <span>Open Title Page</span>

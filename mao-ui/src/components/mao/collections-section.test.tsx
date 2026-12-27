@@ -92,7 +92,6 @@ describe('collections-section', () => {
         <CollectionsSection
           collections={[{ id: 5, name: 'Dune Saga', movie_count: 1 } as any]}
           hasMore={true}
-          fromTrigger="home_collection"
         />
       </QueryClientProvider>
     )

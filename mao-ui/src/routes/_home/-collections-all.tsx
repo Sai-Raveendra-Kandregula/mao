@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Layers } from 'lucide-react'
 import { CollectionCard } from '#components/mao/collections-section'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
-import { SpatialNavigation, setFocus } from '#lib/spatial-navigation'
 import { useDocumentTitle } from '#hooks/use-document-title'
 import { useListCollections } from '../../api/generated/hooks/useListCollections'
 
@@ -16,36 +15,6 @@ export function CollectionsAllPreview() {
 
     const { data: collections = [], isLoading } = useListCollections()
 
-    const [focusedCollectionId, setFocusedCollectionId] = useState<number | null>(null)
-    const hasInitializedFocusRef = useRef(false)
-
-    useEffect(() => {
-        if (!isLoading && collections.length > 0 && !hasInitializedFocusRef.current) {
-            const targetId = focusedCollectionId ?? collections[0].id
-            const timer = setTimeout(() => {
-                hasInitializedFocusRef.current = true
-                SpatialNavigation.updateAllLayouts()
-                void setFocus(`ALL_COLLECTION_CARD_${targetId}`)
-            }, 60)
-            return () => clearTimeout(timer)
-        }
-    }, [isLoading, collections, focusedCollectionId])
-
-    useEffect(() => {
-        const targetId = focusedCollectionId ?? collections[0]?.id
-        const t1 = setTimeout(() => {
-            SpatialNavigation.updateAllLayouts()
-            void setFocus(`ALL_COLLECTION_CARD_${targetId}`)
-        }, 50)
-        const t2 = setTimeout(() => {
-            SpatialNavigation.updateAllLayouts()
-        }, 450)
-        return () => {
-            clearTimeout(t1)
-            clearTimeout(t2)
-        }
-    }, [focusedCollectionId, collections])
-
     const handleClose = useCallback(() => {
         if (history.length > 1) {
             history.back()
@@ -53,16 +22,11 @@ export function CollectionsAllPreview() {
     }, [navigate])
 
     const handleSelect = (id: number) => {
-        setFocusedCollectionId(id)
         void navigate({
             to: '/collection-{$col_id}',
             params: {
                 col_id: `${id}`,
             },
-            search: (prev) => ({
-                ...prev,
-                fromTrigger: 'home_collections_all',
-            }),
         })
     }
 
@@ -76,7 +40,7 @@ export function CollectionsAllPreview() {
             onClose={handleClose}
             className="flex flex-col animate-in fade-in duration-200"
         >
-            <MaoScrollArea className="min-h-0 flex-1" contentClassName="px-8 pt-28 pb-16 lg:px-16">
+            <MaoScrollArea id="all-collections-scroll" className="min-h-0 flex-1" contentClassName="px-8 pt-28 pb-16 lg:px-16">
                 {isLoading ? (
                     <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 md:grid-cols-4 md:gap-8 lg:grid-cols-5 xl:grid-cols-6">
                         {Array.from({ length: 12 }).map((_, i) => (

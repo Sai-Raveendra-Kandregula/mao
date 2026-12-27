@@ -6,7 +6,7 @@ import { TitlePreview } from './-title'
 
 const focusableHandlers = vi.hoisted(() => new Map<string, any>())
 const setFocusMock = vi.hoisted(() => vi.fn())
-const doesFocusableExistMock = vi.hoisted(() => vi.fn(() => true))
+const doesFocusableExistMock = vi.hoisted(() => vi.fn((_key: string) => true))
 const getCurrentFocusKeyMock = vi.hoisted(() => vi.fn<() => string | null>(() => null))
 const heroPropsMock = vi.hoisted(() => vi.fn())
 
@@ -15,7 +15,7 @@ vi.mock('#lib/spatial-navigation', async (importOriginal) => {
   return {
     ...actual,
     setFocus: (...args: any[]) => setFocusMock(...args),
-    doesFocusableExist: (...args: any[]) => doesFocusableExistMock(...args),
+    doesFocusableExist: (key: string) => doesFocusableExistMock(key),
     getCurrentFocusKey: () => getCurrentFocusKeyMock(),
     SpatialNavigation: {
       ...actual.SpatialNavigation,
@@ -119,7 +119,7 @@ describe('TitlePreview', () => {
     )
     expect(container.firstChild).toBeNull()
 
-    mockSearch = { fromTrigger: 'home_collection' }
+    mockSearch = {}
     rerender(
       <QueryClientProvider client={qc}>
         <TitlePreview id={42} />
@@ -160,7 +160,7 @@ describe('TitlePreview', () => {
   it('restores saved focus, scrollTop, and carousel offset across StrictMode remount and fades in after restore', () => {
     vi.useFakeTimers()
     const qc = new QueryClient()
-    mockSearch = { fromTrigger: 'home_collection' }
+    mockSearch = {}
     saveRouteFocus('/title-42', 'CAST_MEMBER_1', 640, { TITLE_CAST_SECTION: 480 })
     getCurrentFocusKeyMock.mockReturnValue('STALE_PREVIOUS_KEY')
 

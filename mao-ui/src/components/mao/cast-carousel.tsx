@@ -111,9 +111,6 @@ const PersonCarousel = memo(function PersonCarousel({
             void navigate({
                 to: '/person-{$id}',
                 params: { id: String(personId) },
-                search: {
-                    fromTrigger: `person_${personId}`,
-                },
             })
         },
         [navigate]

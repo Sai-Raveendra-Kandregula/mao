@@ -55,7 +55,6 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
             params: {
                 id: `${activeMovie.id}`
             },
-            search: { fromTrigger: 'spotlight' },
         })
     }
 
@@ -302,7 +301,6 @@ export function HeroSpotlight({ movies }: { movies: MovieDetails[] }) {
                                     params={{
                                         id: `${activeMovie.id}`
                                     }}
-                                    search={{ fromTrigger: 'spotlight' }}
                                 >
                                     Go to Movie <ArrowRight />
                                 </Link>

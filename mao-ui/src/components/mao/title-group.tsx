@@ -203,7 +203,6 @@ export function TitleGroup({
             {stage >= 1 && !hasTitleOpen && displayMovie && (
                 <TitleHeroSection
                     movie={displayMovie}
-                    fromTrigger={trigger}
                     isFromOverlay
                     isReady={stage >= 2}
                     fallbackBackdropUrl={fallbackBackdropUrl}

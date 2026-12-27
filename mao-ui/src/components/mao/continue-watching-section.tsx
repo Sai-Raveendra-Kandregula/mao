@@ -54,7 +54,7 @@ export const ContinueWatchingSection = memo(function ContinueWatchingSection({
                         position_seconds: nu.position_seconds,
                         duration_seconds: nu.duration_seconds,
                         completed: false,
-                        updated_at: nu.updated_at ?? '',
+                        updated_at: '',
                       }
                     : undefined,
               }

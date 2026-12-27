@@ -9,6 +9,7 @@ export const Route = createFileRoute('/_home/all-collections')({
 function RouteComponent() {
   const { isRestored } = useRouteFocusMemory({
     routeKey: '/all-collections',
+    scrollContainerId: 'all-collections-scroll',
   })
 
   return (

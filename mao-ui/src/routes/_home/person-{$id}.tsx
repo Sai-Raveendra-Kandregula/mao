@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { useRouteFocusMemory } from '#lib/focus-memory'
 import { PersonPreview } from './-person'
 
 export const Route = createFileRoute('/_home/person-{$id}')({
@@ -13,5 +14,12 @@ export const Route = createFileRoute('/_home/person-{$id}')({
 
 function RouteComponent() {
   const { id } = Route.useLoaderData()
-  return <PersonPreview id={id} />
+  const { isRestored } = useRouteFocusMemory({
+    routeKey: `/person-${id}`,
+  })
+  return (
+    <div className={`transition-opacity duration-200 ${isRestored ? 'opacity-100' : 'opacity-0'}`}>
+      <PersonPreview key={`person-overlay-${id}`} id={id} />
+    </div>
+  )
 }

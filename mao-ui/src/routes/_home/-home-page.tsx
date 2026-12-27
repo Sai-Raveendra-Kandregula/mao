@@ -1,5 +1,5 @@
 import { useChildMatches } from '@tanstack/react-router'
-import { useState, useEffect, useMemo, Fragment, type ReactNode } from 'react'
+import { useState, useEffect, useMemo, type ReactNode } from 'react'
 import { useGetHome } from '../../api/generated/hooks/useGetHome'
 import type { CollectionSummary } from '../../api/generated/types/CollectionSummary'
 import type { GetMoviesSortKey } from '../../api/generated/types/GetMovies'
@@ -106,7 +106,6 @@ export function HomePage() {
             <CollectionsSection
               collections={section.items as CollectionSummary[]}
               hasMore={section.has_more}
-              fromTrigger="home_collection"
             />
           ),
         })
@@ -114,7 +113,7 @@ export function HomePage() {
         sections.push({
           key: 'GENRES_SECTION',
           title,
-          component: <GenresSection genres={section.items as string[]} fromTrigger="home_genre" />,
+          component: <GenresSection genres={section.items as string[]} />,
         })
       }
     }

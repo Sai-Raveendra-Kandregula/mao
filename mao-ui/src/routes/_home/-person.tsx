@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { motion } from 'motion/react'
 import { Calendar, Film, MapPin, User } from 'lucide-react'
 import { cn } from 'cn'
@@ -31,11 +31,8 @@ function formatPersonDates(birthday?: string | null, deathday?: string | null): 
 
 export function PersonPreview({ id }: { id: number }) {
     const navigate = useNavigate()
-    const { fromTrigger } = useSearch({
-        from: '/_home',
-    })
     const personId = id
-    const trigger = fromTrigger || `person_${personId}`
+    const trigger = `person_${personId}`
     const hasTitleOpen = false
     const lastFocusedMovieKeyRef = useRef<string | null>(null)
     const hasInitializedFocusRef = useRef(false)
@@ -391,7 +388,6 @@ export function PersonPreview({ id }: { id: number }) {
                                             void navigate({
                                                 to: '/title-{$id}',
                                                 params: { id: String(movie.id) },
-                                                search: (prev) => ({ ...prev, fromTrigger: trigger }),
                                             })
                                         }}
                                         onHoverMovie={(movie) => {

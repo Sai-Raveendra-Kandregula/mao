@@ -65,7 +65,6 @@ describe('MovieSection', () => {
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/view-all-{$sort}',
       params: { sort: 'rating' },
-      search: { fromTrigger: 'view_all_rating' },
     })
 
     // Trigger spatial focus/enter on View All

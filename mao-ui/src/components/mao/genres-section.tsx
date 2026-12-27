@@ -106,12 +106,10 @@ const GenreCard = memo(function GenreCard({ genre, index, onSelect }: GenreCardP
 
 interface GenresSectionProps {
     genres: string[]
-    fromTrigger: string
 }
 
 export const GenresSection = memo(function GenresSection({
     genres,
-    fromTrigger,
 }: GenresSectionProps) {
     const navigate = useNavigate()
 
@@ -122,7 +120,6 @@ export const GenresSection = memo(function GenresSection({
         navigate({
             to: '/genre-{$genre_name}',
             params: { genre_name: genre },
-            search: (prev) => ({ ...prev, fromTrigger }),
         })
     }
 

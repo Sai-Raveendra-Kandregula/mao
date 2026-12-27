@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { OverlayContainer } from '#components/mao/overlay-container'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 import { TitleGrid } from '#components/mao/title-grid'
@@ -20,12 +20,9 @@ const SORT_TITLES: Record<GetMoviesSortKey, string> = {
 
 export function ViewAllPreview({ sort }: { sort?: keyof typeof SORT_TITLES }) {
     const navigate = useNavigate()
-    const { fromTrigger } = useSearch({
-        from: '/_home',
-    })
     const view_all_sort = sort
 
-    const trigger = fromTrigger || `view_all_${view_all_sort || 'all'}`
+    const trigger = `view_all_${view_all_sort || 'all'}`
     const sectionTitle = view_all_sort ? SORT_TITLES[view_all_sort] : 'All Titles'
     useDocumentTitle(sectionTitle)
 
@@ -141,7 +138,6 @@ export function ViewAllPreview({ sort }: { sort?: keyof typeof SORT_TITLES }) {
                         void navigate({
                             to: '/title-{$id}',
                             params: { id: String(movie.id) },
-                            search: (prev) => ({ ...prev, fromTrigger: trigger }),
                         })
                     }}
                     isLoading={isLoading}
