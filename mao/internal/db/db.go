@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -22,13 +23,23 @@ func Open(dbPath string) (*DB, error) {
 		}
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	dsn := dbPath
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	dsn += sep + "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-64000)&_pragma=temp_store(MEMORY)"
+
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite db: %w", err)
 	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 
-	// Enable WAL mode and foreign keys for performance and integrity
-	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;"); err != nil {
+	// Verify connection and ensure core pragmas are active
+	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;"); err != nil {
+		_ = db.Close()
 		return nil, fmt.Errorf("failed to configure sqlite pragma: %w", err)
 	}
 
@@ -444,6 +455,12 @@ func migrate(db *sql.DB) error {
 		_, _ = db.Exec(`ALTER TABLE activity_logs ADD COLUMN episode_id INTEGER NULL REFERENCES episodes(id) ON DELETE SET NULL`)
 		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_files_episode_id ON media_files(episode_id)`)
 		_, _ = db.Exec(`PRAGMA user_version = 2`)
+	}
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err == nil && userVersion < 3 {
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_segments_lookup ON media_segments(media_file_id, segment_type)`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_movies_vote_average ON movies(vote_average DESC)`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_shows_vote_average ON shows(vote_average DESC)`)
+		_, _ = db.Exec(`PRAGMA user_version = 3`)
 	}
 	_, _ = db.Exec(`
 		INSERT OR IGNORE INTO media_segments (media_file_id, segment_type, start_seconds, end_seconds, source)

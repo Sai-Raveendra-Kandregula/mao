@@ -454,7 +454,10 @@ func (s *Server) SetShowReaction(c *gin.Context, id int) {
 		return
 	}
 	if req.Reaction == "" {
-		_ = s.db.DeleteShowReaction(c.Request.Context(), profile.ID, id)
+		if err := s.db.DeleteShowReaction(c.Request.Context(), profile.ID, id); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to delete show reaction", Details: ptr(err.Error())})
+			return
+		}
 		c.JSON(http.StatusOK, gin.H{"reaction": nil})
 		return
 	}

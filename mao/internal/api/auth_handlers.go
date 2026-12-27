@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -199,7 +200,9 @@ func (s *Server) Login(c *gin.Context) {
 func (s *Server) Logout(c *gin.Context) {
 	token := extractToken(c)
 	if token != "" {
-		_ = s.db.DeleteSession(c.Request.Context(), token)
+		if err := s.db.DeleteSession(c.Request.Context(), token); err != nil {
+			log.Printf("Warning: failed to delete session on logout: %v", err)
+		}
 	}
 	c.JSON(http.StatusOK, SuccessResponse{Success: true})
 }
@@ -436,7 +439,10 @@ func (s *Server) UpdateProfile(c *gin.Context, id int) {
 	}
 
 	if pinHash != nil || clearPIN {
-		_ = s.db.DeleteProfileSessions(c.Request.Context(), id)
+		if err := s.db.DeleteProfileSessions(c.Request.Context(), id); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to revoke profile sessions", Details: ptr(err.Error())})
+			return
+		}
 	}
 
 	p, err := s.db.GetProfileByID(c.Request.Context(), id)
@@ -485,7 +491,10 @@ func (s *Server) VerifyProfilePIN(c *gin.Context, id int) {
 
 	session := GetCurrentSession(c)
 	if session != nil {
-		_ = s.db.UpdateSessionProfile(c.Request.Context(), session.ID, &id)
+		if err := s.db.UpdateSessionProfile(c.Request.Context(), session.ID, &id); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to activate profile session", Details: ptr(err.Error())})
+			return
+		}
 	}
 
 	token := extractToken(c)
@@ -511,7 +520,10 @@ func (s *Server) SelectProfile(c *gin.Context, id int) {
 
 	session := GetCurrentSession(c)
 	if session != nil {
-		_ = s.db.UpdateSessionProfile(c.Request.Context(), session.ID, &id)
+		if err := s.db.UpdateSessionProfile(c.Request.Context(), session.ID, &id); err != nil {
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to activate profile session", Details: ptr(err.Error())})
+			return
+		}
 	}
 
 	token := extractToken(c)

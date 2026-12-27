@@ -691,6 +691,15 @@ func (d *DB) DeleteProfileSessions(ctx context.Context, profileID int) error {
 	return err
 }
 
+// DeleteExpiredSessions purges all expired sessions and returns the number of rows removed.
+func (d *DB) DeleteExpiredSessions(ctx context.Context) (int64, error) {
+	res, err := d.conn.ExecContext(ctx, "DELETE FROM sessions WHERE julianday(expires_at) <= julianday(?)", time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 const watchSessionGap = 30 * time.Minute
 
 // ProfileMovieWatchStat summarizes watch history for a single movie within a profile.

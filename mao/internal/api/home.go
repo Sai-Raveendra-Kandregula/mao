@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"math/rand"
 	"net/http"
 	"sort"
@@ -20,7 +21,9 @@ const homeRecsCacheTTL = 60 * time.Second
 func buildMovieSummaryFast(id int, title, overview, releaseDate string, voteAverage float64, imagesJSON string) MovieSummary {
 	var img MovieImages
 	if imagesJSON != "" {
-		_ = json.Unmarshal([]byte(imagesJSON), &img)
+		if err := json.Unmarshal([]byte(imagesJSON), &img); err != nil {
+			log.Printf("Warning: invalid images JSON for movie %d: %v", id, err)
+		}
 	}
 	if img.PosterThumbUrl == nil && img.PosterUrl != nil {
 		img.PosterThumbUrl = img.PosterUrl
@@ -53,6 +56,11 @@ func (s *Server) getCachedRecommendations(ctx context.Context, profileID, limit 
 	s.recsCacheMu.Lock()
 	if s.recsCache == nil {
 		s.recsCache = make(map[int]cachedRecs)
+	}
+	for pid, entry := range s.recsCache {
+		if now.After(entry.expiresAt) {
+			delete(s.recsCache, pid)
+		}
 	}
 	s.recsCache[profileID] = cachedRecs{
 		result:    rec,

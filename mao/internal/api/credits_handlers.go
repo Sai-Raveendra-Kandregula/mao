@@ -12,7 +12,10 @@ import (
 	"mao/internal/mediainfo"
 )
 
-var creditsScanInFlight sync.Map // map[int]struct{} keyed by mediaFileID
+var (
+	creditsScanInFlight sync.Map                    // map[int]struct{} keyed by mediaFileID
+	creditsScanSem      = make(chan struct{}, 2)  // cap concurrent ffmpeg tail scans
+)
 
 func toAPISkipSegments(dbSegs []db.MediaFileSegment) []SkipSegment {
 	out := make([]SkipSegment, 0, len(dbSegs))
@@ -146,10 +149,16 @@ func (s *Server) resolveOrScheduleSegments(ctx context.Context, movieID int, mf 
 			mfCopy := *mf
 			go func() {
 				defer creditsScanInFlight.Delete(mfCopy.ID)
+				creditsScanSem <- struct{}{}
+				defer func() { <-creditsScanSem }()
 				if startSec, endSec, ok := mediainfo.DetectCreditsWithFFmpeg(context.Background(), mfCopy.FilePath, mfCopy.DurationSeconds); ok {
-					_ = s.db.SaveMediaFileSegment(context.Background(), mfCopy.ID, "credits", &startSec, endSec, "ffmpeg")
+					if err := s.db.SaveMediaFileSegment(context.Background(), mfCopy.ID, "credits", &startSec, endSec, "ffmpeg"); err != nil {
+						log.Printf("Warning: failed to save ffmpeg credits segment for media file %d: %v", mfCopy.ID, err)
+					}
 				} else {
-					_ = s.db.SaveMediaFileCredits(context.Background(), mfCopy.ID, nil, nil, "none")
+					if err := s.db.SaveMediaFileCredits(context.Background(), mfCopy.ID, nil, nil, "none"); err != nil {
+						log.Printf("Warning: failed to save empty credits status for media file %d: %v", mfCopy.ID, err)
+					}
 				}
 			}()
 		}

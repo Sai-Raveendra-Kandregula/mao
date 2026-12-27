@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"mao/internal/api"
 	"mao/internal/db"
@@ -79,8 +84,47 @@ func main() {
 		log.Fatalf("Failed to setup router: %v", err)
 	}
 
-	// 6. Start listening
-	if err := router.Run(":" + port); err != nil {
-		log.Fatalf("Server terminated with error: %v", err)
+	// 6. Start listening with timeouts and graceful shutdown
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Periodically purge expired sessions so the sessions table stays bounded
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sigCtx.Done():
+				return
+			case <-ticker.C:
+				if n, err := database.DeleteExpiredSessions(sigCtx); err != nil {
+					log.Printf("Warning: failed to purge expired sessions: %v", err)
+				} else if n > 0 {
+					log.Printf("Purged %d expired session(s)", n)
+				}
+			}
+		}
+	}()
+
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		WriteTimeout:      0, // keep open for long-running video streams
+	}
+
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server terminated with error: %v", err)
+		}
+	}()
+
+	<-sigCtx.Done()
+	log.Printf("Shutting down gracefully...")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("Warning: graceful shutdown error: %v", err)
 	}
 }
