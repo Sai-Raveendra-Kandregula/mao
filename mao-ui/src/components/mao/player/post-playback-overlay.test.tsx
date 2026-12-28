@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { PostPlaybackOverlay } from './post-playback-overlay'
+import { computeMiniPlayerLayout, PostPlaybackOverlay } from './post-playback-overlay'
 
 vi.mock('../../../api/generated/hooks/useGetSimilarMovies', () => ({
   useGetSimilarMovies: () => ({
@@ -127,5 +127,42 @@ describe('PostPlaybackOverlay', () => {
     expect(btn).toBeInTheDocument()
     fireEvent.click(btn)
     expect(onPlayNextEpisode).toHaveBeenCalledWith(2)
+  })
+
+  it('computes exact mini-player dimensions for non-16:9 viewports and applies miniPlayerStyle to border button', () => {
+    const layout16x10 = computeMiniPlayerLayout(1440, 900)
+    expect(layout16x10.scale).toBeCloseTo(0.24, 5)
+    expect(layout16x10.width).toBeCloseTo(1440 * 0.24, 4)
+    expect(layout16x10.height).toBeCloseTo(216, 4)
+
+    const layoutWide = computeMiniPlayerLayout(1920, 950)
+    expect(layoutWide.scale).toBeCloseTo(0.2, 5)
+    expect(layoutWide.width).toBeCloseTo(384, 4)
+    expect(layoutWide.height).toBeCloseTo(190, 4)
+
+    const qc = new QueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <PostPlaybackOverlay
+          open={true}
+          movieId={1}
+          movieTitle="Interstellar"
+          hasMiniPlayer={true}
+          miniPlayerSize={{ width: layout16x10.width, height: layout16x10.height }}
+          onExpandVideo={vi.fn()}
+          onExitToTitle={vi.fn()}
+          onSelectSuggestion={vi.fn()}
+        />
+      </QueryClientProvider>
+    )
+
+    const miniBtn = screen.getByRole('button', { name: /Return to fullscreen playback/i })
+    expect(parseFloat(miniBtn.style.width)).toBeCloseTo(layout16x10.width, 3)
+    expect(parseFloat(miniBtn.style.height)).toBeCloseTo(layout16x10.height, 3)
+    expect(miniBtn.className).not.toContain('aspect-video')
+
+    const label = screen.getByText('Return to Player')
+    expect(label.className).toContain('top-full')
+    expect(label.className).not.toContain('bottom-2')
   })
 })

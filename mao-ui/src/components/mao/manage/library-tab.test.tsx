@@ -3,11 +3,13 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { LibraryTab } from './library-tab'
 
+const mockNavigate = vi.fn()
+
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
   return {
     ...actual,
-    useNavigate: () => vi.fn(),
+    useNavigate: () => mockNavigate,
     createLink: (Comp: any) => ({ to: _to, search: _s, preload: _p, ...rest }: any) => (
       <Comp href="#" {...rest} />
     ),
@@ -50,6 +52,33 @@ let mockMoviesState: any = {
 
 vi.mock('../../../api/generated/hooks/useGetMoviesInfinite', () => ({
   useGetMoviesInfinite: () => mockMoviesState,
+}))
+
+let mockShowsState: any = {
+  data: [
+    {
+      id: 42,
+      name: 'Attack on Titan',
+      overview: 'Titans vs humanity',
+      first_air_date: '2013-04-07',
+      vote_average: 8.7,
+      images: {},
+    },
+  ],
+  isLoading: false,
+  isError: false,
+  refetch: vi.fn(),
+}
+
+vi.mock('../../../api/generated/hooks/useGetShows', () => ({
+  useGetShows: () => mockShowsState,
+}))
+
+vi.mock('../../../api/generated/hooks/useGetMovieById', () => ({
+  getMovieByIdQueryOptions: ({ path }: any) => ({
+    queryKey: [{ url: '/api/movies/:id', path }],
+    queryFn: () => Promise.resolve({ id: path.id, title: 'Tenet' }),
+  }),
 }))
 
 describe('LibraryTab', () => {
@@ -140,5 +169,80 @@ describe('LibraryTab', () => {
     )
     expect(screen.queryByText('Tenet')).not.toBeInTheDocument()
     mockMoviesState = orig
+  })
+
+  it('calls onSelectMovie instead of opening movie page when a movie card is clicked', () => {
+    mockNavigate.mockClear()
+    const qc = new QueryClient()
+    const onSelectMovie = vi.fn()
+
+    render(
+      <QueryClientProvider client={qc}>
+        <LibraryTab
+          filters={{}}
+          onUpdateFilters={vi.fn()}
+          onSelectMovie={onSelectMovie}
+        />
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getByText('Tenet'))
+    expect(onSelectMovie).toHaveBeenCalledWith(1)
+    expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+  it('renders shows in LibraryTab, filters them, and calls onSelectShow on click', () => {
+    const qc = new QueryClient()
+    const onSelectShow = vi.fn()
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <LibraryTab
+          filters={{}}
+          onUpdateFilters={vi.fn()}
+          onSelectShow={onSelectShow}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(screen.getByText('Attack on Titan')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Attack on Titan'))
+    expect(onSelectShow).toHaveBeenCalledWith(42)
+
+    // Search filter keeps matching show
+    rerender(
+      <QueryClientProvider client={qc}>
+        <LibraryTab
+          filters={{ q: 'titan' }}
+          onUpdateFilters={vi.fn()}
+          onSelectShow={onSelectShow}
+        />
+      </QueryClientProvider>
+    )
+    expect(screen.getByText('Attack on Titan')).toBeInTheDocument()
+
+    // Non-matching search hides show
+    rerender(
+      <QueryClientProvider client={qc}>
+        <LibraryTab
+          filters={{ q: 'no-such-show' }}
+          onUpdateFilters={vi.fn()}
+          onSelectShow={onSelectShow}
+        />
+      </QueryClientProvider>
+    )
+    expect(screen.queryByText('Attack on Titan')).not.toBeInTheDocument()
+
+    // Movie-only technical filter hides shows
+    rerender(
+      <QueryClientProvider client={qc}>
+        <LibraryTab
+          filters={{ hdr: ['HDR10'] }}
+          onUpdateFilters={vi.fn()}
+          onSelectShow={onSelectShow}
+        />
+      </QueryClientProvider>
+    )
+    expect(screen.queryByText('Attack on Titan')).not.toBeInTheDocument()
   })
 })

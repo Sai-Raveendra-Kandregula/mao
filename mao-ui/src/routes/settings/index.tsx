@@ -8,6 +8,7 @@ import { ActivityTab } from '#components/mao/manage/activity-tab'
 import { LibrariesTab } from '#components/mao/manage/libraries-tab'
 import { LibraryTab, type LibraryFilterSearch } from '#components/mao/manage/library-tab'
 import { ManageTitleDetail } from '#components/mao/manage/manage-title-detail'
+import { ManageShowDetail } from '#components/mao/manage/manage-show-detail'
 import { ProfilesTab } from '#components/mao/manage/profiles-tab'
 import { ServerConfigTab } from '#components/mao/manage/server-config-tab'
 import { UsersTab } from '#components/mao/manage/users-tab'
@@ -56,6 +57,7 @@ const manageSearchSchema = z.object({
   decade: stringArrayParam,
   min_rating: z.coerce.number().optional(),
   title_id: z.coerce.number().optional(),
+  item_type: z.enum(['movie', 'show']).optional(),
 })
 
 type ManageTabKey = 'libraries' | 'library' | 'users' | 'profiles' | 'config' | 'activity'
@@ -69,7 +71,7 @@ function ManagePage() {
   useDocumentTitle('Mao - Server Management')
   const navigate = useNavigate()
   const search = Route.useSearch()
-  const { tab, title_id: selectedTitleId, ...libraryFilters } = search
+  const { tab, title_id: selectedTitleId, item_type: selectedItemType, ...libraryFilters } = search
   const activeTab: ManageTabKey = tab || 'libraries'
   const { user } = useAuth()
 
@@ -176,23 +178,58 @@ function ManagePage() {
       {activeTab === 'library' ? (
         <div className="min-h-0 flex-1 overflow-hidden pb-6">
           {selectedTitleId ? (
-            <ManageTitleDetail
-              titleId={selectedTitleId}
-              onBack={() => {
-                void navigate({
-                  to: '.',
-                  search: (prev) => {
-                    const { title_id: _removed, ...rest } = prev
-                    return rest
-                  },
-                })
-              }}
-            />
+            selectedItemType === 'show' ? (
+              <ManageShowDetail
+                showId={selectedTitleId}
+                onBack={() => {
+                  void navigate({
+                    to: '.',
+                    search: (prev) => {
+                      const { title_id: _removed, item_type: _type, ...rest } = prev
+                      return rest
+                    },
+                  })
+                }}
+              />
+            ) : (
+              <ManageTitleDetail
+                titleId={selectedTitleId}
+                onBack={() => {
+                  void navigate({
+                    to: '.',
+                    search: (prev) => {
+                      const { title_id: _removed, item_type: _type, ...rest } = prev
+                      return rest
+                    },
+                  })
+                }}
+              />
+            )
           ) : (
             <LibraryTab
               filters={libraryFilters}
               onUpdateFilters={updateLibraryFilters}
               onGoToLibraries={() => setActiveTab('libraries')}
+              onSelectMovie={(id) => {
+                void navigate({
+                  to: '.',
+                  search: (prev) => ({
+                    ...prev,
+                    title_id: id,
+                    item_type: undefined,
+                  }),
+                })
+              }}
+              onSelectShow={(id) => {
+                void navigate({
+                  to: '.',
+                  search: (prev) => ({
+                    ...prev,
+                    title_id: id,
+                    item_type: 'show',
+                  }),
+                })
+              }}
             />
           )}
         </div>

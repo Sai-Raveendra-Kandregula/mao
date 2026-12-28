@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useDebouncedValue } from '@tanstack/react-pacer'
-import { ArrowUpDown, Film, Filter, PlusCircle, RotateCcw, Search, X } from 'lucide-react'
+import { ArrowUpDown, Film, Filter, PlusCircle, RotateCcw, Search, Tv, X } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '#components/ui/button'
 import { Input } from '#components/ui/input'
 import { TitleGrid } from '#components/mao/title-grid'
+import { getCachedImageUrl } from '#lib/image-cache'
 import { useGetMovieFilters } from '../../../api/generated/hooks/useGetMovieFilters'
 import { useGetMoviesInfinite } from '../../../api/generated/hooks/useGetMoviesInfinite'
+import { useGetShows } from '../../../api/generated/hooks/useGetShows'
 import type { GetMoviesSortKey, GetMoviesWatchStatusKey } from '../../../api/generated/types/GetMovies'
 import type { MovieSummary } from '../../../api/generated/types/MovieSummary'
+import type { ShowSummary } from '../../../api/generated/types/ShowSummary'
 import { MaoScrollArea } from '#components/mao/perf-components/mao-scrollarea'
 
 const PAGE_SIZE = 50
@@ -136,10 +139,14 @@ export function LibraryTab({
     filters,
     onUpdateFilters,
     onGoToLibraries,
+    onSelectMovie,
+    onSelectShow,
 }: {
     filters: LibraryFilterSearch
     onUpdateFilters: (updater: (prev: LibraryFilterSearch) => LibraryFilterSearch) => void
     onGoToLibraries?: () => void
+    onSelectMovie?: (movieId: number) => void
+    onSelectShow?: (showId: number) => void
 }) {
     const [searchTerm, setSearchTerm] = useState(filters.q || '')
     const [debouncedSearch] = useDebouncedValue(searchTerm, { wait: 350 })
@@ -199,6 +206,70 @@ export function LibraryTab({
     const allMovies = useMemo<MovieSummary[]>(() => {
         return data?.pages.flatMap((page) => page) ?? []
     }, [data])
+
+    const { data: showsData } = useGetShows()
+
+    const hasMovieOnlyFilter = Boolean(
+        filters.genre?.length ||
+        filters.has_chapters !== undefined ||
+        filters.has_credits !== undefined ||
+        filters.has_subs !== undefined ||
+        filters.multi_audio !== undefined ||
+        filters.multiple_files !== undefined ||
+        filters.dolby_vision !== undefined ||
+        filters.container?.length ||
+        filters.resolution?.length ||
+        filters.hdr?.length ||
+        filters.video_codec?.length ||
+        filters.audio_format?.length ||
+        filters.audio_channels?.length ||
+        filters.audio_lang?.length ||
+        filters.sub_lang?.length ||
+        filters.watch_status
+    )
+
+    const filteredShows = useMemo<ShowSummary[]>(() => {
+        if (hasMovieOnlyFilter || !showsData?.length) return []
+        const q = filters.q?.trim().toLowerCase()
+        const matches = showsData.filter((show) => {
+            if (q && !show.name.toLowerCase().includes(q) && !(show.overview || '').toLowerCase().includes(q)) {
+                return false
+            }
+            if (filters.min_rating !== undefined && (show.vote_average ?? 0) < filters.min_rating) {
+                return false
+            }
+            if (filters.decade?.length) {
+                const year = show.first_air_date ? new Date(show.first_air_date).getFullYear() : NaN
+                const inDecade = filters.decade.some((d) => {
+                    if (!Number.isFinite(year)) return false
+                    if (d === 'pre_1990') return year < 1990
+                    if (d === '1990s') return year >= 1990 && year < 2000
+                    if (d === '2000s') return year >= 2000 && year < 2010
+                    if (d === '2010s') return year >= 2010 && year < 2020
+                    if (d === '2020s') return year >= 2020 && year < 2030
+                    return false
+                })
+                if (!inDecade) return false
+            }
+            return true
+        })
+
+        return [...matches].sort((a, b) => {
+            switch (activeSort) {
+                case 'title_asc':
+                    return a.name.localeCompare(b.name)
+                case 'title_desc':
+                    return b.name.localeCompare(a.name)
+                case 'rating':
+                    return (b.vote_average ?? 0) - (a.vote_average ?? 0)
+                case 'recently_released':
+                    return (b.first_air_date || '').localeCompare(a.first_air_date || '')
+                case 'recently_added':
+                default:
+                    return b.id - a.id
+            }
+        })
+    }, [showsData, hasMovieOnlyFilter, filters.q, filters.min_rating, filters.decade, activeSort])
 
     type ArrayFilterKey =
         | 'genre'
@@ -622,11 +693,67 @@ export function LibraryTab({
                     )}
                 </div>
 
-                <MaoScrollArea className="min-h-0 h-full" contentClassName="p-3">
+                <MaoScrollArea className="min-h-0 h-full" contentClassName="p-3 space-y-8">
+                    {filteredShows.length > 0 && (
+                        <section className="@container space-y-4">
+                            <div className="flex items-center gap-2">
+                                <Tv className="h-4 w-4 text-amber-400" />
+                                <h2 className="text-sm font-bold text-white">TV Shows</h2>
+                                <span className="text-xs text-zinc-400 tabular-nums">({filteredShows.length})</span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-6 @lg:grid-cols-3 @2xl:grid-cols-4 @2xl:gap-8 @4xl:grid-cols-5 @5xl:grid-cols-6">
+                                {filteredShows.map((show) => {
+                                    const posterUrl = getCachedImageUrl(
+                                        show.images?.poster_thumb_url || show.images?.poster_url
+                                    )
+                                    const year = show.first_air_date
+                                        ? new Date(show.first_air_date).getFullYear()
+                                        : null
+                                    return (
+                                        <button
+                                            key={show.id}
+                                            type="button"
+                                            onClick={() => onSelectShow?.(show.id)}
+                                            className="group grid cursor-pointer grid-cols-1 grid-rows-[1fr_auto] gap-1 text-left focus:outline-none"
+                                        >
+                                            <div className="relative aspect-2/3 w-full overflow-clip rounded-3xl bg-zinc-900/70 group-hover:border-4 group-hover:border-white group-focus-visible:border-4 group-focus-visible:border-white">
+                                                {posterUrl ? (
+                                                    <img
+                                                        src={posterUrl}
+                                                        alt={show.name}
+                                                        decoding="async"
+                                                        fetchPriority="low"
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                                                        <Tv className="h-8 w-8" />
+                                                    </div>
+                                                )}
+                                                <span className="absolute top-2.5 left-2.5 rounded-md border border-white/15 bg-black/75 px-2 py-0.5 text-xs font-semibold text-amber-300 backdrop-blur-sm">
+                                                    TV
+                                                </span>
+                                            </div>
+                                            <div className="min-w-0 px-0.5">
+                                                <p className="truncate text-sm font-medium text-white">
+                                                    {show.name}
+                                                </p>
+                                                {year && Number.isFinite(year) && (
+                                                    <p className="text-xs text-zinc-400 tabular-nums">{year}</p>
+                                                )}
+                                            </div>
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        </section>
+                    )}
+
                     <TitleGrid
                         movies={allMovies}
                         from="library"
                         linkTo="."
+                        onSelectMovie={(movie) => onSelectMovie?.(movie.id)}
                         isLoading={isLoading}
                         isError={isError}
                         error={error}
@@ -634,7 +761,7 @@ export function LibraryTab({
                         hasNextPage={hasNextPage}
                         isFetchingNextPage={isFetchingNextPage}
                         onLoadMore={fetchNextPage}
-                        emptyState={emptyState}
+                        emptyState={filteredShows.length > 0 ? <></> : emptyState}
                         endLabel="End of library"
                     />
                 </MaoScrollArea>

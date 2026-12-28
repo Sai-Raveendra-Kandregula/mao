@@ -2,6 +2,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 
+const isWebOSMock = vi.fn(() => false)
+vi.mock('#lib/platform', () => ({
+  isWebOS: () => isWebOSMock(),
+}))
+
 const navigateMock = vi.fn()
 const createPlaybackSessionMock = vi.fn()
 
@@ -105,6 +110,12 @@ vi.mock('#components/mao/subtitle-overlay', () => ({
 }))
 
 vi.mock('#components/mao/player/post-playback-overlay', () => ({
+  computeMiniPlayerLayout: (vw: number, vh: number) => {
+    const targetW = vw >= 640 ? 384 : 288
+    const targetH = (targetW * 9) / 16
+    const scale = vw > 0 && vh > 0 ? Math.min(targetW / vw, targetH / vh) : 0.25
+    return { scale, width: vw * scale, height: vh * scale }
+  },
   PostPlaybackOverlay: ({ open, onExpandVideo, onExitToTitle }: any) =>
     open ? (
       <div data-testid="post-playback">
@@ -396,5 +407,71 @@ describe('PlayPage', () => {
         replace: true,
       })
     )
+  })
+
+  it('uses GPU transform on desktop and instant snap on webOS for post-playback mini-player', async () => {
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 'sess-mini',
+          media_file_id: 101,
+          stream_url: '/api/media/101/stream',
+          audio_track_id: 1,
+          subtitle_track_id: null,
+          start_time: 0,
+          segments: [{ type: 'credits', start_seconds: 9000, end_seconds: 10140 }],
+        }),
+    })
+
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    // Desktop: GPU transform only, no transition-all
+    isWebOSMock.mockReturnValue(false)
+    const { container, unmount } = render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+    await waitFor(() => {
+      expect(createPlaybackSessionMock).toHaveBeenCalled()
+    })
+    const desktopVideo = container.querySelector('video')!
+    expect(desktopVideo.className).toContain('transition-transform')
+    expect(desktopVideo.className).not.toContain('transition-all')
+
+    Object.defineProperty(desktopVideo, 'duration', { value: 9500, writable: true, configurable: true })
+    Object.defineProperty(desktopVideo, 'currentTime', { value: 9050, writable: true, configurable: true })
+    desktopVideo.dispatchEvent(new Event('loadedmetadata'))
+    desktopVideo.dispatchEvent(new Event('playing'))
+    desktopVideo.dispatchEvent(new Event('timeupdate'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('credits-prompt')).toBeInTheDocument()
+    })
+    screen.getByText('SkipCredits').click()
+
+    await waitFor(() => {
+      expect(desktopVideo.style.transform).toContain('translate3d(-32px, 24px, 0)')
+      expect(desktopVideo.style.transform).toContain('scale(')
+      expect(desktopVideo.style.borderRadius).toContain('var(--radius-xl)')
+    })
+    unmount()
+
+    // webOS TV: instant snap (transition-none), no GPU scale animation
+    isWebOSMock.mockReturnValue(true)
+    const { container: tvContainer } = render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+    await waitFor(() => {
+      expect(tvContainer.querySelector('video')).toBeTruthy()
+    })
+    const tvVideo = tvContainer.querySelector('video')!
+    expect(tvVideo.className).toContain('transition-none')
+    expect(tvVideo.className).not.toContain('transition-all')
+    expect(tvVideo.style.transform).toBe('')
+    isWebOSMock.mockReturnValue(false)
   })
 })

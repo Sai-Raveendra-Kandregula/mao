@@ -22,7 +22,7 @@ import { ErrorScreen, extractErrorMessage } from '#components/error-screen'
 import { useGetMovieById } from '../api/generated/hooks/useGetMovieById'
 import { getCachedClientPlaybackCapabilities, getClientPlaybackCapabilities } from '#lib/media-capabilities'
 import { SubtitleOverlay } from '#components/mao/subtitle-overlay'
-import { PostPlaybackOverlay } from '#components/mao/player/post-playback-overlay'
+import { computeMiniPlayerLayout, PostPlaybackOverlay } from '#components/mao/player/post-playback-overlay'
 import { CreditsPrompt } from '#components/mao/player/credits-prompt'
 import { PlayerControlsOverlay } from '#components/mao/player/player-controls-overlay'
 import { useGetMediaFileCredits } from '../api/generated/hooks/useGetMediaFileCredits'
@@ -146,6 +146,26 @@ function RouteComponent() {
   const [playbackSession, setPlaybackSession] = useState<PlaybackSessionResponse | null>(null)
   const [showPostPlayback, setShowPostPlayback] = useState(false)
   const [hasVideoEnded, setHasVideoEnded] = useState(false)
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1920,
+    height: typeof window !== 'undefined' ? window.innerHeight : 1080,
+  }))
+  const isMiniPlayerActive = showPostPlayback && !hasVideoEnded
+  const isTvDevice = isWebOS()
+  const desktopMiniLayout = useMemo(
+    () => computeMiniPlayerLayout(viewportSize.width, viewportSize.height),
+    [viewportSize.width, viewportSize.height]
+  )
+
+  useEffect(() => {
+    if (isTvDevice || !isMiniPlayerActive) return
+    const syncViewport = () => {
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight })
+    }
+    syncViewport()
+    window.addEventListener('resize', syncViewport)
+    return () => window.removeEventListener('resize', syncViewport)
+  }, [isTvDevice, isMiniPlayerActive])
   const [creditsDismissed, setCreditsDismissed] = useState(false)
   const [introDismissed, setIntroDismissed] = useState(false)
   const isDirectStream = Boolean(playbackSession?.stream_url && !playbackSession.stream_url.includes('.m3u8'))
@@ -430,20 +450,22 @@ function RouteComponent() {
   // Actual current movie playback timestamp
   const currentMovieTime = Math.min(effectiveDuration > 0 ? effectiveDuration : Infinity, streamStartTime + currentTime)
 
+  const prevInSkipPromptRef = useRef(false)
   const canShowSkipPrompt = Boolean(
     playbackSession &&
     !showPostPlayback &&
     !playbackError &&
-    !isBuffering &&
-    !isSeeking
+    !isSeeking &&
+    (!isBuffering || prevInSkipPromptRef.current)
   )
 
   const inIntroStretch = Boolean(
     canShowSkipPrompt &&
     !introDismissed &&
     introSegment != null &&
+    introSegment.end_seconds != null &&
     currentMovieTime >= (introSegment.start_seconds ?? 0) &&
-    (introSegment.end_seconds == null || currentMovieTime < introSegment.end_seconds)
+    currentMovieTime < introSegment.end_seconds
   )
 
   const inCreditsStretch = Boolean(
@@ -1396,7 +1418,6 @@ function RouteComponent() {
   }, [showOverlay, isDialogOpen, playbackError, inSkipPrompt, showPostPlayback])
 
   // Restore focus to Play/Pause when skip intro/credits prompt closes (dismiss, skip, Back, or end)
-  const prevInSkipPromptRef = useRef(false)
   useEffect(() => {
     const wasInSkipPrompt = prevInSkipPromptRef.current
     prevInSkipPromptRef.current = inSkipPrompt
@@ -1820,11 +1841,30 @@ function RouteComponent() {
         ref={videoRef}
         crossOrigin="anonymous"
         className={cn(
-          'transition-all duration-300 ease-out',
-          showPostPlayback && !hasVideoEnded
-            ? 'fixed top-6 right-8 z-60 aspect-video w-72 cursor-pointer rounded-xl border border-white/20 bg-black object-contain shadow-2xl sm:w-96'
-            : 'h-full w-full object-contain'
+          isTvDevice
+            ? cn(
+                'transition-none',
+                isMiniPlayerActive
+                  ? 'fixed top-6 right-8 z-60 aspect-video w-72 cursor-pointer rounded-xl border border-white/20 bg-black object-contain shadow-2xl sm:w-96'
+                  : 'fixed inset-0 h-screen w-screen object-contain'
+              )
+            : cn(
+                'fixed inset-0 h-screen w-screen origin-top-right object-contain transition-transform duration-300 ease-out will-change-transform',
+                isMiniPlayerActive && 'z-60 cursor-pointer bg-black overflow-hidden'
+              )
         )}
+        style={
+          isTvDevice
+            ? undefined
+            : {
+                transform: isMiniPlayerActive
+                  ? `translate3d(-32px, 24px, 0) scale(${desktopMiniLayout.scale})`
+                  : 'translate3d(0, 0, 0) scale(1)',
+                borderRadius: isMiniPlayerActive
+                  ? `calc(var(--radius-xl) / ${desktopMiniLayout.scale})`
+                  : '0px',
+              }
+        }
         autoPlay
         playsInline
         onClick={() => {
@@ -1870,7 +1910,12 @@ function RouteComponent() {
           setIsPlaybackRunning(false)
         }}
         onStalled={() => {
-          setIsBuffering(true)
+          // Browsers fire stalled during normal buffered playback when download pauses.
+          // Only surface buffering if video actually lacks future data to keep playing.
+          const v = videoRef.current
+          if (!v || v.readyState < 3) {
+            setIsBuffering(true)
+          }
         }}
         onLoadStart={() => {
           setIsBuffering(true)
@@ -2025,8 +2070,6 @@ function RouteComponent() {
                 if (activeSkipMode === 'intro') {
                   if (introSegment?.end_seconds != null) {
                     seekTo(introSegment.end_seconds)
-                  } else {
-                    openRecommendationsFromCredits()
                   }
                   setIntroDismissed(true)
                   return
@@ -2159,7 +2202,8 @@ function RouteComponent() {
             },
           })
         }}
-        hasMiniPlayer={showPostPlayback && !hasVideoEnded}
+        hasMiniPlayer={isMiniPlayerActive}
+        miniPlayerSize={isTvDevice ? undefined : { width: desktopMiniLayout.width, height: desktopMiniLayout.height }}
         onExpandVideo={() => {
           setShowPostPlayback(false)
           setCreditsDismissed(true)

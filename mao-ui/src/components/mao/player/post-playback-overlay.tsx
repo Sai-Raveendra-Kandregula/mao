@@ -11,6 +11,20 @@ import { useGetRecommendedMovies } from '../../../api/generated/hooks/useGetReco
 import type { MovieReactionKey } from '../../../api/generated/types/MovieReaction'
 import type { MovieSummary } from '../../../api/generated/types/MovieSummary'
 
+export function computeMiniPlayerLayout(vw: number, vh: number) {
+    const targetW = vw >= 640 ? 384 : 288
+    const targetH = (targetW * 9) / 16
+    if (vw <= 0 || vh <= 0) {
+        return { scale: 0.25, width: targetW, height: targetH }
+    }
+    const scale = Math.min(targetW / vw, targetH / vh)
+    return {
+        scale,
+        width: vw * scale,
+        height: vh * scale,
+    }
+}
+
 export interface PostPlaybackOverlayProps {
     open: boolean
     movieId: number
@@ -19,6 +33,7 @@ export interface PostPlaybackOverlayProps {
     backdropUrl?: string | null
     initialReaction?: MovieReactionKey | null
     hasMiniPlayer?: boolean
+    miniPlayerSize?: { width: number; height: number }
     onExpandVideo?: () => void
     onExitToTitle: () => void
     onSelectSuggestion: (movie: MovieSummary) => void
@@ -95,9 +110,11 @@ function SuggestionCard({
 function MiniPlayerFocusTarget({
     onExpand,
     onInteract,
+    size,
 }: {
     onExpand: () => void
     onInteract: () => void
+    size?: { width: number; height: number }
 }) {
     const { ref, focused } = useFocusable<HTMLButtonElement>({
         focusKey: 'POST_PLAY_MINI_PLAYER',
@@ -112,8 +129,10 @@ function MiniPlayerFocusTarget({
             onClick={onExpand}
             onMouseEnter={onInteract}
             aria-label="Return to fullscreen playback"
+            style={size ? { width: size.width, height: size.height } : undefined}
             className={cn(
-                'fixed top-6 right-8 z-[65] aspect-video w-72 cursor-pointer rounded-xl transition-all outline-none sm:w-96',
+                'fixed top-6 right-8 z-[65] cursor-pointer rounded-xl transition-all outline-none',
+                !size && 'aspect-video w-72 sm:w-96',
                 focused
                     ? 'ring-4 ring-white shadow-2xl'
                     : 'ring-1 ring-white/20 hover:ring-2 hover:ring-white/70'
@@ -121,7 +140,7 @@ function MiniPlayerFocusTarget({
         >
             <span
                 className={cn(
-                    'pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-2 py-1 text-xs font-medium text-white transition-opacity',
+                    'pointer-events-none absolute top-full right-0 mt-2 whitespace-nowrap rounded-md bg-black/80 px-2.5 py-1 text-xs font-medium text-white transition-opacity',
                     focused ? 'opacity-100' : 'opacity-0'
                 )}
             >
@@ -139,6 +158,7 @@ export function PostPlaybackOverlay({
     backdropUrl,
     initialReaction = null,
     hasMiniPlayer = false,
+    miniPlayerSize,
     onExpandVideo,
     onExitToTitle,
     onSelectSuggestion,
@@ -237,7 +257,7 @@ export function PostPlaybackOverlay({
                 )}
 
                 {hasMiniPlayer && onExpandVideo && (
-                    <MiniPlayerFocusTarget onExpand={onExpandVideo} onInteract={stopTimer} />
+                    <MiniPlayerFocusTarget onExpand={onExpandVideo} onInteract={stopTimer} size={miniPlayerSize} />
                 )}
 
                 <div className="relative z-10 flex h-full w-full flex-col justify-between px-8 py-10 sm:px-12 lg:px-16 lg:py-12">
