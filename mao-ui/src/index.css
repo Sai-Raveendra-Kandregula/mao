@@ -122,12 +122,6 @@
     @apply border-border outline-ring/50;
   }
 
-  @supports (corner-shape: squircle) {
-    *:not(.rounded-full) {
-      corner-shape: squircle;
-    }
-  }
-
   body {
     @apply bg-background text-foreground;
     overscroll-behavior-y: none;
@@ -136,12 +130,6 @@
   html {
     @apply font-sans;
     overscroll-behavior-y: none;
-  }
-}
-
-@supports (corner-shape: squircle) {
-  :root {
-    --radius: 1.5rem;
   }
 }
 
