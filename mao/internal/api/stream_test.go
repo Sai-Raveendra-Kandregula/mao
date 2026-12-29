@@ -386,8 +386,8 @@ func TestCreatePlaybackSessionEndpoint(t *testing.T) {
 	if sessionResp.StreamId == "" || sessionResp.StreamUrl == "" {
 		t.Fatalf("expected non-empty stream_id and stream_url: %+v", sessionResp)
 	}
-	if sessionResp.StartSeconds != 1500 {
-		t.Errorf("expected StartSeconds 1500, got %f", sessionResp.StartSeconds)
+	if sessionResp.StartSeconds != 1495 {
+		t.Errorf("expected StartSeconds 1495, got %f", sessionResp.StartSeconds)
 	}
 
 	// 4. Request with from_start: true

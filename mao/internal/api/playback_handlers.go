@@ -20,6 +20,21 @@ import (
 	"mao/internal/stream"
 )
 
+const resumeLeadInSeconds = 5
+
+func resolveResumeStartSeconds(reqFromStart *bool, reqStartSeconds *float32, savedPos int, savedCompleted bool) float64 {
+	if reqFromStart != nil && *reqFromStart {
+		return 0
+	}
+	if reqStartSeconds != nil && *reqStartSeconds >= 0 {
+		return float64(*reqStartSeconds)
+	}
+	if !savedCompleted && savedPos > resumeLeadInSeconds {
+		return float64(savedPos - resumeLeadInSeconds)
+	}
+	return 0
+}
+
 func hlsSessionErrorStatus(err error) int {
 	if errors.Is(err, stream.ErrSessionTimeout) {
 		return http.StatusGatewayTimeout
@@ -281,14 +296,13 @@ func (s *Server) CreatePlaybackSession(c *gin.Context, id int) {
 	}
 
 	// 5. Resolve Starting Position
-	var startSeconds float64 = 0
-	if req.FromStart != nil && *req.FromStart {
-		startSeconds = 0
-	} else if req.StartSeconds != nil && *req.StartSeconds >= 0 {
-		startSeconds = float64(*req.StartSeconds)
-	} else if savedProgress != nil && !savedProgress.Completed && savedProgress.PositionSeconds > 0 {
-		startSeconds = float64(savedProgress.PositionSeconds)
+	var savedPos int
+	var savedCompleted bool
+	if savedProgress != nil {
+		savedPos = savedProgress.PositionSeconds
+		savedCompleted = savedProgress.Completed
 	}
+	startSeconds := resolveResumeStartSeconds(req.FromStart, req.StartSeconds, savedPos, savedCompleted)
 
 	caps := toStreamCapabilities(req.Capabilities)
 	plan := stream.ResolveTranscodePlan(activeMF.VideoCodec, audioCodec, audioChannels, activeMF.FilePath, caps)

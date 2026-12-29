@@ -231,8 +231,11 @@ func TestTVShowsEndToEndAPI(t *testing.T) {
 	if sessRes.MediaFileId != mf.ID || sessRes.StreamUrl == "" {
 		t.Fatalf("unexpected episode playback session: %+v", sessRes)
 	}
-	if sessRes.StartSeconds != float32(pos) {
-		t.Fatalf("expected resumed StartSeconds=%d, got %v", pos, sessRes.StartSeconds)
+	if sessRes.StartSeconds != float32(pos-resumeLeadInSeconds) {
+		t.Fatalf("expected resumed StartSeconds=%d, got %v", pos-resumeLeadInSeconds, sessRes.StartSeconds)
+	}
+	if sessRes.ActualStartSeconds == nil {
+		t.Fatalf("expected ActualStartSeconds to be populated for episode playback session")
 	}
 	if sessRes.SubtitleTrackId == nil || *sessRes.SubtitleTrackId != subID {
 		t.Fatalf("expected restored SubtitleTrackId=%d, got %v", subID, sessRes.SubtitleTrackId)

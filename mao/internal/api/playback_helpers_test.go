@@ -139,3 +139,30 @@ func TestHlsSessionErrorStatus(t *testing.T) {
 		t.Fatalf("other error status = %d, want %d", got, http.StatusInternalServerError)
 	}
 }
+
+func TestResolveResumeStartSeconds(t *testing.T) {
+	tr := true
+	explicit := float32(120)
+
+	if got := resolveResumeStartSeconds(&tr, &explicit, 300, false); got != 0 {
+		t.Fatalf("fromStart=true got %v, want 0", got)
+	}
+	if got := resolveResumeStartSeconds(nil, &explicit, 300, false); got != 120 {
+		t.Fatalf("explicit start got %v, want 120", got)
+	}
+	if got := resolveResumeStartSeconds(nil, nil, 300, false); got != 295 {
+		t.Fatalf("resume 300 got %v, want 295 (5s lead-in)", got)
+	}
+	if got := resolveResumeStartSeconds(nil, nil, 3, false); got != 0 {
+		t.Fatalf("resume 3 got %v, want 0 (clamped)", got)
+	}
+	if got := resolveResumeStartSeconds(nil, nil, 5, false); got != 0 {
+		t.Fatalf("resume 5 got %v, want 0 (clamped)", got)
+	}
+	if got := resolveResumeStartSeconds(nil, nil, 300, true); got != 0 {
+		t.Fatalf("completed got %v, want 0", got)
+	}
+	if got := resolveResumeStartSeconds(nil, nil, 0, false); got != 0 {
+		t.Fatalf("no progress got %v, want 0", got)
+	}
+}

@@ -198,6 +198,14 @@ func TestParseKeyframePTSOutput(t *testing.T) {
 	if got := parseKeyframePTSOutput("", 1200.0); got != -1 {
 		t.Fatalf("expected -1 for empty output, got %v", got)
 	}
+	// Demuxer packet format (pts_time,flags): must ignore non-keyframe packets (flags lacking 'K')
+	if got := parseKeyframePTSOutput("1180.500,K__\n1196.250,K__\n1199.000,___\n1204.000,K__\n", 1200.0); got != 1196.25 {
+		t.Fatalf("expected 1196.25 from packet flags, got %v", got)
+	}
+	// Reversed column order tolerance or empty flags: skip non-keyframe
+	if got := parseKeyframePTSOutput("1195.000,___\n1198.000,___\n", 1200.0); got != -1 {
+		t.Fatalf("expected -1 when no packet has keyframe flag, got %v", got)
+	}
 }
 
 func TestGetOrCreateSessionTimeout(t *testing.T) {
@@ -223,5 +231,29 @@ func TestGetOrCreateSessionTimeout(t *testing.T) {
 	}
 	if !errors.Is(err, ErrSessionTimeout) {
 		t.Fatalf("expected ErrSessionTimeout, got: %v", err)
+	}
+}
+
+func TestBuildFfmpegArgsIncludesHlsInitTime(t *testing.T) {
+	s := &Session{
+		FilePath:   "/tmp/movie.mkv",
+		AudioIndex: 0,
+		Dir:        t.TempDir(),
+		VideoCodec: "hevc",
+		Plan:       TranscodePlan{UseFMP4: true},
+	}
+	args := buildFfmpegArgs(s)
+	foundInit := false
+	foundTime := false
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == "-hls_init_time" && args[i+1] == "2" {
+			foundInit = true
+		}
+		if args[i] == "-hls_time" && args[i+1] == "4" {
+			foundTime = true
+		}
+	}
+	if !foundInit || !foundTime {
+		t.Fatalf("expected -hls_init_time 2 and -hls_time 4 in args, got: %v", args)
 	}
 }

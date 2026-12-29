@@ -101,8 +101,17 @@ export function useHlsPlayer({
     if (isWebOS() && video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = hlsUrl
       video.currentTime = 0
-      if (shouldPlay) {
+      if (!shouldPlay) return
+      const playWhenReady = () => {
         video.play().catch(() => {})
+      }
+      if (video.readyState >= 3) {
+        playWhenReady()
+        return
+      }
+      video.addEventListener('canplay', playWhenReady, { once: true })
+      return () => {
+        video.removeEventListener('canplay', playWhenReady)
       }
     } else if (Hls.isSupported()) {
       console.log('HLS.js mode on.')

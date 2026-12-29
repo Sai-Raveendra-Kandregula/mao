@@ -192,7 +192,7 @@ func (m *Manager) GetOrCreateSession(
 	if startSeconds > 0 {
 		go func() {
 			defer close(probeDone)
-			probeCtx, probeCancel := context.WithTimeout(ctx, 4*time.Second)
+			probeCtx, probeCancel := context.WithTimeout(ctx, 10*time.Second)
 			defer probeCancel()
 			actual := probeActualStartSeconds(probeCtx, filePath, startSeconds)
 			session.mu.Lock()
@@ -330,6 +330,7 @@ func buildFfmpegArgs(s *Session) []string {
 		"-avoid_negative_ts", "make_zero",
 		"-muxdelay", "0",
 		"-f", "hls",
+		"-hls_init_time", "2",
 		"-hls_time", "4",
 		"-hls_playlist_type", "event",
 		"-hls_list_size", "0",
@@ -604,11 +605,22 @@ func (m *Manager) ServeSessionFile(c *gin.Context, sessionID, fileName string) {
 func parseKeyframePTSOutput(out string, startSeconds float64) float64 {
 	best := -1.0
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		line = strings.TrimSpace(strings.TrimSuffix(line, ","))
-		if line == "" || line == "N/A" {
+		line = strings.TrimSpace(line)
+		if line == "" {
 			continue
 		}
-		pts, err := strconv.ParseFloat(line, 64)
+		parts := strings.SplitN(line, ",", 2)
+		ptsStr := strings.TrimSpace(parts[0])
+		if ptsStr == "" || ptsStr == "N/A" {
+			continue
+		}
+		if len(parts) == 2 {
+			flags := strings.TrimSpace(parts[1])
+			if flags != "" && !strings.Contains(flags, "K") {
+				continue
+			}
+		}
+		pts, err := strconv.ParseFloat(ptsStr, 64)
 		if err != nil {
 			continue
 		}
@@ -627,14 +639,14 @@ func probeKeyframePTSWindow(ctx context.Context, filePath string, windowStart, s
 	cmd := exec.CommandContext(ctx, "ffprobe",
 		"-v", "error",
 		"-select_streams", "v:0",
-		"-skip_frame", "nokey",
 		"-read_intervals", interval,
-		"-show_entries", "frame=pts_time",
+		"-show_entries", "packet=pts_time,flags",
 		"-of", "csv=p=0",
 		filePath,
 	)
 	out, err := cmd.Output()
 	if err != nil {
+		log.Printf("[HLS] keyframe probe failed for %s [%s]: %v", filePath, interval, err)
 		return -1
 	}
 	return parseKeyframePTSOutput(string(out), startSeconds)
@@ -653,6 +665,7 @@ func probeActualStartSeconds(ctx context.Context, filePath string, startSeconds 
 			return best
 		}
 	}
+	log.Printf("[HLS] keyframe probe fell back to requested startSeconds=%.3f for %s", startSeconds, filePath)
 	return startSeconds
 }
 

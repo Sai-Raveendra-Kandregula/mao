@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react'
 import type Hls from 'hls.js'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { isWebOS } from '#lib/platform'
 import { useHlsPlayer } from './use-hls-player'
 import type { PlaybackSessionResponse } from '../../api/generated/types/PlaybackSessionResponse'
 
@@ -204,5 +205,42 @@ describe('useHlsPlayer', () => {
     ;(optsUnsupported.videoRef.current!.canPlayType as any) = vi.fn(() => '')
     renderHook(() => useHlsPlayer(optsUnsupported))
     expect(optsUnsupported.setPlaybackError).toHaveBeenCalled()
+  })
+
+  it('waits for canplay before calling play() on webOS native HLS and cleans up listener on unmount', () => {
+    vi.mocked(isWebOS).mockReturnValue(true)
+    try {
+      const opts = makeOptions()
+      ;(opts.videoRef.current!.canPlayType as any) = vi.fn(() => 'maybe')
+      Object.defineProperty(opts.videoRef.current!, 'readyState', { value: 0, configurable: true })
+
+      const { unmount } = renderHook(() => useHlsPlayer(opts))
+
+      expect(opts.videoRef.current?.src).toContain('/api/media/1/hls/master.m3u8?token=t')
+      expect(opts.videoRef.current?.play).not.toHaveBeenCalled()
+
+      opts.videoRef.current!.dispatchEvent(new Event('canplay'))
+      expect(opts.videoRef.current?.play).toHaveBeenCalledTimes(1)
+
+      // Cleanup before canplay should not call play()
+      const opts2 = makeOptions()
+      ;(opts2.videoRef.current!.canPlayType as any) = vi.fn(() => 'maybe')
+      Object.defineProperty(opts2.videoRef.current!, 'readyState', { value: 0, configurable: true })
+      const { unmount: unmount2 } = renderHook(() => useHlsPlayer(opts2))
+      unmount2()
+      opts2.videoRef.current!.dispatchEvent(new Event('canplay'))
+      expect(opts2.videoRef.current?.play).not.toHaveBeenCalled()
+
+      // Already ready (readyState >= 3) plays immediately
+      const opts3 = makeOptions()
+      ;(opts3.videoRef.current!.canPlayType as any) = vi.fn(() => 'maybe')
+      Object.defineProperty(opts3.videoRef.current!, 'readyState', { value: 3, configurable: true })
+      renderHook(() => useHlsPlayer(opts3))
+      expect(opts3.videoRef.current?.play).toHaveBeenCalledTimes(1)
+
+      unmount()
+    } finally {
+      vi.mocked(isWebOS).mockReturnValue(false)
+    }
   })
 })

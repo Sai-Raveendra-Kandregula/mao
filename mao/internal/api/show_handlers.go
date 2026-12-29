@@ -610,14 +610,13 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 	if duration == 0 && ep.Runtime > 0 {
 		duration = float64(ep.Runtime * 60)
 	}
-	var startSeconds float64
-	if req.FromStart != nil && *req.FromStart {
-		startSeconds = 0
-	} else if req.StartSeconds != nil && *req.StartSeconds >= 0 {
-		startSeconds = float64(*req.StartSeconds)
-	} else if savedProg != nil && !savedProg.Completed && savedProg.PositionSeconds > 0 {
-		startSeconds = float64(savedProg.PositionSeconds)
+	var savedPos int
+	var savedCompleted bool
+	if savedProg != nil {
+		savedPos = savedProg.PositionSeconds
+		savedCompleted = savedProg.Completed
 	}
+	startSeconds := resolveResumeStartSeconds(req.FromStart, req.StartSeconds, savedPos, savedCompleted)
 	audioTrackID := -1
 	if req.AudioTrackId != nil {
 		audioTrackID = *req.AudioTrackId
@@ -646,6 +645,7 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		vTrans := false
 		aTrans := false
 		copyStr := "copy"
+		actualStart := float32(startSeconds)
 		c.JSON(http.StatusOK, PlaybackSessionResponse{
 			StreamId:            fmt.Sprintf("direct_ep_%d_%d", id, activeMF.ID),
 			StreamUrl:           fmt.Sprintf("/api/media/%d/stream", activeMF.ID),
@@ -654,6 +654,7 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 			AudioTrackId:        audioTrackIDPtr,
 			SubtitleTrackId:     subtitleTrackID,
 			StartSeconds:        float32(startSeconds),
+			ActualStartSeconds:  &actualStart,
 			DurationSeconds:     float32(duration),
 			Chapters:            &chapters,
 			Segments:            &segments,
@@ -692,6 +693,7 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 	aTrans := !plan.AudioCopy
 	targetV := plan.TargetVideoCodec
 	targetA := plan.TargetAudioCodec
+	actualStart := float32(session.ActualStartSeconds)
 	c.JSON(http.StatusOK, PlaybackSessionResponse{
 		StreamId:            session.ID,
 		StreamUrl:           fmt.Sprintf("/api/hls/%s/master.m3u8", session.ID),
@@ -700,6 +702,7 @@ func (s *Server) CreateEpisodePlaybackSession(c *gin.Context, id int) {
 		AudioTrackId:        audioTrackIDPtr,
 		SubtitleTrackId:     subtitleTrackID,
 		StartSeconds:        float32(startSeconds),
+		ActualStartSeconds:  &actualStart,
 		DurationSeconds:     float32(duration),
 		Chapters:            &chapters,
 		Segments:            &segments,
