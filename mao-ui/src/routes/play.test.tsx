@@ -599,4 +599,42 @@ describe('PlayPage', () => {
       mockMovieDataOverride = undefined
     }
   })
+
+  it('pauses video on back and releases media element src on unmount for fast TV exit', async () => {
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 'sess-tv-exit',
+          media_file_id: 101,
+          stream_url: '/api/media/101/stream',
+          audio_track_id: 1,
+          subtitle_track_id: null,
+          start_time: 0,
+        }),
+    })
+
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container, unmount } = render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => {
+      expect(createPlaybackSessionMock).toHaveBeenCalled()
+    })
+
+    const video = container.querySelector('video')!
+    video.setAttribute('src', 'blob:http://localhost/test')
+    const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {})
+    const loadSpy = vi.spyOn(video, 'load').mockImplementation(() => {})
+
+    screen.getByText('OverlayBack').click()
+    expect(pauseSpy).toHaveBeenCalled()
+
+    unmount()
+    expect(video.hasAttribute('src')).toBe(false)
+    expect(loadSpy).toHaveBeenCalled()
+  })
 })

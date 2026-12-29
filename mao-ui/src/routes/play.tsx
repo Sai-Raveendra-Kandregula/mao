@@ -721,6 +721,14 @@ function RouteComponent() {
 
   const handleBack = useCallback(() => {
     markNavigatingBack()
+    playbackAbortRef.current?.abort()
+    playbackAbortRef.current = null
+    if (videoRef.current) {
+      videoRef.current.pause()
+    }
+    if (hlsRef.current) {
+      hlsRef.current.stopLoad()
+    }
     if (currentMovieTimeRef.current > 0) {
       reportProgressRef.current?.(currentMovieTimeRef.current, true)
     }
@@ -1513,6 +1521,7 @@ function RouteComponent() {
   }, [chaptersCarouselOpen, closeChaptersCarousel])
 
   useEffect(() => {
+    const video = videoRef.current
     return () => {
       cancelPendingSeek()
       playbackAbortRef.current?.abort()
@@ -1529,6 +1538,13 @@ function RouteComponent() {
       if (hlsRef.current) {
         hlsRef.current.destroy()
         hlsRef.current = null
+      }
+      if (video) {
+        video.pause()
+        if (video.hasAttribute('src')) {
+          video.removeAttribute('src')
+          video.load()
+        }
       }
       const sid = streamIdRef.current
       if (hasLoggedStartRef.current && !hasLoggedStopRef.current) {
