@@ -181,4 +181,40 @@ describe('RootRoute', () => {
     mockIsTV = false
     mockAuthState = { ...mockAuthState, isCheckingSetup: false, activeProfile: { id: 1, name: 'Wayne' } }
   })
+
+  it('ignores nested native scroll events and shrinks header only on mao:root-scroll', () => {
+    vi.useFakeTimers()
+    mockPathname = '/settings'
+    mockIsTV = false
+    mockAuthState = { ...mockAuthState, isCheckingSetup: false, activeProfile: { id: 1, name: 'Wayne' } }
+    const RootComp = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient()
+
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <RootComp />
+      </QueryClientProvider>
+    )
+
+    const header = container.querySelector('header')!
+    const nested = document.createElement('div')
+    Object.defineProperty(nested, 'scrollTop', { value: 600, configurable: true })
+    document.body.appendChild(nested)
+
+    act(() => {
+      nested.dispatchEvent(new Event('scroll'))
+      vi.advanceTimersByTime(100)
+    })
+    expect(header.className).not.toContain('pt-8')
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('mao:root-scroll', { detail: { scrollTop: 600 } }))
+      vi.advanceTimersByTime(100)
+    })
+    expect(header.className).toContain('pt-8')
+
+    nested.remove()
+    mockPathname = '/'
+    vi.useRealTimers()
+  })
 })

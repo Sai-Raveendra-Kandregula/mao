@@ -127,4 +127,35 @@ describe('MaoScrollArea', () => {
 
     window.removeEventListener('mao:root-scroll', onRootScroll)
   })
+
+  it('dispatches mao:root-scroll on desktop native scroll only when rootScroller is true', () => {
+    vi.mocked(useIsWebOS).mockReturnValue(false)
+    const rootScrollEvents: number[] = []
+    const onRootScroll = (e: Event) => {
+      rootScrollEvents.push((e as CustomEvent<{ scrollTop: number }>).detail.scrollTop)
+    }
+    window.addEventListener('mao:root-scroll', onRootScroll)
+
+    const { rerender } = render(
+      <MaoScrollArea id="desk-nested" rootScroller={false}>
+        <div style={{ height: 2000 }} />
+      </MaoScrollArea>
+    )
+    const nestedVp = document.querySelector('#desk-nested [data-slot="scroll-area-viewport"]') as HTMLElement
+    Object.defineProperty(nestedVp, 'scrollTop', { value: 300, configurable: true })
+    nestedVp.dispatchEvent(new Event('scroll'))
+    expect(rootScrollEvents).toEqual([])
+
+    rerender(
+      <MaoScrollArea id="desk-root" rootScroller={true}>
+        <div style={{ height: 2000 }} />
+      </MaoScrollArea>
+    )
+    const rootVp = document.querySelector('#desk-root [data-slot="scroll-area-viewport"]') as HTMLElement
+    Object.defineProperty(rootVp, 'scrollTop', { value: 420, configurable: true })
+    rootVp.dispatchEvent(new Event('scroll'))
+    expect(rootScrollEvents).toEqual([420])
+
+    window.removeEventListener('mao:root-scroll', onRootScroll)
+  })
 })

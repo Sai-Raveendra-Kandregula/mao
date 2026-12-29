@@ -174,23 +174,12 @@ const RootLayout = () => {
       return;
     }
 
-    const handleScroll = (e: Event) => {
-      const target = e.target as HTMLElement | Document | null
-      const top =
-        target instanceof HTMLElement
-          ? target.scrollTop
-          : window.scrollY || document.documentElement.scrollTop || 0
-      setIsScrolled(top > (window.visualViewport?.height || 80) / 4)
-    }
-    window.addEventListener('scroll', handleScroll, true)
-
     const clrMaoEv = onMaoEvent("mao:root-scroll", (e) => {
       setIsScrolled(e.detail.scrollTop > (window.visualViewport?.height || 80) / 4)
     })
 
     return () => {
       clrMaoEv()
-      window.removeEventListener('scroll', handleScroll, true)
     }
 
 

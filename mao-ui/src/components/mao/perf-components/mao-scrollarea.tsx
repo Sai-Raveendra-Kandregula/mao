@@ -358,6 +358,23 @@ export function MaoScrollArea({
         return () => viewport.removeEventListener("focusin", handleFocusIn);
     }, [isTV, scrollToElement]);
 
+    // Forward desktop native scroll on rootScroller to mao:root-scroll so header/spotlight
+    // listen to a single unified event instead of capturing nested scroll containers.
+    useEffect(() => {
+        if (isTV || !rootScroller) return;
+        const scroller = getDesktopScroller();
+        if (!scroller) return;
+
+        const onScroll = () => {
+            dispatchMaoEvent("mao:root-scroll", {
+                scrollTop: scroller.scrollTop,
+            });
+        };
+
+        scroller.addEventListener("scroll", onScroll, { passive: true });
+        return () => scroller.removeEventListener("scroll", onScroll);
+    }, [isTV, rootScroller, getDesktopScroller]);
+
     if (!isTV) {
         return (
             <MaoScrollAreaContext.Provider value={{ scrollToElement, scrollToTop, scrollBy }}>
