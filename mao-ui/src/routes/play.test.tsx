@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 
 const isWebOSMock = vi.fn(() => false)
@@ -53,9 +53,12 @@ vi.mock('../context/auth', () => ({
   }),
 }))
 
+let mockMovieDataOverride: any = undefined
+const subtitleOverlayCalls: any[] = []
+
 vi.mock('../api/generated/hooks/useGetMovieById', () => ({
   useGetMovieById: () => ({
-    data: {
+    data: mockMovieDataOverride === undefined ? {
       id: 42,
       title: 'Interstellar',
       runtime: 169,
@@ -80,7 +83,7 @@ vi.mock('../api/generated/hooks/useGetMovieById', () => ({
           chapters: [],
         },
       ],
-    },
+    } : mockMovieDataOverride,
   }),
 }))
 
@@ -106,7 +109,10 @@ vi.mock('../hooks/player/use-hls-player', () => ({
 }))
 
 vi.mock('#components/mao/subtitle-overlay', () => ({
-  SubtitleOverlay: () => null,
+  SubtitleOverlay: (props: any) => {
+    subtitleOverlayCalls.push(props)
+    return null
+  },
 }))
 
 vi.mock('#components/mao/player/post-playback-overlay', () => ({
@@ -473,5 +479,124 @@ describe('PlayPage', () => {
     expect(tvVideo.className).not.toContain('transition-all')
     expect(tvVideo.style.transform).toBe('')
     isWebOSMock.mockReturnValue(false)
+  })
+
+  it('focuses chapter card and does not steal focus to PLAYER_PLAY_PAUSE when opening chapters carousel', async () => {
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 'sess-chap',
+          media_file_id: 101,
+          stream_url: '/api/media/101/stream',
+          audio_track_id: 1,
+          subtitle_track_id: null,
+          start_time: 0,
+        }),
+    })
+
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => {
+      expect(createPlaybackSessionMock).toHaveBeenCalled()
+    })
+
+    setFocusMock.mockClear()
+    screen.getByText('OverlayChaptersOpen').click()
+
+    await waitFor(() => {
+      expect(setFocusMock).toHaveBeenCalledWith('PLAYER_CHAPTER_1')
+    })
+    expect(setFocusMock).not.toHaveBeenCalledWith('PLAYER_PLAY_PAUSE')
+  })
+
+  it('auto-hides overlay after 4s while playing when opened without focus movement', async () => {
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 'sess-autohide',
+          media_file_id: 101,
+          stream_url: '/api/media/101/stream',
+          audio_track_id: 1,
+          subtitle_track_id: null,
+          start_time: 0,
+        }),
+    })
+
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <PlayPage />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => {
+      expect(createPlaybackSessionMock).toHaveBeenCalled()
+    })
+
+    const video = container.querySelector('video')!
+    video.dispatchEvent(new Event('playing'))
+    video.dispatchEvent(new Event('timeupdate'))
+
+    // Wait a tick for effects, then switch to fake timers
+    await waitFor(() => {
+      expect(container.querySelector('.relative.w-screen')).toBeTruthy()
+    })
+
+    // Trigger overlay via mousemove on root container (sets mouseMoved=true)
+    const root = container.firstElementChild as HTMLElement
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        root.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+      })
+      expect(root.className).toContain('cursor-default')
+      act(() => {
+        vi.advanceTimersByTime(4100)
+      })
+      expect(root.className).toContain('cursor-none')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('passes session media_file_id and subtitle_track_id to SubtitleOverlay before movieInfo resolves', async () => {
+    subtitleOverlayCalls.length = 0
+    mockMovieDataOverride = null
+    createPlaybackSessionMock.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          stream_id: 'sess-sub',
+          media_file_id: 101,
+          stream_url: '/api/media/101/stream',
+          audio_track_id: 1,
+          subtitle_track_id: 5,
+          start_time: 0,
+        }),
+    })
+
+    const PlayPage = (Route as any).options?.component || (Route as any).component
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    try {
+      render(
+        <QueryClientProvider client={qc}>
+          <PlayPage />
+        </QueryClientProvider>
+      )
+
+      await waitFor(() => {
+        const userSubCall = [...subtitleOverlayCalls].reverse().find((c) => !c.isForced)
+        expect(userSubCall?.mediaFileId).toBe(101)
+        expect(userSubCall?.subtitleTrackId).toBe(5)
+      })
+    } finally {
+      mockMovieDataOverride = undefined
+    }
   })
 })

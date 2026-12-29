@@ -782,10 +782,10 @@ function RouteComponent() {
   const overlayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause/errors/long buffering)
+  // Overlay inactivity auto-hide handler (starts 4s timer after inactivity; stays open during dialogs/seeking/pause/chapters/errors/long buffering)
   useEffect(() => {
-    if (!isPlaying || isDialogOpen || isSeeking || showPostPlayback || Boolean(playbackError) || isLongBuffering) {
-      if ((isPlaybackRunning && !isPlaying) || isDialogOpen || isSeeking) {
+    if (!isPlaying || isDialogOpen || isSeeking || showPostPlayback || chaptersCarouselOpen || Boolean(playbackError) || isLongBuffering) {
+      if ((isPlaybackRunning && !isPlaying) || isDialogOpen || isSeeking || chaptersCarouselOpen) {
         setMouseMoved(true)
       }
       if (overlayTimeoutRef.current) {
@@ -804,7 +804,9 @@ function RouteComponent() {
       }, 4000)
     }
 
-    scheduleOverlayHide()
+    if (mouseMoved) {
+      scheduleOverlayHide()
+    }
 
     // Any mouse movement, focus shift, or key interaction restarts the inactivity countdown
     const onUserActivity = (e?: Event) => {
@@ -834,7 +836,7 @@ function RouteComponent() {
       window.removeEventListener('focusin', onUserActivity)
       window.removeEventListener('pointerdown', onUserActivity)
     }
-  }, [isPlaying, isPlaybackRunning, isDialogOpen, isSeeking, playbackError, isLongBuffering])
+  }, [isPlaying, isPlaybackRunning, isDialogOpen, isSeeking, showPostPlayback, chaptersCarouselOpen, playbackError, isLongBuffering, mouseMoved])
 
   // Auto-close player after long pause (2:45 idle) before server HLS session reaps (at 3:00)
   useEffect(() => {
@@ -1161,9 +1163,6 @@ function RouteComponent() {
     const targetChapter = currentChapter ?? chapters[0]
     setFocusedChapterIndex(targetChapter.index)
     setChaptersCarouselOpen(true)
-    setTimeout(() => {
-      setFocus(`PLAYER_CHAPTER_${targetChapter.index}`)
-    }, 50)
   }, [chapters, currentChapter])
 
   const closeChaptersCarousel = useCallback((resumeIfPlaying = true) => {
@@ -1408,14 +1407,14 @@ function RouteComponent() {
     }
 
     // 2. When overlay becomes visible again:
-    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError && !inSkipPrompt) {
+    if (!wasVisible && showOverlay && !isDialogOpen && !playbackError && !inSkipPrompt && !chaptersCarouselOpen) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_PLAY_PAUSE')
         playButtonRef.current?.focus()
       }, 50)
       return () => clearTimeout(timer)
     }
-  }, [showOverlay, isDialogOpen, playbackError, inSkipPrompt, showPostPlayback])
+  }, [showOverlay, isDialogOpen, playbackError, inSkipPrompt, showPostPlayback, chaptersCarouselOpen])
 
   // Restore focus to Play/Pause when skip intro/credits prompt closes (dismiss, skip, Back, or end)
   useEffect(() => {
@@ -1474,15 +1473,36 @@ function RouteComponent() {
   }, [versionDialogOpen, playbackError])
 
   useEffect(() => {
-    if (prevChaptersOpenRef.current && !chaptersCarouselOpen) {
+    const wasOpen = prevChaptersOpenRef.current
+    prevChaptersOpenRef.current = chaptersCarouselOpen
+    if (!wasOpen && chaptersCarouselOpen) {
+      const targetIdx = focusedChapterIndex ?? currentChapter?.index ?? chapters[0]?.index
+      if (targetIdx === undefined) return
+      let cancelled = false
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const raf = window.requestAnimationFrame(() => {
+        if (cancelled) return
+        setFocus(`PLAYER_CHAPTER_${targetIdx}`)
+        timer = setTimeout(() => {
+          if (!cancelled) {
+            setFocus(`PLAYER_CHAPTER_${targetIdx}`)
+          }
+        }, 50)
+      })
+      return () => {
+        cancelled = true
+        window.cancelAnimationFrame(raf)
+        if (timer) clearTimeout(timer)
+      }
+    }
+    if (wasOpen && !chaptersCarouselOpen) {
       const timer = setTimeout(() => {
         setFocus('PLAYER_CHAPTERS')
         chaptersButtonRef.current?.focus()
       }, 50)
       return () => clearTimeout(timer)
     }
-    prevChaptersOpenRef.current = chaptersCarouselOpen
-  }, [chaptersCarouselOpen])
+  }, [chaptersCarouselOpen, focusedChapterIndex, currentChapter, chapters])
 
   // Dismiss open dialogs or chapters carousel on mao:close-dialog (e.g. TV remote Back button)
   useEffect(() => {
@@ -2020,7 +2040,7 @@ function RouteComponent() {
       {!showPostPlayback && (
         <SubtitleOverlay
           videoRef={videoRef}
-          mediaFileId={activeMediaFile?.id}
+          mediaFileId={selectedMediaId}
           subtitleTrackId={activeForcedSubtitle?.id}
           subtitleLabel={activeForcedSubtitle ? formatSubtitleTrackLabel(activeForcedSubtitle) : undefined}
           subtitleLang={activeForcedSubtitle?.language || 'en'}
@@ -2053,8 +2073,8 @@ function RouteComponent() {
             {!showPostPlayback && (
               <SubtitleOverlay
                 videoRef={videoRef}
-                mediaFileId={activeMediaFile?.id}
-                subtitleTrackId={selectedSubtitle?.id}
+                mediaFileId={selectedMediaId}
+                subtitleTrackId={selectedSubtitle?.id ?? (rawSelectedSubtitle ? undefined : selectedSubTrackId)}
                 subtitleLabel={selectedSubtitle ? formatSubtitleTrackLabel(selectedSubtitle) : undefined}
                 subtitleLang={selectedSubtitle?.language || 'en'}
                 actualStreamStartTime={streamStartTime}
