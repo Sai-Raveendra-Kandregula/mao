@@ -257,3 +257,41 @@ func TestBuildFfmpegArgsIncludesHlsInitTime(t *testing.T) {
 		t.Fatalf("expected -hls_init_time 2 and -hls_time 4 in args, got: %v", args)
 	}
 }
+
+func TestGetOrCreateSessionWaitsForProbeDoneOnReuse(t *testing.T) {
+	mgr := NewManager()
+	ready := make(chan struct{})
+	close(ready)
+	probeDone := make(chan struct{})
+
+	clientKey := "tv-client"
+	plan := TranscodePlan{UseFMP4: true}
+	sessionID := "c" + hashKey(clientKey) + "_m155_a0_" + plan.ProfileKey() + "_s224"
+
+	existing := &Session{
+		ID:                 sessionID,
+		ClientKey:          clientKey,
+		MediaFileID:        155,
+		StartSeconds:       224,
+		ActualStartSeconds: 224,
+		Ready:              ready,
+		probeDone:          probeDone,
+	}
+	mgr.sessions[sessionID] = existing
+
+	go func() {
+		time.Sleep(60 * time.Millisecond)
+		existing.mu.Lock()
+		existing.ActualStartSeconds = 220.22
+		existing.mu.Unlock()
+		close(probeDone)
+	}()
+
+	got, err := mgr.GetOrCreateSession(clientKey, 155, 1, 1, nil, nil, "/tmp/tdk.mp4", 0, 224, 9130, "hevc", plan)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.ActualStartSeconds != 220.22 {
+		t.Fatalf("expected reused session to wait for probeDone and return ActualStartSeconds=220.22, got %v", got.ActualStartSeconds)
+	}
+}

@@ -44,6 +44,7 @@ type Session struct {
 	LastAccess      time.Time
 	LastProgress    time.Time
 	Ready           chan struct{}
+	probeDone       chan struct{}
 	Err             error
 	mu              sync.Mutex
 	done            bool
@@ -136,6 +137,12 @@ func (m *Manager) GetOrCreateSession(
 				if s.Err != nil {
 					return nil, s.Err
 				}
+				if s.probeDone != nil {
+					select {
+					case <-s.probeDone:
+					case <-time.After(10 * time.Second):
+					}
+				}
 				return s, nil
 			case <-time.After(5 * time.Second):
 				return s, nil
@@ -162,6 +169,7 @@ func (m *Manager) GetOrCreateSession(
 
 	ctx, cancel := context.WithCancel(context.Background())
 
+	probeDone := make(chan struct{})
 	session := &Session{
 		ID:                 sessionID,
 		ClientKey:          clientKey,
@@ -183,12 +191,12 @@ func (m *Manager) GetOrCreateSession(
 		LastAccess:         time.Now(),
 		LastProgress:       time.Now(),
 		Ready:              make(chan struct{}),
+		probeDone:          probeDone,
 	}
 	m.sessions[sessionID] = session
 	m.mu.Unlock()
 
 	// Probe exact keyframe PTS concurrently with FFmpeg startup so it adds zero latency
-	probeDone := make(chan struct{})
 	if startSeconds > 0 {
 		go func() {
 			defer close(probeDone)
